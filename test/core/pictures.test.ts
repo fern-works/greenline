@@ -120,7 +120,6 @@ describe("J-147 S3 the readings the replay corrected, and the owner's words from
     expect(isModelFile(".github/workflows/ci.yml")).toBe(true);
     expect(isModelFile("data/us-states.csv")).toBe(false);
     expect(isModelFile("src/overflow.ts")).toBe(false);
-    expect(isModelFile(".greenline/ledger/schema.md")).toBe(false);
   });
 });
 
@@ -214,7 +213,7 @@ describe("J-204 S1 a turn that moved code and drew no shape is named at the next
         "src/members/MembersTable.tsx",
         "src/members/MembersTable.test.tsx",
         "docs/decisions.md",
-        ".greenline/ledger/2026-11-08-greeting-module.md",
+        "ledger/2026-11-08-greeting-module.md",
         "package-lock.json",
       ]),
     ).toEqual(["greeting.py", "src/members/MembersTable.tsx"]);

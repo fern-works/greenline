@@ -9,18 +9,18 @@
  * and the stop's own turn is told nothing; and the waiting line the mirror
  * prints from a stopped record's next line.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, at } from "../helpers/records.ts";
 
 const ID = "2026-10-29-overdue";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const cleanup: string[] = [];
 afterEach(() => {
   for (const path of cleanup.splice(0)) rmSync(path, { recursive: true, force: true });
@@ -54,18 +54,18 @@ function space(lines: readonly string[], branch = `greenline/${ID}`): Space {
   const root = mkdtempSync(join(tmpdir(), "greenline-records-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
   write(
-    ".greenline/manifest.json",
-    JSON.stringify({ schemaVersion: 6, targets: ["claude-code", "codex"], checks: [] }),
+    ".greenline.json",
+    JSON.stringify({ format: 1, targets: ["claude-code", "codex"], checks: [] }),
   );
   git("add", ".");
   git("commit", "--quiet", "-m", "start");
@@ -74,7 +74,7 @@ function space(lines: readonly string[], branch = `greenline/${ID}`): Space {
   write(RECORD, recordText(lines));
   git("add", ".");
   git("commit", "--quiet", "--no-verify", "-m", "the record");
-  return { root, git, write, record: () => readFileSync(join(root, RECORD), "utf8") };
+  return { root, git, write, record: () => readFileSync(at(root, RECORD), "utf8") };
 }
 
 /** Fire one event with the payload as the harness writes it. */
@@ -117,7 +117,7 @@ describe("J-176 S1 no hook writes a line of the record", () => {
   it("leaves the skills line the agent wrote at the close, whatever the facts loaded", () => {
     const here = space(["choice: accepted", "state: open"]);
     here.write(
-      `.greenline/ledger/${ID}/skills/2026-10-29.jsonl`,
+      `ledger/${ID}/skills/2026-10-29.jsonl`,
       [load("frame", 1), load("tdd", 2), load("close", 4), ""].join("\n"),
     );
     const closing = recordText([
@@ -146,7 +146,9 @@ describe("J-176 S1 no hook writes a line of the record", () => {
       tool_name: "apply_patch",
       tool_use_id: "call_1",
       model: "gpt-6.1-sol",
-      tool_input: { command: `*** Begin Patch\n*** Update File: ${RECORD}\n*** End Patch` },
+      tool_input: {
+        command: `*** Begin Patch\n*** Update File: ${at(here.root, RECORD)}\n*** End Patch`,
+      },
     });
     expect(here.record()).toBe(before);
   });
@@ -158,7 +160,7 @@ describe("J-176 S1 the resume told its record still reads stopped", () => {
     "state: stopped",
     'next: "build: wait for the owner\'s review of the tests"',
   ];
-  const notice = `record: ${RECORD} still reads stopped while this turn resumes the change; write state: open in it as the resume's first line, before its next edit; resume-open`;
+  const notice = `record: ledger/${ID}.md still reads stopped while this turn resumes the change; write state: open in it as the resume's first line, before its next edit; resume-open`;
 
   it("names the stopped state at the resume's first write and leaves the record as it stands, the waiting line printed before", () => {
     const here = space(stopped);
@@ -193,7 +195,7 @@ describe("J-176 S1 the resume told its record still reads stopped", () => {
     });
     here.write(RECORD, recordText(stopped));
     expect(fire(here, "claude-code", written(RECORD)).out).not.toContain(notice);
-    fire(here, "claude-code", written(`.greenline/ledger/${ID}/notes.md`));
+    fire(here, "claude-code", written(`ledger/${ID}/notes.md`));
     expect(here.record()).toContain("state: stopped");
   });
 
@@ -223,12 +225,12 @@ describe("J-176 S1 the resume told its record still reads stopped", () => {
     const discussed = fire(
       here,
       "claude-code",
-      written(".greenline/ledger/discussions/2026-10-29-an-idea.md", { session_id: "s5" }),
+      written(at(here.root, "ledger/discussions/2026-10-29-an-idea.md"), { session_id: "s5" }),
     );
     const other = fire(
       here,
       "claude-code",
-      written(".greenline/tmp/2026-10-29-other/notes.md", { session_id: "s5" }),
+      written(at(here.root, "work/2026-10-29-other/notes.md"), { session_id: "s5" }),
     );
     expect(discussed.out).not.toContain(notice);
     expect(other.out).not.toContain(notice);

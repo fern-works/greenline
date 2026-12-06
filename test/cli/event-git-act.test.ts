@@ -10,10 +10,9 @@
  * moves the tree: no maker filled, no change named and no frame map derived;
  * a shell command's own write still gets its maker (J-135 S2).
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { JsonValue } from "../../src/core/contract.ts";
@@ -21,10 +20,12 @@ import { hookRunFileName } from "../../src/core/facts.ts";
 import { parseModes, type ModesDefinition } from "../../src/core/modes.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { execGit, recordsAt, at } from "../helpers/records.ts";
 
 const ID = "2026-11-10-shortcuts";
-const RECORD = `.greenline/ledger/${ID}.md`;
-const JOURNEY = ".greenline/visuals/journeys/save-transaction.visual.json";
+const RECORD = `ledger/${ID}.md`;
+const JOURNEY = "visuals/journeys/save-transaction.visual.json";
 const cleanup: string[] = [];
 afterEach(() => {
   for (const path of cleanup.splice(0)) rmSync(path, { recursive: true, force: true });
@@ -68,27 +69,27 @@ function workspace(): Space {
   const space: Space = {
     root,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
   space.git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({
-      schemaVersion: 6,
+    ".greenline.json",
+    withPersonalChoices({
+      format: 1,
       targets: ["claude-code", "codex"],
       checks: [],
       proceed: "none",
       hooks: { adapters: true, git: false },
     }),
   );
-  space.write(".gitignore", ".greenline/tmp/\n.greenline/ledger/sessions/\n");
+  space.write(".gitignore", "work/\nskill-loads/\n");
   space.write("a.txt", "a\n");
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "start");
@@ -142,10 +143,9 @@ function shell(where: Space, call: string, command: string, act: () => void): vo
 const makerOf = (where: Space, path: string): string | undefined =>
   z
     .looseObject({ madeBy: z.string().optional() })
-    .parse(JSON.parse(readFileSync(join(where.root, path), "utf8"))).madeBy;
+    .parse(JSON.parse(readFileSync(at(where.root, path), "utf8"))).madeBy;
 
-const frameMap = (where: Space): string =>
-  join(where.root, ".greenline", "ledger", ID, "frame-map.json");
+const frameMap = (where: Space): string => recordsAt(where.root, "ledger", ID, "frame-map.json");
 
 describe("J-228 S1 a git act that moves the tree writes no metadata (j201t-linear-visuals F1)", () => {
   it("leaves a stashed manifest as git wrote it, its committed copy with no maker", () => {
@@ -159,7 +159,7 @@ describe("J-228 S1 a git act that moves the tree writes no metadata (j201t-linea
     expect(space.git("status", "--porcelain")).toBe("");
     // A merge that moves the manifest writes no maker either.
     shell(space, "mg", "git merge --no-edit greenline/other", () => {
-      space.write(JOURNEY, readFileSync(join(space.root, JOURNEY), "utf8"));
+      space.write(JOURNEY, readFileSync(at(space.root, JOURNEY), "utf8"));
     });
     expect(makerOf(space, JOURNEY)).toBeUndefined();
   });
@@ -174,7 +174,7 @@ describe("J-228 S1 a git act that moves the tree writes no metadata (j201t-linea
 
   it("still fills the maker of a manifest a shell command writes itself", () => {
     const space = workspace();
-    shell(space, "w", `cat > ${JOURNEY} <<'EOF'\n{}\nEOF`, () => {
+    shell(space, "w", `cat > ${at(space.root, JOURNEY)} <<'EOF'\n{}\nEOF`, () => {
       space.write(JOURNEY, manifest(space));
     });
     expect(makerOf(space, JOURNEY)).toBe("session");

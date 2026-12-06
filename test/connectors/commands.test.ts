@@ -3,15 +3,13 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  rmSync,
-  symlinkSync,
+  readFileSync,
   writeFileSync,
 } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { GARDEN_PREREQUISITE, GARDEN_SUMMARY } from "../../src/core/connectors/garden.ts";
@@ -19,6 +17,8 @@ import { contractFailure } from "../../src/core/contract.ts";
 import { splitManagedBlock } from "../../src/core/managed-block.ts";
 import { parseLock } from "../../src/core/lock.ts";
 import { POLICY_BLOCK_KEY } from "../../src/core/render.ts";
+import { suiteHome } from "../helpers/cli.ts";
+import { storedLockText } from "../helpers/settings.ts";
 import {
   GARDEN_POINTER,
   GARDEN_SKILL_FILES,
@@ -28,6 +28,7 @@ import {
   run,
   tree,
 } from "./workspace.ts";
+import { execGit, recordsAt, at } from "../helpers/records.ts";
 
 const URL = "https://garden.example/";
 /** garden's status while this workspace has no entry for it. */
@@ -65,7 +66,7 @@ function block(root: string): string {
 
 /** The paths the lock records as owned. */
 function owned(root: string): readonly string[] {
-  const lock = parseLock(read(root, ".greenline/lock.json"), ".greenline/lock.json");
+  const lock = parseLock(storedLockText(root), "lock");
   if (lock._tag === "err") throw lock.error;
   return [...lock.value.files.keys()];
 }
@@ -92,7 +93,7 @@ describe("J-229 S1 the installation left uncommitted after enable and disable", 
     const root = mkdtempSync(join(tmpdir(), "gl-connectors-committed-"));
     roots.push(root);
     const git = (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       });
@@ -101,7 +102,7 @@ describe("J-229 S1 the installation left uncommitted after enable and disable", 
     git("add", "--all");
     git("commit", "--quiet", "-m", "the installation");
     const warning =
-      /commit the \d+ installed files? that differ from HEAD with the work of the change that is open, or of the next one: \d+ under \.greenline\/ and \d+ outside it, which git status lists; greenline never commits, and pre-commit refuses a commit of them alone while no change is open; warning GL0115/;
+      /commit the \d+ installed files? that differ from HEAD while a change is open, the one open now or the next, best in its last code commit before the landing: \d+ of the practice.s own, \.greenline\.json, and \d+ beside it, which git status lists; greenline never commits; while no change is open on the branch HEAD names, the harness hook holds the agent.s commit, and in a strict clone pre-commit refuses every commit; warning GL0115/;
     const enabled = run(root, ["connectors", "enable", "garden", "--url", URL]);
     expect(enabled.code).toBe(0);
     expect(enabled.err).toMatch(warning);
@@ -129,16 +130,16 @@ describe("connectors enable and disable through the write planner", () => {
     const kinds = new Map(
       envelope.effects.map((effect: { kind: string; path: string }) => [effect.path, effect.kind]),
     );
-    expect(kinds.get(".greenline/manifest.json")).toBe("update");
+    expect(kinds.get(".greenline.json")).toBe("update");
     expect(kinds.get("AGENTS.md")).toBe("update");
     for (const path of GARDEN_SKILL_FILES) expect(kinds.get(path)).toBe("create");
-    expect(JSON.parse(read(root, ".greenline/manifest.json")).connectors).toEqual({
-      garden: { endpoint: URL, executable: "garden" },
+    expect(JSON.parse(read(root, ".greenline.json")).connectors).toEqual({
+      garden: { endpoint: URL },
     });
     expect(block(root)).toContain(`| ${GARDEN_POINTER} | \`use-garden\` |`);
     expect(read(root, "agents/openai.yaml")).toContain(".agents/skills/use-garden");
     for (const path of GARDEN_SKILL_FILES) {
-      expect(existsSync(join(root, path))).toBe(true);
+      expect(existsSync(at(root, path))).toBe(true);
       expect(owned(root)).toContain(path);
     }
     // The installed state converges: a sync and a status after enabling find nothing to do.
@@ -150,9 +151,9 @@ describe("connectors enable and disable through the write planner", () => {
     const root = workspace("disable");
     const agents = `# House notes\n\n${read(root, "AGENTS.md")}\nKeep this line.\n`;
     writeFileSync(join(root, "AGENTS.md"), agents);
-    const receipt = ".greenline/ledger/receipts/request-1.json";
-    mkdirSync(join(root, ".greenline/ledger/receipts"), { recursive: true });
-    writeFileSync(join(root, receipt), '{"a":"completed receipt"}\n');
+    const receipt = "ledger/receipts/request-1.json";
+    mkdirSync(recordsAt(root, "ledger/receipts"), { recursive: true });
+    writeFileSync(at(root, receipt), '{"a":"completed receipt"}\n');
     const before = tree(root);
     expect(run(root, ["connectors", "enable", "garden", "--url", URL]).code).toBe(0);
     const result = run(root, ["connectors", "disable", "garden", "--json"]);
@@ -162,10 +163,10 @@ describe("connectors enable and disable through the write planner", () => {
     for (const path of GARDEN_SKILL_FILES)
       expect(envelope.effects).toContainEqual({ kind: "remove", path });
     for (const path of GARDEN_SKILL_FILES) {
-      expect(existsSync(join(root, path))).toBe(false);
+      expect(existsSync(at(root, path))).toBe(false);
       expect(owned(root)).not.toContain(path);
     }
-    expect(JSON.parse(read(root, ".greenline/manifest.json")).connectors).toBeUndefined();
+    expect(JSON.parse(read(root, ".greenline.json")).connectors).toBeUndefined();
     expect(block(root)).not.toContain(GARDEN_POINTER);
     expect(read(root, receipt)).toBe('{"a":"completed receipt"}\n');
     // Every file the workspace held before enabling holds the same bytes again.
@@ -203,9 +204,14 @@ describe("connectors enable and disable through the write planner", () => {
       "/opt/garden/bin/garden",
     ]);
     expect(moved.code).toBe(0);
-    expect(JSON.parse(read(root, ".greenline/manifest.json")).connectors).toEqual({
-      garden: { endpoint: "http://127.0.0.1:4100/", executable: "/opt/garden/bin/garden" },
+    expect(JSON.parse(read(root, ".greenline.json")).connectors).toEqual({
+      garden: { endpoint: "http://127.0.0.1:4100/" },
     });
+    // The executable's path is the person's, saved in the home's settings for this codebase (J-248, ruling 13).
+    const signature = JSON.parse(read(root, ".greenline.json")).pair.signature;
+    expect(
+      JSON.parse(readFileSync(join(suiteHome(), "settings.json"), "utf8")).codebases[signature],
+    ).toEqual({ garden: "/opt/garden/bin/garden" });
   });
 
   it("a dry run plans enabling and writes nothing", () => {
@@ -246,15 +252,15 @@ describe("connectors enable and disable through the write planner", () => {
     expect(tree(root)).toEqual(before);
     const forced = run(root, ["connectors", "disable", "garden", "--force-managed", edited]);
     expect(forced.code).toBe(0);
-    for (const path of GARDEN_SKILL_FILES) expect(existsSync(join(root, path))).toBe(false);
+    for (const path of GARDEN_SKILL_FILES) expect(existsSync(at(root, path))).toBe(false);
   });
 });
 
 describe("connectors enable refusals", () => {
   it("refuses while skills.exclude names use-garden, writing nothing", () => {
     const root = workspace("exclusion");
-    const path = join(root, ".greenline/manifest.json");
-    const manifest = JSON.parse(read(root, ".greenline/manifest.json"));
+    const path = join(root, ".greenline.json");
+    const manifest = JSON.parse(read(root, ".greenline.json"));
     writeFileSync(
       path,
       `${JSON.stringify({ ...manifest, skills: { exclude: ["use-garden"], include: [] } }, null, 2)}\n`,
@@ -269,7 +275,7 @@ describe("connectors enable refusals", () => {
         severity: "error",
         message:
           "garden installs the skill 'use-garden', which skills.exclude names; remove the exclusion to enable garden, or keep it disabled.",
-        path: ".greenline/manifest.json",
+        path: ".greenline.json",
       },
     ]);
     expect(envelope.connectors).toEqual([DISABLED]);
@@ -328,17 +334,22 @@ describe("connectors enable refusals", () => {
     expect(existsSync(join(bare, ".greenline"))).toBe(false);
   });
 
-  it("refuses a redirected .greenline/tmp before taking the writer lock", () => {
-    const root = workspace("redirected");
-    const elsewhere = makeRepository("elsewhere");
-    roots.push(elsewhere);
-    rmSync(join(root, ".greenline/tmp"), { recursive: true });
-    symlinkSync(elsewhere, join(root, ".greenline/tmp"));
-    const refused = run(root, ["connectors", "enable", "garden", "--url", URL, "--json"]);
-    expect(refused.code).toBe(1);
-    expect(JSON.parse(refused.out).diagnostics[0].code).toBe("GL0123");
-    expect(tree(elsewhere).has(".write.lock")).toBe(false);
-    expect(JSON.parse(read(root, ".greenline/manifest.json")).connectors).toBeUndefined();
+  it("J-250 S1 refuses an enable whose greenline home stands inside the repository (GL0123), writing nothing", () => {
+    const root = workspace("home-inside");
+    const before = read(root, ".greenline.json");
+    const home = process.env["GREENLINE_HOME"];
+    process.env["GREENLINE_HOME"] = join(root, "home");
+    try {
+      const refused = run(root, ["connectors", "enable", "garden", "--url", URL, "--json"]);
+      expect(refused.code).toBe(1);
+      const diagnostic = JSON.parse(refused.out).diagnostics[0];
+      expect(diagnostic.code).toBe("GL0123");
+      expect(diagnostic.message).toContain("stands inside the repository");
+    } finally {
+      process.env["GREENLINE_HOME"] = home;
+    }
+    expect(read(root, ".greenline.json")).toBe(before);
+    expect(existsSync(join(root, "home"))).toBe(false);
   });
 
   it("enable and disable need the installation payload (GL0140) and write nothing without it", () => {
@@ -451,13 +462,13 @@ describe("connectors list and status, offline", () => {
 
   it("a manifest the registry refuses is reported, never listed as disabled", () => {
     const root = workspace("invalid");
-    const path = join(root, ".greenline/manifest.json");
-    const manifest = JSON.parse(read(root, ".greenline/manifest.json"));
+    const path = join(root, ".greenline.json");
+    const manifest = JSON.parse(read(root, ".greenline.json"));
     writeFileSync(path, JSON.stringify({ ...manifest, connectors: { plugin: {} } }));
     const refused = run(root, ["connectors", "list", "--json"]);
     expect(refused.code).toBe(1);
     expect(JSON.parse(refused.out).diagnostics[0]).toEqual(
-      expect.objectContaining({ code: "GL0102", path: ".greenline/manifest.json" }),
+      expect.objectContaining({ code: "GL0102", path: ".greenline.json" }),
     );
     expect(JSON.parse(refused.out).connectors).toBeUndefined();
   });
@@ -533,18 +544,20 @@ describe("status reports the connectors offline", () => {
 
   it("S20 a receipts folder that cannot be read is one GL0401 finding at the folder", () => {
     const root = workspace("readiness-receipts-folder");
-    writeFileSync(join(root, ".greenline/ledger/receipts"), "not a folder\n");
+    const receipts = recordsAt(root, "ledger/receipts");
+    mkdirSync(dirname(receipts), { recursive: true });
+    writeFileSync(receipts, "not a folder\n");
     const json = run(root, ["status", "--json"], { environment: {} });
     expect(json.code).toBe(1);
     expect(JSON.parse(json.out).diagnostics).toEqual([
-      expect.objectContaining({ code: "GL0401", path: ".greenline/ledger/receipts" }),
+      expect.objectContaining({ code: "GL0401", path: "ledger/receipts" }),
     ]);
   });
 
   it("S20 a receipt collection that cannot be read is a GL0401 finding of its own, and hides neither the connectors nor the changes", () => {
     const root = workspace("readiness-receipts");
-    mkdirSync(join(root, ".greenline/ledger/receipts"), { recursive: true });
-    writeFileSync(join(root, ".greenline/ledger/receipts/not-a-request.json"), "{ not json\n");
+    mkdirSync(recordsAt(root, "ledger/receipts"), { recursive: true });
+    writeFileSync(recordsAt(root, "ledger/receipts/not-a-request.json"), "{ not json\n");
     const json = run(root, ["status", "--json"], { environment: {} });
     expect(json.code).toBe(1);
     const envelope = JSON.parse(json.out);
@@ -554,7 +567,7 @@ describe("status reports the connectors offline", () => {
       expect.objectContaining({
         code: "GL0401",
         severity: "error",
-        path: ".greenline/ledger/receipts/not-a-request.json",
+        path: "ledger/receipts/not-a-request.json",
       }),
     ]);
     expect(run(root, ["status"], { environment: {} }).out).toContain("  garden: disabled;");

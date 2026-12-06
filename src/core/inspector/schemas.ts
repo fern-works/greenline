@@ -3,13 +3,33 @@ import { HARNESSES } from "../adapters.ts";
 import { frameMapSchema } from "../frame-map-file.ts";
 import { declaredCheckSchema } from "../checks.ts";
 import type { DiffLine, ReceiptCallView, ReceiptRequestView } from "../inspect.ts";
-import { parseManifest, type Manifest } from "../manifest.ts";
+import { isManifestValue, type Manifest } from "../manifest.ts";
 import { rootStatementSchema } from "../root-statements.ts";
 import { interfaceCheckFactSchema } from "../interface-check.ts";
 import { designPickSchema } from "../design-pick.ts";
 import { boxedElementSchema } from "../interface-boxes.ts";
 import { markSchema } from "../marks.ts";
+import { COMMIT_STATES } from "../binding.ts";
 import type {
+  BindingView,
+  BindingsDocument,
+  BoundCommitView,
+  ChangeBindingsView,
+  ClaimView,
+  HandleView,
+  ItemAuthor,
+  LandingView,
+  Origin,
+  OtherChangeView,
+  PeopleDocument,
+  PictureAge,
+  PictureAgeDocument,
+  RecordCommitView,
+  StateTally,
+  TwinHolderView,
+  TwinView,
+  UntoldDecisionView,
+  UnmergedView,
   BriefEntry,
   DiffDocument,
   FileDocument,
@@ -158,6 +178,47 @@ const changeSize: z.ZodType<ChangeSize> = z
   .object({ files: count, added: count, removed: count, installed: count })
   .strict();
 
+const itemAuthor: z.ZodType<ItemAuthor> = z
+  .object({ handle: nullableText, name: nullableText, agent: nullableText })
+  .strict();
+const twinHolder: z.ZodType<TwinHolderView> = z
+  .object({
+    whose: z.enum(["this-checkout", "another-checkout", "another-person"]),
+    handle: nullableText,
+    name: nullableText,
+    clone: text,
+  })
+  .strict();
+const twinView: z.ZodType<TwinView> = z.object({ name: text, holder: twinHolder }).strict();
+const commitStateName = z.enum(COMMIT_STATES);
+const stateTally: z.ZodType<StateTally> = z
+  .object({ bound: count, late: count, guess: count, raw: count, loose: count })
+  .strict();
+const landingView: z.ZodType<LandingView> = z
+  .object({ commit: nullableText, how: nullableText, at: text })
+  .strict();
+const bindingView: z.ZodType<BindingView> = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("commit"),
+      state: commitStateName,
+      change: nullableText,
+      record: nullableText,
+    })
+    .strict(),
+  z
+    .object({ kind: z.literal("change"), counts: stateTally, landed: landingView.nullable() })
+    .strict(),
+]);
+const origin: z.ZodType<Origin> = z
+  .object({
+    author: itemAuthor.nullable(),
+    branch: nullableText,
+    twin: twinView.nullable(),
+    binding: bindingView.nullable(),
+  })
+  .strict();
+
 const changeListFields = {
   id: text,
   ref,
@@ -178,6 +239,7 @@ const changeListFields = {
   lastAt: nullableText,
   size: changeSize.nullable(),
   commits: count.nullable(),
+  origin,
 };
 
 const changeListEntry: z.ZodType<ChangeListEntry> = z.object(changeListFields).strict();
@@ -334,6 +396,7 @@ const commitView: z.ZodType<CommitView> = z
     date: nullableText,
     shared: z.boolean(),
     trailers: z.array(trailer),
+    origin,
   })
   .strict();
 
@@ -364,6 +427,7 @@ const planListEntry: z.ZodType<PlanListEntry> = z
     documents: z.array(z.object({ file: text, status: nullableText }).strict()),
     planning: z.array(planRecord),
     problem: nullableText,
+    origin,
   })
   .strict();
 
@@ -527,10 +591,10 @@ const receiptRequest: z.ZodType<ReceiptRequestView> = z
   })
   .strict();
 
-/** The manifest is checked by its own parser, which owns its contract. */
+/** The settings are checked by their own parser, which owns their contract. */
 const manifest = z.custom<Manifest>(
-  (value) => parseManifest(JSON.stringify(value), ".greenline/manifest.json")._tag === "ok",
-  "the manifest does not parse",
+  (value) => isManifestValue(JSON.stringify(value)),
+  "the settings do not parse",
 );
 
 const hooksReport = z
@@ -566,6 +630,7 @@ const inspectorStateFields = {
       .strict(),
   ),
   unreadable: z.array(z.object({ path: text, error: text }).strict()),
+  unreadableTotal: count,
   changes: z
     .object({
       baseline: nullableText,
@@ -595,6 +660,7 @@ const discussionFields = {
   touched: text.nullable(),
   decisions: count,
   promoted: z.array(text),
+  origin,
 };
 const discussionSummary: z.ZodType<DiscussionSummary> = z.object(discussionFields).strict();
 const discussionView: z.ZodType<DiscussionView> = z
@@ -642,6 +708,7 @@ const visualView: z.ZodType<VisualView> = z
     scores: captureScores.nullable(),
     tier,
     commitsSince: count.nullable(),
+    origin,
   })
   .strict();
 
@@ -657,7 +724,7 @@ const subsystemView: z.ZodType<SubsystemView> = z
     layer: text,
     summary: text,
     files: z.array(text),
-    commit: text,
+    read: text,
     tier,
     journeys: z.array(journeyView),
     calls: z.array(text),
@@ -763,13 +830,13 @@ const generatedFile = z
   .object({ name: text, home: text, header: text, writer: text, tidy: z.boolean(), note: text })
   .strict();
 
-const contractEntry = z.object({ kind: text, artefact: text, address: text }).strict();
+const contractEntry = z.object({ kind: text, artifact: text, address: text }).strict();
 const remainingDocument: z.ZodType<RemainingDocument> = z
   .object({ kind: text, address: text, carries: text, owner: text })
   .strict();
 
 const changeRef = { change: text };
-const schema = z.literal("greenline.inspect/v2");
+const schema = z.literal("greenline.inspect/v3");
 
 function envelope<K extends string, F extends Readonly<Record<string, z.ZodType>>>(
   kind: K,
@@ -779,7 +846,7 @@ function envelope<K extends string, F extends Readonly<Record<string, z.ZodType>
 }
 
 const contractDocument: z.ZodType<ContractDocument> = envelope("contract", {
-  version: z.literal(2),
+  version: z.literal(3),
   documents: z.array(contractEntry),
   remaining: z.array(remainingDocument),
   generatedFiles: z.array(generatedFile),
@@ -924,6 +991,7 @@ const sourceDocument: z.ZodType<SourceDocument> = envelope("source", {
 });
 const commitsDocument: z.ZodType<CommitsDocument> = envelope("commits", {
   ...changeRef,
+  origin,
   commits: z.array(commitView),
   unknown: nullableText,
 });
@@ -961,10 +1029,8 @@ const documentView: z.ZodType<DocumentView> = z
     path: text,
     author: z.enum(["practice", "owner"]),
     files: z.array(text),
-    commit: text,
     change: nullableText,
     tier,
-    commitsSince: z.number().int().min(0).nullable(),
   })
   .strict();
 
@@ -975,7 +1041,7 @@ const atlasDocument: z.ZodType<AtlasDocument> = envelope("atlas", {
     .object({
       pages: z.number().int().min(0),
       major: nullableText,
-      mapBehind: z.number().int().min(0).nullable(),
+      map: tier.nullable(),
     })
     .strict(),
   documents: homeReading(documentView),
@@ -1217,6 +1283,7 @@ const markView: z.ZodType<MarkView> = z
       })
       .strict()
       .nullable(),
+    origin,
   })
   .strict();
 const notesReading: z.ZodType<NotesReading> = z
@@ -1245,6 +1312,78 @@ const changeDocument: z.ZodType<ChangeDocument> = envelope("change", {
   strip: z.array(stripStep),
   change: changeDetail,
 });
+
+const boundCommit: z.ZodType<BoundCommitView> = z
+  .object({
+    hash: text,
+    subject: nullableText,
+    date: nullableText,
+    state: commitStateName,
+    change: nullableText,
+    record: nullableText,
+    origin,
+  })
+  .strict();
+const recordCommit: z.ZodType<RecordCommitView> = z
+  .object({ record: text, commits: z.array(text) })
+  .strict();
+const changeBindings: z.ZodType<ChangeBindingsView> = z
+  .object({
+    change: ref,
+    state: changeState.nullable(),
+    counts: stateTally,
+    landed: landingView.nullable(),
+    commits: z.array(boundCommit),
+    records: z.array(recordCommit),
+    origin,
+  })
+  .strict();
+const bindingsDocument: z.ZodType<BindingsDocument> = envelope("bindings", {
+  branch: nullableText,
+  twin: twinView.nullable(),
+  changes: z.array(changeBindings),
+  bare: count,
+  unmerged: z.array(
+    z
+      .object({ with: text, files: z.array(text), by: text })
+      .strict() satisfies z.ZodType<UnmergedView>,
+  ),
+  unavailable: nullableText,
+});
+const pictureAge: z.ZodType<PictureAge> = z
+  .object({ remote: z.boolean(), fetched: nullableText })
+  .strict();
+const pictureAgeDocument: z.ZodType<PictureAgeDocument> = envelope("picture-age", {
+  picture: pictureAge,
+});
+const claimView: z.ZodType<ClaimView> = z
+  .object({
+    branch: text,
+    holder: twinHolder,
+    files: z.array(text),
+    since: text,
+    seen: text,
+    stale: z.boolean(),
+    common: z.array(text),
+  })
+  .strict();
+const otherChange: z.ZodType<OtherChangeView> = z
+  .object({ id: text, state: text, stamp: text, origin })
+  .strict();
+const untoldDecision: z.ZodType<UntoldDecisionView> = z
+  .object({ entry: text, author: itemAuthor, commit: text, at: text })
+  .strict();
+const handleView: z.ZodType<HandleView> = z
+  .object({ handle: text, name: text, since: text, yours: z.boolean() })
+  .strict();
+const peopleDocument: z.ZodType<PeopleDocument> = envelope("people", {
+  picture: pictureAge,
+  you: z.object({ handle: nullableText, name: nullableText, clone: nullableText }).strict(),
+  claims: z.array(claimView),
+  changes: z.array(otherChange),
+  handles: z.array(handleView),
+  decisions: z.array(untoldDecision),
+});
 const changeNotesDocument: z.ZodType<ChangeNotesDocument> = envelope("notes", {
   ...changeRef,
   notes: notesReading,
@@ -1256,6 +1395,9 @@ export const DOCUMENT_SCHEMAS: ReadonlyMap<string, z.ZodType<InspectorDocument>>
   z.ZodType<InspectorDocument>
 >([
   ["contract", contractDocument],
+  ["bindings", bindingsDocument],
+  ["people", peopleDocument],
+  ["picture-age", pictureAgeDocument],
   ["desk", deskDocument],
   ["changes", changesDocument],
   ["change", changeDocument],

@@ -214,11 +214,15 @@ describe("J-144 S3 the Codex adapter's instructions carry the rule on the owner'
 });
 
 describe("J-93 S3 the command-hook adapters are stable bytes", () => {
-  it("every entry of one harness's file is the same command, with --harness naming it", () => {
+  it("every entry of one harness's file is the same command, with --harness naming it, behind the PATH check (J-248, ruling 12)", () => {
     for (const json of JSON_ADAPTERS) {
       const all = commands(freshJson(json));
       expect(all.length).toBeGreaterThan(5);
-      expect(new Set(all)).toEqual(new Set([`greenline event --harness ${json.harness}`]));
+      expect(new Set(all)).toEqual(
+        new Set([
+          `command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness ${json.harness}`,
+        ]),
+      );
     }
   });
 
@@ -290,8 +294,10 @@ describe("J-93 S3 the command-hook adapters are stable bytes", () => {
     ]);
     expect(covered).toEqual(new Set(HARNESSES));
     const lines = optInLines().join("\n");
-    expect(lines).toContain('pre_tool_call: [{ command: "greenline event --harness hermes" }]');
-    expect(lines).toContain("configPath: .greenline/hooks/dsh.json");
+    expect(lines).toContain(
+      'pre_tool_call: [{ command: "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness hermes" }]',
+    );
+    expect(lines).toContain("configPath: .dsh/hooks/greenline.json");
   });
 });
 
@@ -317,7 +323,7 @@ describe("J-93 S3 a configuration merged into the owner's file", () => {
     expect(read.permissions).toEqual({ allow: ["Bash(npm test)"] });
     expect(read.hooks["PreToolUse"]?.map((entry) => entry.hooks[0]?.command)).toEqual([
       "./guard.sh",
-      "greenline event --harness claude-code",
+      "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
     ]);
     expect(read.hooks["Notification"]?.[0]?.hooks[0]?.command).toBe("notify");
     expect(ownedOnDisk(claude, merged)).toBe(ownedBytes(claude));
@@ -373,5 +379,19 @@ describe("J-93 S3 the hooks' lines init, sync and status print", () => {
     ).toBe(
       "git hooks: absent: the owner's hooks stand; add the line\nno checks declared: declare each in the plan with 'greenline check --declare -- <command>', or record a run with 'greenline check -- <command>'\nharness adapters: none\n",
     );
+  });
+});
+
+describe("J-251 Claude Code's hooks on a personal install", () => {
+  it("merges the team's entries into the local settings file, which jsonAdapterAt knows, so removal keeps the owner's", () => {
+    const local = adapter(".claude/settings.local.json");
+    const team = adapter(".claude/settings.json");
+    expect(local.harness).toBe("claude-code");
+    expect(local.entries).toEqual(team.entries);
+    const merged = mergedText(composeJsonAdapter(local, '{\n  "env": { "A": "1" }\n}\n'));
+    expect(JSON.parse(merged).hooks.SessionStart).toBeDefined();
+    expect(JSON.parse(withoutGreenline(local, merged) ?? "{}")).toEqual({ env: { A: "1" } });
+    // The team's list keeps one adapter per harness.
+    expect(JSON_ADAPTERS.map((each) => each.path)).not.toContain(".claude/settings.local.json");
   });
 });

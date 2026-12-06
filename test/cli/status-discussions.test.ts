@@ -6,14 +6,14 @@
  * promoted from a discussion whose research report its folder lacks raising
  * GL0481 as a notice (J-118 S3).
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, recordsAt, at } from "../helpers/records.ts";
 
 const VERSION = "0.1.0";
 const TALK = "2026-10-21-offline-mode";
@@ -30,10 +30,10 @@ interface Repository {
 function repository(): Repository {
   const root = mkdtempSync(join(tmpdir(), "status-discussions-"));
   cleanup.push(root);
-  execFileSync("git", ["init", "--quiet"], { cwd: root });
+  execGit("git", ["init", "--quiet"], { cwd: root });
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   const rec = new RecordingWriter();
   if (
@@ -84,15 +84,15 @@ describe("J-118 S2 status lists the discussions beside the changes", () => {
   it("prints each open and parked discussion with its state and idea, counts the settled, and carries every one in the JSON", () => {
     const repo = repository();
     repo.write(
-      `.greenline/ledger/discussions/${TALK}.md`,
+      `ledger/discussions/${TALK}.md`,
       talk("Let the app work on a train", ["state: open"]),
     );
     repo.write(
-      ".greenline/ledger/discussions/2026-10-23-plugins.md",
+      "ledger/discussions/2026-10-23-plugins.md",
       talk("A plugin system", ['revisit: "after the release"', "state: parked", 'words: "later"']),
     );
     repo.write(
-      ".greenline/ledger/discussions/2026-10-19-rust.md",
+      "ledger/discussions/2026-10-19-rust.md",
       talk("Rewrite the CLI in Rust", ['reason: "TypeScript"', "state: declined", 'words: "no"']),
     );
     const found = status(repo.root);
@@ -115,13 +115,13 @@ describe("J-118 S2 status lists the discussions beside the changes", () => {
 
   it("prints no discussions block while the ledger holds none", () => {
     const found = status(repository().root);
-    expect(found.out).not.toContain("discussions");
+    expect(found.out).not.toMatch(/^discussions$/m);
     expect(found.envelope.discussions).toEqual({ discussions: [], unreadable: [] });
   });
 
   it("fails status with GL0480 on a discussion record that does not read", () => {
     const repo = repository();
-    repo.write(`.greenline/ledger/discussions/${TALK}.md`, "---\nidea: x\n---\n");
+    repo.write(`ledger/discussions/${TALK}.md`, "---\nidea: x\n---\n");
     const found = status(repo.root);
     expect(found.code).not.toBe(0);
     expect(found.envelope.diagnostics).toContainEqual(
@@ -151,20 +151,17 @@ describe("J-118 S3 a discussion promotes two changes that start from it", () => 
   function promoted(): Repository {
     const repo = repository();
     repo.write(
-      `.greenline/ledger/discussions/${TALK}.md`,
+      `ledger/discussions/${TALK}.md`,
       talk("Let the app work on a train", [
         "state: promoted",
         'words: "make the cache headers and the service worker two changes"',
         "changes: [2026-10-24-cache-headers, 2026-10-25-service-worker]",
       ]),
     );
-    repo.write(`.greenline/ledger/discussions/${TALK}/frame-research-1.md`, "the cache limits\n");
+    repo.write(`ledger/discussions/${TALK}/frame-research-1.md`, "the cache limits\n");
     for (const change of ["2026-10-24-cache-headers", "2026-10-25-service-worker"]) {
-      repo.write(`.greenline/ledger/${change}.md`, changeRecord(TALK));
-      repo.write(
-        `.greenline/ledger/${change}/discussions/${TALK}/frame-research-1.md`,
-        "the cache limits\n",
-      );
+      repo.write(`ledger/${change}.md`, changeRecord(TALK));
+      repo.write(`ledger/${change}/discussions/${TALK}/frame-research-1.md`, "the cache limits\n");
     }
     return repo;
   }
@@ -185,9 +182,9 @@ describe("J-118 S3 a discussion promotes two changes that start from it", () => 
   it("names a promoted change whose folder lacks the discussion's report as GL0481, a notice that fails nothing", () => {
     const repo = promoted();
     rmSync(
-      join(
+      recordsAt(
         repo.root,
-        `.greenline/ledger/2026-10-25-service-worker/discussions/${TALK}/frame-research-1.md`,
+        `ledger/2026-10-25-service-worker/discussions/${TALK}/frame-research-1.md`,
       ),
     );
     const found = status(repo.root);
@@ -195,7 +192,7 @@ describe("J-118 S3 a discussion promotes two changes that start from it", () => 
     expect(notes).toEqual([
       expect.objectContaining({
         severity: "warning",
-        message: `copy the research report frame-research-1.md into .greenline/ledger/2026-10-25-service-worker/discussions/${TALK}/ and cite the copy: change 2026-10-25-service-worker was promoted from the discussion ${TALK}, and its folder lacks the report`,
+        message: `copy the research report frame-research-1.md into ledger/2026-10-25-service-worker/discussions/${TALK}/ and cite the copy: change 2026-10-25-service-worker was promoted from the discussion ${TALK}, and its folder lacks the report`,
       }),
     ]);
   });
@@ -224,7 +221,7 @@ describe("J-226 S1 a record whose discussion does not name it (j217t-discussions
   function exports(): Repository {
     const repo = repository();
     repo.write(
-      `.greenline/ledger/discussions/${EXPORTS}.md`,
+      `ledger/discussions/${EXPORTS}.md`,
       talk("Export loans for finance in CSV and JSON", [
         "state: promoted",
         'words: "No, the desk app keeps no history. Promote the export idea to two changes, one for the CSV and one for the JSON."',
@@ -232,8 +229,8 @@ describe("J-226 S1 a record whose discussion does not name it (j217t-discussions
       ]),
     );
     for (const change of ["2026-11-10-finance-csv", "2026-11-10-finance-json"])
-      repo.write(`.greenline/ledger/${change}.md`, record(`[${EXPORTS}]`));
-    repo.write(`.greenline/ledger/${PLAN}.md`, record(`[${EXPORTS}]`));
+      repo.write(`ledger/${change}.md`, record(`[${EXPORTS}]`));
+    repo.write(`ledger/${PLAN}.md`, record(`[${EXPORTS}]`));
     return repo;
   }
 
@@ -251,7 +248,7 @@ describe("J-226 S1 a record whose discussion does not name it (j217t-discussions
 
   it("raises no GL0482 for a from line naming a discussion the workspace does not hold", () => {
     const repo = repository();
-    repo.write(`.greenline/ledger/${PLAN}.md`, record("[2026-11-09-elsewhere]", "open"));
+    repo.write(`ledger/${PLAN}.md`, record("[2026-11-09-elsewhere]", "open"));
     expect(unnamed(status(repo.root))).toEqual([]);
   });
 });

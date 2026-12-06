@@ -136,7 +136,7 @@ function expandSkill(command: string): string {
 - For a visual UI, layout, state comparison, or concept too dense for a text view, write one focused HTML file, a diagram, an infographic, or a short slide deck, whichever fits the point. Match the product's colors, type, spacing, and components; use real labels and data; support desktop and mobile. During a change, a view is a durable visual: on the owner's ask a fresh agent makes it under the change in the visual home with its manifest, where the inspector shows it, and the harness's shell tool can open it:
 
 ```
-open .greenline/visuals/<id>/{description}.html
+open visuals/<id>/{description}.html
 ```
 
 - Draw a flow, layers, a sequence, a state chart, a class or a deployment as a box picture in text when it explains better than the views above, by the drawing page, [drawing.md](drawing.md): the kind from what you show, at most 72 columns and twelve nodes, the code's own names, three weights and arrows that do not cross.

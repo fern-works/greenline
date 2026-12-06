@@ -4,4 +4,4 @@ This page holds where idea-refine's work lands in the workspace and the commands
 
 ## Where its work lands
 
-The change's working files are `.greenline/tmp/<id>/`.
+Its working files go under an id named as a change's is, `<id>/` in the folder the status's working files' line names.

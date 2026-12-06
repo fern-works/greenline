@@ -6,6 +6,8 @@ import {
   parsePlanDocument,
   parseTicketsFile,
   readyFrontier,
+  readyTicketLine,
+  readyTickets,
   ticketProgress,
   type TicketsFile,
 } from "../../src/core/plan-documents.ts";
@@ -230,6 +232,53 @@ describe("a ticket's progress", () => {
     );
     expect(readyFrontier(draft, [])).toEqual([]);
     expect(readyFrontier(draft, [{ ticket: "T1", state: "done" }])).toEqual([]);
+  });
+
+  /** The planning record standing open, under which a ready ticket opens. */
+  const OPEN = ["open"];
+
+  it("J-285 each ready ticket of a complete list opens under its entry's mode, and a draft list names none", () => {
+    expect(readyTickets(file, [], OPEN)).toEqual([
+      { ticket: "T1", mode: "regular" },
+      { ticket: "T3", mode: "careful" },
+    ]);
+    expect(
+      readyTickets(
+        file,
+        [
+          { ticket: "T1", state: "done" },
+          { ticket: "T2", state: "done" },
+          { ticket: "T3", state: "done" },
+        ],
+        OPEN,
+      ),
+    ).toEqual([{ ticket: "T4", mode: "quick" }]);
+    const draft = parsed(
+      tickets(entry("T1", "regular"), entry("T2", "quick", ["T1"])).replace(
+        "status: complete",
+        "status: draft",
+      ),
+    );
+    expect(readyTickets(draft, [], OPEN)).toEqual([]);
+    expect(readyTickets(draft, [{ ticket: "T1", state: "done" }], OPEN)).toEqual([]);
+  });
+
+  it("J-285 a plan opens no ticket once its planning record is done or dropped, or where none stands", () => {
+    expect(readyTickets(file, [], ["stopped"])).toEqual(readyTickets(file, [], OPEN));
+    expect(readyTickets(file, [], ["done"])).toEqual([]);
+    expect(readyTickets(file, [], ["dropped"])).toEqual([]);
+    expect(readyTickets(file, [], [])).toEqual([]);
+  });
+
+  it("J-285 the ready line names the open under the approved mode with no wait, the plan named outside its own lines", () => {
+    const [first] = readyTickets(file, [], OPEN);
+    if (first === undefined) throw new Error("no ready ticket");
+    expect(readyTicketLine(first)).toBe(
+      "ready: T1 opens under its approved mode, regular, with no further wait: the owner's approval of the list is its yes",
+    );
+    expect(readyTicketLine(first, "2026-11-28-chores")).toBe(
+      "ready: T1 of plan 2026-11-28-chores opens under its approved mode, regular, with no further wait: the owner's approval of the list is its yes",
+    );
   });
 
   it("S3 a heading inside a fenced block in a tickets file starts no entry", () => {

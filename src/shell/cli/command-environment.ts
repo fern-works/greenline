@@ -13,7 +13,16 @@ export interface CliEnvironment {
    * in a test that gives none, it is an empty environment.
    */
   readonly environment?: NodeJS.ProcessEnv;
+  /**
+   * Called after each of the install's writes in turn (J-248, the claim of
+   * durable recovery): the seam a test stops an install at, by throwing, to
+   * show the next `init` or `sync` repairs what the stop left. Absent, as
+   * when the CLI runs, the install goes on.
+   */
+  readonly afterInstallWrite?: (write: InstallWrite) => void;
 }
+/** The install's writes, in their order: the project's files, the store's first commit, the lock with the pairing file, the registration. */
+export type InstallWrite = "files" | "store" | "lock" | "registration";
 /** Repository diagnostics can describe missing installation assets without substituting one. */
 export type RepositoryEnvironment = Omit<CliEnvironment, "installation"> & {
   readonly installation?: Installation;

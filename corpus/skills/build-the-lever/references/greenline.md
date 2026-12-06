@@ -4,4 +4,4 @@ This page holds where build-the-lever's work lands in the workspace and the comm
 
 ## Where its work lands
 
-The check that proves the lever runs through `greenline check -- <command>`. A lever that should not stay in the code is copied into the change's folder, `.greenline/ledger/<id>/`.
+The check that proves the lever runs through `greenline check -- <command>`. A lever that should not stay in the code is copied into the change's folder, `ledger/<id>/`.

@@ -1,5 +1,5 @@
 import { appendFileSync, readFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { parseJson } from "../core/contract.ts";
 import {
@@ -10,10 +10,11 @@ import {
 } from "../core/rabbithole.ts";
 import { noteCards } from "./cards-note.ts";
 import { recordedFacts } from "./hooks.ts";
+import { localPath } from "./store.ts";
 
 /*
  * The rabbithole nudge read in a workspace (J-195 S3; `../core/rabbithole.ts`):
- * the edits the change's raw log holds, `.greenline/tmp/<id>/events.jsonl`,
+ * the edits the change's raw log holds, `events.jsonl` in the change's working folder,
  * and the change's passing recorded checks under its ledger folder. The
  * nudge's fact is a line of the raw log, which keeps it to once per change,
  * and the line is noted for the next turn's mirror.
@@ -67,7 +68,7 @@ export function rabbitholeNudge(
   session: string | null,
 ): string | undefined {
   try {
-    const path = join(root, ".greenline", "tmp", id, "events.jsonl");
+    const path = localPath(root, "work", id, "events.jsonl");
     const lines = readFileSync(path, "utf8")
       .split("\n")
       .flatMap((line) => {
@@ -84,8 +85,7 @@ export function rabbitholeNudge(
               at: line.at,
               paths: line.write.paths.flatMap((each) => {
                 const from = fromRoot(root, each, line.cwd ?? root);
-                // An edit of greenline's own folder is no fix of the code.
-                return from === undefined || from.startsWith(".greenline/") ? [] : [from];
+                return from === undefined ? [] : [from];
               }),
             },
           ],

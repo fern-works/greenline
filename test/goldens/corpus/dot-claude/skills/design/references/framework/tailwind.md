@@ -1,6 +1,6 @@
 # Tailwind
 
-Read this page when the manifest's frameworks include tailwind. It holds interface mechanics only.
+Read this page when the frameworks of `.greenline.json` include tailwind. It holds interface mechanics only.
 
 - **Container queries.** Components use container variants, where the container's `@md` means 448 pixels of container rather than 768 of viewport; the container class goes on a parent, and viewport breakpoints are kept for the page's layout and fixed elements. Version 3 needs the plugin.
 - **Tokens.** Consolidating tokens deletes the dead ones and merges values within about five percent of each other in both schemes, after comparing light and dark; never inline a token as an arbitrary value.

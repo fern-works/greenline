@@ -1,4 +1,5 @@
 import { h, type ComponentChild, type ComponentChildren } from "preact";
+import { linkHeld } from "./location.ts";
 import { useState } from "preact/hooks";
 import type {
   AtlasDocument,
@@ -25,6 +26,7 @@ import {
   type Names,
   type Reading,
 } from "./ui.ts";
+import { CHANGE_ID_SOURCE, RECORDS } from "../../../core/store.ts";
 
 /*
  * Knowledge's own pages (J-166 S1): the overview, a card per home with the
@@ -89,7 +91,8 @@ export function HomeCard(props: {
       "data-home": home.key,
       "data-present": home.present ? "yes" : "no",
     },
-    home.present
+    // A static export draws no link to a home's page it leaves out (J-256, ruling 9).
+    home.present && linkHeld(home.address) !== null
       ? h("a", { class: "title", href: home.address, "data-item": "" }, home.title)
       : h("span", { class: "title" }, home.title),
     h("p", { class: "home-question" }, QUESTIONS.get(home.key) ?? ""),
@@ -209,7 +212,7 @@ export function KnowledgeOverview(props: {
 }
 
 /** A change's id standing whole in a page's text. */
-const CHANGE_ID = /(?<![\w/.-])(\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*)(?![\w/-]|\.[\w/])/g;
+const CHANGE_ID = new RegExp(String.raw`(?<![\w/.-])(${CHANGE_ID_SOURCE})(?![\w/-]|\.[\w/])`, "g");
 
 /**
  * Rendered text with each change it quotes by id named and linked, where
@@ -546,7 +549,7 @@ export function PolicyEditor(props: {
   return h(PolicyDoc, {
     component: "PolicyEditor",
     title: "Decisions book",
-    path: ".greenline/DECISIONS.md",
+    path: RECORDS.decisions,
     text: props.settings.decisions,
     read: () => [
       home === null || home.roots === null

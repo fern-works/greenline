@@ -1,23 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { err, ok, type Result } from "../commons/result.ts";
-
-/**
- * Repository-root detection by filesystem walk only: no `git` child
- * process, no network, works in worktrees and bare markers alike.
- * `start` must be an absolute directory path.
- */
-export function findGitRoot(start: string): string | undefined {
-  let current: string = start;
-  for (;;) {
-    if (existsSync(join(current, ".git"))) return current;
-    const parent: string = dirname(current);
-    if (parent === current) return undefined;
-    current = parent;
-  }
-}
+import { gitAt, localPath } from "./store.ts";
 
 /** `git init` could not make a repository: git is missing, or it refused. */
 class GitInitFailed extends Error {
@@ -33,11 +18,7 @@ class GitInitFailed extends Error {
  */
 export function initRepository(directory: string): Result<void, GitInitFailed> {
   try {
-    execFileSync("git", ["init", "--quiet"], {
-      cwd: directory,
-      stdio: ["ignore", "ignore", "pipe"],
-      encoding: "utf8",
-    });
+    gitAt(directory).text(["init", "--quiet"], { stdio: ["ignore", "ignore", "pipe"] });
     return ok(undefined);
   } catch (error) {
     if (z.object({ code: z.literal("ENOENT") }).safeParse(error).success)
@@ -66,11 +47,7 @@ class GitWriteFailed extends Error {
  */
 function gitWrite(root: string, args: readonly string[]): Result<void, GitWriteFailed> {
   try {
-    execFileSync("git", [...args], {
-      cwd: root,
-      stdio: ["ignore", "ignore", "pipe"],
-      encoding: "utf8",
-    });
+    gitAt(root).text(args, { stdio: ["ignore", "ignore", "pipe"] });
     return ok(undefined);
   } catch (error) {
     const said = z.object({ stderr: z.string(), status: z.number() }).safeParse(error);
@@ -114,41 +91,42 @@ export function unsetLocalConfig(root: string, key: string): Result<void, GitWri
 }
 
 /**
- * Add a change's trailer to a commit message file in place, as git places a
- * trailer: in the message's last paragraph, beside any other trailer there,
- * once, so a message that already carries it is left as it is.
- * @param root the repository root
- * @param file the message file git named
- * @param trailer the trailer line, such as `Greenline-Change: <id>`
- * @returns nothing, or why git did not add it
- */
-export function addTrailer(
-  root: string,
-  file: string,
-  trailer: string,
-): Result<void, GitWriteFailed> {
-  return gitWrite(root, [
-    "interpret-trailers",
-    "--in-place",
-    "--if-exists",
-    "addIfDifferent",
-    "--trailer",
-    trailer,
-    file,
-  ]);
-}
-
-/**
  * Write trailers into a commit message file in place, in the order given, as
- * the last lines of its last paragraph: each one added where the message
- * lacks it, and an existing one of the same key moved down to its place, so
- * the change's trailer stays the last line below the agent's.
+ * git places a trailer: in the message's last paragraph, beside any other
+ * trailer there, each once, so a trailer the message carries already is
+ * left as it is, by one git process; the hook puts the block in its order after
+ * (`orderTrailerBlock`), so the change's trailer stays the last line.
  * @param root the repository root
  * @param file the message file git named
  * @param trailers the trailer lines, in the order they stand
  * @returns nothing, or why git did not write them
  */
 export function addTrailers(
+  root: string,
+  file: string,
+  trailers: readonly string[],
+): Result<void, GitWriteFailed> {
+  return gitWrite(root, [
+    "interpret-trailers",
+    "--in-place",
+    "--if-exists",
+    "addIfDifferent",
+    ...trailers.flatMap((trailer) => ["--trailer", trailer]),
+    file,
+  ]);
+}
+
+/**
+ * Write trailers into a commit message file in place, each replacing the
+ * trailers of its key the message carries, by one git process: what a
+ * commit carried from another change gives way to this change's (J-252,
+ * ruling 21).
+ * @param root the repository root
+ * @param file the message file git named
+ * @param trailers the trailer lines, in the order they stand
+ * @returns nothing, or why git did not write them
+ */
+export function replaceTrailers(
   root: string,
   file: string,
   trailers: readonly string[],
@@ -179,16 +157,13 @@ export function removeWorktree(root: string, path: string): Result<void, GitWrit
  * S1; the run j196c-conduct-runner, whose keep in a worktree of the
  * change's own found no message of the owner's): the turn counter, the
  * turn's words and the owner's journal stand in the main checkout's
- * `.greenline/tmp/sessions/` for every worktree of the repository, resolved
+ * `the store's local sessions/` for every worktree of the repository, resolved
  * through git's common directory, so a reading finds them wherever the
  * command runs. Read from the disk alone, no git process: the `.git`
  * directory itself, or the `gitdir` a linked worktree's `.git` file names,
  * through its `commondir`. A bare repository's or a submodule's checkout,
  * whose common directory is no `.git`, keeps its own.
  */
-
-/** The sessions' folder, from a checkout's root. */
-const SESSIONS = join(".greenline", "tmp", "sessions");
 
 /**
  * The git directory every worktree of the repository shares, read from the
@@ -230,5 +205,5 @@ export function mainCheckout(root: string): string {
  * @returns the folder's path
  */
 export function sessionsHome(root: string): string {
-  return join(mainCheckout(root), SESSIONS);
+  return localPath(mainCheckout(root), "sessions");
 }

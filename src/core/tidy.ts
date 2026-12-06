@@ -1,9 +1,11 @@
 import { parseRecordForm } from "./change.ts";
 import { parseDiscussionRecord } from "./discussion.ts";
+import { RECORDS } from "./store.ts";
 
 /**
  * What `greenline tidy` decides about one change's working folder,
- * `.greenline/tmp/<id>/`, before anything touches the disk
+ * `<id>/` in the working files of the store's local folder (J-250, ruling
+ * 21), before anything touches the disk
  * (`workshop/components/cli-contracts.md`, "The tidy command"): the folder is
  * removed only when the change's record parses and is done or dropped, and no
  * file of the ledger links into the folder, onto it or onto a folder above
@@ -28,7 +30,7 @@ export interface LedgerText {
  * Why tidy keeps a change's working folder: the record's reasons, which
  * `tidyVerdict` gives, and the disk's, which the shell finds: a name that is
  * no change id, a working folder that is a link or a file rather than a
- * folder inside `tmp/`, a `.greenline/` or `tmp/` that is a link or resolves
+ * folder inside the working files' folder, that folder a link or resolving
  * elsewhere, and a ledger file or the tmp folder that cannot be read.
  */
 export type TidyReason =
@@ -49,8 +51,6 @@ export type TidyReason =
 export type TidyVerdict =
   | { readonly kind: "remove" }
   | { readonly kind: "keep"; readonly reason: TidyReason };
-
-const WORKING = ".greenline/tmp";
 
 /** An inline or image link's target: `](target)` or `](<target>)`, whatever the link text holds. */
 const INLINE = /\]\(\s*(?:<([^>]*)>|([^)\s]+))/g;
@@ -191,44 +191,31 @@ function targetPath(target: string): TargetPath | undefined {
 
 /** Where a working folder stands: from the repository root, and, when known, the root's absolute path. */
 export interface FolderPlace {
-  /** `.greenline/tmp/<id>`, from the repository root. */
+  /** The working folder's whole path, `/`-separated, its last two segments the working files' folder and the id. */
   readonly folder: string;
-  /** The repository root's absolute path with forward slashes, to compare an absolute target with. */
-  readonly root?: string;
 }
 
 /**
  * Whether a target, read as text, reaches a working folder: its path names
- * `tmp/<id>` as two whole segments once its dot segments are read; or,
- * resolved from the directory of the file that holds it, from the
- * repository root, or as an absolute path, it lies in the folder, is the
- * folder, or holds it. Case and Unicode form are not compared.
+ * the working files' folder and the id as two whole segments once its dot
+ * segments are read; or, as an absolute path, it lies in the folder, is the
+ * folder, or holds it. A relative target is the disk's to resolve, since the
+ * folder stands outside the records folder. Case and Unicode form are not
+ * compared.
  * @param place where the folder stands
- * @param from the path of the file that holds the target, from the root
  * @param target the target as written
  * @returns true when it reaches the folder
  */
-function reachesFolder(place: FolderPlace, from: string, target: string): boolean {
+function reachesFolder(place: FolderPlace, target: string): boolean {
   const path = targetPath(target);
   if (path === undefined) return false;
-  const wanted = folded(place.folder.split("/"));
+  const wanted = folded(normalized([], place.folder.split("/")));
   const id = wanted.at(-1);
+  const parent = wanted.at(-2);
   const read = folded(normalized([], path.segments));
-  if (read.some((segment, index) => segment === "tmp" && read[index + 1] === id)) return true;
-  if (!path.local) return false;
-  const touches = (resolved: readonly string[], folder: readonly string[]): boolean =>
-    within(resolved, folder) || within(folder, resolved);
-  // A relative target from its own file; any target, a leading slash's included, from the repository root.
-  if (
-    !path.absolute &&
-    touches(folded(normalized(from.split("/").slice(0, -1), path.segments)), wanted)
-  )
-    return true;
-  if (touches(read, wanted)) return true;
-  if (!path.absolute || place.root === undefined) return false;
-  // An absolute target, read from the disk's root, against the folder's absolute path.
-  const absolute = folded(normalized([], [...place.root.split("/"), ...place.folder.split("/")]));
-  return touches(read, absolute);
+  if (read.some((segment, index) => segment === parent && read[index + 1] === id)) return true;
+  if (!path.local || !path.absolute) return false;
+  return within(read, wanted) || within(wanted, read);
 }
 
 /**
@@ -250,7 +237,7 @@ export function citationsInto(
     for (const target of linkTargets(file.text)) {
       const path = targetPath(target);
       if (
-        reachesFolder(place, file.path, target) ||
+        reachesFolder(place, target) ||
         (path !== undefined && path.local && onDisk(file.path, path))
       )
         found.push({ path: file.path, target });
@@ -258,9 +245,9 @@ export function citationsInto(
   return found;
 }
 
-/** What the shell knows of the disk: the root's absolute path, and whether a local target resolved there reaches the folder. */
+/** What the shell knows of the disk: the working folder's whole path, and whether a local target resolved there reaches the folder. */
 export interface TidyDisk {
-  readonly root: string;
+  readonly folder: string;
   readonly reaches: (from: string, path: TargetPath) => boolean;
 }
 
@@ -295,8 +282,7 @@ export function tidyVerdict(
   const state = form.value.position.state;
   if (state === "open" || state === "stopped")
     return { kind: "keep", reason: { kind: "unfinished", state } };
-  const folder = `${WORKING}/${id}`;
-  const place: FolderPlace = disk === undefined ? { folder } : { folder, root: disk.root };
+  const place: FolderPlace = { folder: disk?.folder ?? `work/${id}` };
   const cited = citationsInto(place, ledger, disk?.reaches)[0];
   if (cited !== undefined)
     return { kind: "keep", reason: { kind: "cited", by: cited.path, target: cited.target } };
@@ -304,7 +290,7 @@ export function tidyVerdict(
 }
 
 /**
- * Decide one discussion's working folder, `.greenline/tmp/<id>/`, from its
+ * Decide one discussion's working folder, `<id>/` of the working files, from its
  * record and the ledger (J-118 S1): remove it only when the record parses,
  * its state is declined, promoted or merged, and no ledger file cites a
  * path in the folder. The reports it cites stand in its folder under the
@@ -336,8 +322,7 @@ export function discussionTidyVerdict(
   const state = read.value.state;
   if (state === "open" || state === "parked")
     return { kind: "keep", reason: { kind: "discussion-unfinished", state } };
-  const folder = `${WORKING}/${id}`;
-  const place: FolderPlace = disk === undefined ? { folder } : { folder, root: disk.root };
+  const place: FolderPlace = { folder: disk?.folder ?? `work/${id}` };
   const cited = citationsInto(place, ledger, disk?.reaches)[0];
   if (cited !== undefined)
     return { kind: "keep", reason: { kind: "cited", by: cited.path, target: cited.target } };
@@ -362,13 +347,13 @@ export function tidyReasonSentence(reason: TidyReason): string {
     case "not-a-change-id":
       return `'${reason.name}' is not a change id, a real date and a slug`;
     case "not-a-folder":
-      return "it is a link or a file, not a folder inside .greenline/tmp/: tidy follows no link; check where it points and remove it by hand";
+      return "it is a link or a file, not a folder inside the working files' folder: tidy follows no link; check where it points and remove it by hand";
     case "redirected":
-      return "it is a link, a mount of another file system, or resolves outside the repository: tidy removes nothing through it";
+      return "it is a link, a mount of another file system, or resolves outside the store's local folder: tidy removes nothing through it";
     case "unreadable":
       return `${reason.detail}: it cannot be read, so whether a record cites a working file, or which folders stand, is unknown: make it readable, then run tidy again`;
     case "no-discussion":
-      return "no discussion record under .greenline/ledger/discussions/ has this id: keep the folder, or remove it by hand once you know it serves nothing";
+      return `no discussion record under ${RECORDS.discussions}/ has this id: keep the folder, or remove it by hand once you know it serves nothing`;
     case "discussion-unparsed":
       return `the discussion record does not parse (${reason.issues}): correct it, then run tidy again`;
     case "discussion-unfinished":

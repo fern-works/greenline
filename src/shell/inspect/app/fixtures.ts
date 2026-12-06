@@ -1,4 +1,18 @@
 import { frameMapOf, type FrameMap } from "../../../core/frame-map.ts";
+import {
+  ALONE_FIELDS,
+  BARE_CHANGE_ORIGIN,
+  BEA,
+  BINDINGS_FIELDS,
+  NO_PICTURE,
+  PEOPLE_FIELDS,
+  PICTURE_TAKEN,
+  CHANGE_ORIGIN,
+  HOLDING_TWIN,
+  RECORD_ORIGIN,
+  UNRECORDED_ORIGIN,
+  commitOrigin,
+} from "./origin-fixtures.ts";
 import type {
   AtlasRefreshView,
   AtlasStandingView,
@@ -54,9 +68,10 @@ import {
   READ,
 } from "./interface-fixtures.ts";
 import { CLOSES, NOW_CARDS } from "./desk-fixtures.ts";
+import { RECORDS } from "../../../core/store.ts";
 
 /*
- * The catalogue's fixtures: one or more of every artefact kind's shapes,
+ * The catalogue's fixtures: one or more of every artifact kind's shapes,
  * written in the contract's types, so the catalogue renders each component
  * from data alone and a test holds every fixture to its schema. They are
  * specimens, never shown as the repository's own records.
@@ -140,7 +155,7 @@ export const CHANGE_ROWS: readonly { readonly name: string; readonly change: Cha
     change: {
       id: ID,
       ref: changeRef(ID, "Cache headers"),
-      path: `.greenline/ledger/${ID}.md`,
+      path: `${RECORDS.ledger}/${ID}.md`,
       state: "in-progress",
       waitingOn: null,
       mode: "regular",
@@ -157,6 +172,7 @@ export const CHANGE_ROWS: readonly { readonly name: string; readonly change: Cha
       lastAt: "2026-10-24T11:40:00+00:00",
       size: { files: 2, added: 48, removed: 3, installed: 0 },
       commits: 1,
+      origin: CHANGE_ORIGIN,
     },
   },
   {
@@ -164,13 +180,13 @@ export const CHANGE_ROWS: readonly { readonly name: string; readonly change: Cha
     change: {
       id: "2026-10-23-login-rate-limit",
       ref: changeRef("2026-10-23-login-rate-limit", "Login rate limit"),
-      path: ".greenline/ledger/2026-10-23-login-rate-limit.md",
+      path: `${RECORDS.ledger}/2026-10-23-login-rate-limit.md`,
       state: "stopped",
       waitingOn: null,
       mode: "careful",
       why: "Rate-limit the login endpoint",
       next: "verify: the owner's word on the threshold, 5 or 10 tries a minute",
-      plan: "007-auth",
+      plan: "2026-10-07-auth",
       ticket: "T2",
       opened: "2026-10-23",
       ageDays: 1,
@@ -181,6 +197,7 @@ export const CHANGE_ROWS: readonly { readonly name: string; readonly change: Cha
       lastAt: "2026-10-23T17:05:00+00:00",
       size: { files: 3, added: 61, removed: 12, installed: 1 },
       commits: 3,
+      origin: { ...CHANGE_ORIGIN, author: BEA, twin: HOLDING_TWIN },
     },
   },
   {
@@ -188,7 +205,7 @@ export const CHANGE_ROWS: readonly { readonly name: string; readonly change: Cha
     change: {
       id: "2026-10-22-search-index",
       ref: changeRef("2026-10-22-search-index", "Search index"),
-      path: ".greenline/ledger/2026-10-22-search-index.md",
+      path: `${RECORDS.ledger}/2026-10-22-search-index.md`,
       state: "done",
       waitingOn: null,
       mode: "regular",
@@ -205,6 +222,7 @@ export const CHANGE_ROWS: readonly { readonly name: string; readonly change: Cha
       lastAt: "2026-10-22T16:00:00.000Z",
       size: { files: 4, added: 130, removed: 22, installed: 0 },
       commits: 4,
+      origin: CHANGE_ORIGIN,
     },
   },
   {
@@ -212,7 +230,7 @@ export const CHANGE_ROWS: readonly { readonly name: string; readonly change: Cha
     change: {
       id: "2026-10-20-old-import",
       ref: changeRef("2026-10-20-old-import", "Old import"),
-      path: ".greenline/ledger/2026-10-20-old-import.md",
+      path: `${RECORDS.ledger}/2026-10-20-old-import.md`,
       state: null,
       waitingOn: null,
       mode: null,
@@ -229,6 +247,7 @@ export const CHANGE_ROWS: readonly { readonly name: string; readonly change: Cha
       lastAt: null,
       size: null,
       commits: null,
+      origin: UNRECORDED_ORIGIN,
     },
   },
   {
@@ -236,7 +255,7 @@ export const CHANGE_ROWS: readonly { readonly name: string; readonly change: Cha
     change: {
       id: "2026-10-24-session-timeout",
       ref: changeRef("2026-10-24-session-timeout", "Session timeout"),
-      path: ".greenline/ledger/2026-10-24-session-timeout.md",
+      path: `${RECORDS.ledger}/2026-10-24-session-timeout.md`,
       state: "waiting",
       waitingOn: WAITING_ON,
       mode: "regular",
@@ -253,6 +272,7 @@ export const CHANGE_ROWS: readonly { readonly name: string; readonly change: Cha
       lastAt: null,
       size: { files: 0, added: 0, removed: 0, installed: 0 },
       commits: 0,
+      origin: BARE_CHANGE_ORIGIN,
     },
   },
 ];
@@ -317,7 +337,7 @@ export const CHANGE_FILE: FolderFile = {
 /** One change's page, with its steps, its checks against two commits and the working tree, a report and a brief. */
 export const CHANGE_PAGE: ChangeDetail = {
   id: ID,
-  path: `.greenline/ledger/${ID}.md`,
+  path: `${RECORDS.ledger}/${ID}.md`,
   reading: "judged",
   problem: null,
   text: null,
@@ -433,16 +453,16 @@ export const CHANGE_CHECKS: Pick<
 
 /** The plan's reference: its folder's name without its number. */
 const PLAN_REF: Ref = {
-  id: "007-auth",
+  id: "2026-10-07-auth",
   name: "Auth",
-  address: pathOf({ page: "plan", name: "007-auth", part: null }),
+  address: pathOf({ page: "plan", name: "2026-10-07-auth", part: null }),
 };
 
 /** A plan with its tickets, one done, one ready. */
 export const PLAN_PAGE: PlanDetail = {
-  name: "007-auth",
+  name: "2026-10-07-auth",
   ref: PLAN_REF,
-  path: ".greenline/plans/007-auth/",
+  path: `${RECORDS.plans}/2026-10-07-auth/`,
   mark: "complete",
   hasTickets: true,
   ticketsProblem: null,
@@ -453,7 +473,7 @@ export const PLAN_PAGE: PlanDetail = {
       ref: {
         id: "T1",
         name: "T1 Hash the stored passwords with a slow hash",
-        address: pathOf({ page: "plan", name: "007-auth", part: "T1" }),
+        address: pathOf({ page: "plan", name: "2026-10-07-auth", part: "T1" }),
       },
       intent: "Hash the stored passwords with a slow hash",
       scope: ["src/auth/hash.ts"],
@@ -469,7 +489,7 @@ export const PLAN_PAGE: PlanDetail = {
       ref: {
         id: "T2",
         name: "T2 Rate-limit the login endpoint",
-        address: pathOf({ page: "plan", name: "007-auth", part: "T2" }),
+        address: pathOf({ page: "plan", name: "2026-10-07-auth", part: "T2" }),
       },
       intent: "Rate-limit the login endpoint",
       scope: ["src/auth/login.ts"],
@@ -501,15 +521,16 @@ export const PLAN_PAGE: PlanDetail = {
 
 /** The plan as the list shows it. */
 export const PLAN_ROW: PlanListEntry = {
-  name: "007-auth",
+  name: "2026-10-07-auth",
   ref: PLAN_REF,
-  path: ".greenline/plans/007-auth/",
+  path: `${RECORDS.plans}/2026-10-07-auth/`,
   tickets: "complete",
   counts: { total: 2, done: 1, inProgress: 0, notStarted: 1 },
   ready: ["T2"],
   documents: [{ file: "spec.md", status: "settled" }],
   planning: [],
   problem: null,
+  origin: RECORD_ORIGIN,
 };
 
 /** The decisions book with one root statement. */
@@ -517,7 +538,7 @@ export const DECISIONS_HOME: KnowledgeHome = {
   id: "decisions",
   kind: "decisions",
   title: "Decisions book",
-  path: ".greenline/DECISIONS.md",
+  path: RECORDS.decisions,
   role: "Settled product and engineering choices, the root statements, and references to their reasons.",
   present: true,
   holds: "2 sections, 1 root statement",
@@ -572,13 +593,14 @@ export const RECORDS_HOME: KnowledgeHome = {
 export const DISCUSSION: DiscussionView = {
   id: "2026-10-21-offline-mode",
   ref: discussionRef("2026-10-21-offline-mode", "Let the app work on a train"),
-  path: ".greenline/ledger/discussions/2026-10-21-offline-mode.md",
+  path: `${RECORDS.discussions}/2026-10-21-offline-mode.md`,
   title: "Let the app work on a train",
   state: "promoted",
   opened: "2026-10-21",
   touched: "2026-10-24",
   decisions: 2,
   promoted: [ID],
+  origin: RECORD_ORIGIN,
   sections: [
     {
       heading: "open questions",
@@ -627,39 +649,43 @@ export const DISCUSSION_ROWS: readonly DiscussionSummary[] = [
     touched: DISCUSSION.touched,
     decisions: DISCUSSION.decisions,
     promoted: DISCUSSION.promoted,
+    origin: DISCUSSION.origin,
   },
   {
     id: "2026-10-23-plugins",
     ref: discussionRef("2026-10-23-plugins", "A plugin system"),
-    path: ".greenline/ledger/discussions/2026-10-23-plugins.md",
+    path: `${RECORDS.discussions}/2026-10-23-plugins.md`,
     title: "A plugin system",
     state: "open",
     opened: "2026-10-23",
     touched: null,
     decisions: 0,
     promoted: [],
+    origin: UNRECORDED_ORIGIN,
   },
   {
     id: "2026-10-19-docs-dark",
     ref: discussionRef("2026-10-19-docs-dark", "Dark mode for the docs"),
-    path: ".greenline/ledger/discussions/2026-10-19-docs-dark.md",
+    path: `${RECORDS.discussions}/2026-10-19-docs-dark.md`,
     title: "Dark mode for the docs",
     state: "parked",
     opened: "2026-10-19",
     touched: "2026-10-20",
     decisions: 0,
     promoted: [],
+    origin: UNRECORDED_ORIGIN,
   },
   {
     id: "2026-10-18-rust",
     ref: discussionRef("2026-10-18-rust", "Rewrite the CLI in Rust"),
-    path: ".greenline/ledger/discussions/2026-10-18-rust.md",
+    path: `${RECORDS.discussions}/2026-10-18-rust.md`,
     title: "Rewrite the CLI in Rust",
     state: "declined",
     opened: "2026-10-18",
     touched: "2026-10-18",
     decisions: 1,
     promoted: [],
+    origin: UNRECORDED_ORIGIN,
   },
 ];
 
@@ -667,9 +693,9 @@ export const DISCUSSION_ROWS: readonly DiscussionSummary[] = [
 export const MARKDOWN_VISUAL: VisualView = {
   id: "2026-10-23-login-rate-limit/login-states",
   ref: pictureRef("2026-10-23-login-rate-limit/login-states", "Login state chart"),
-  path: ".greenline/visuals/2026-10-23-login-rate-limit/login-states.md",
+  path: `${RECORDS.visuals}/2026-10-23-login-rate-limit/login-states.md`,
   place: "change",
-  file: { path: ".greenline/visuals/2026-10-23-login-rate-limit/login-states.md", kind: "md" },
+  file: { path: `${RECORDS.visuals}/2026-10-23-login-rate-limit/login-states.md`, kind: "md" },
   revision: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
   title: "Login state chart",
   form: "state chart",
@@ -685,6 +711,7 @@ export const MARKDOWN_VISUAL: VisualView = {
   scores: null,
   tier: "stale",
   commitsSince: 14,
+  origin: RECORD_ORIGIN,
 };
 
 /** A visual in each tier. */
@@ -692,9 +719,9 @@ export const VISUALS: readonly VisualView[] = [
   {
     id: "map/architecture",
     ref: pictureRef("map/architecture", "The architecture map"),
-    path: ".greenline/visuals/map/architecture.html",
+    path: `${RECORDS.visuals}/map/architecture.html`,
     place: "map",
-    file: { path: ".greenline/visuals/map/architecture.html", kind: "html" },
+    file: { path: `${RECORDS.visuals}/map/architecture.html`, kind: "html" },
     revision: "0f0e0d0c0b0a09080706050403020100f0e0d0c0b0a090807060504030201000",
     title: "The architecture map",
     form: "map",
@@ -710,13 +737,14 @@ export const VISUALS: readonly VisualView[] = [
     scores: null,
     tier: "drifting",
     commitsSince: 3,
+    origin: RECORD_ORIGIN,
   },
   {
     id: `${ID}/request-flow`,
     ref: pictureRef(`${ID}/request-flow`, "Request flow"),
-    path: `.greenline/visuals/${ID}/request-flow.svg`,
+    path: `${RECORDS.visuals}/${ID}/request-flow.svg`,
     place: "change",
-    file: { path: `.greenline/visuals/${ID}/request-flow.svg`, kind: "svg" },
+    file: { path: `${RECORDS.visuals}/${ID}/request-flow.svg`, kind: "svg" },
     revision: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
     title: "Request flow",
     form: "diagram",
@@ -732,6 +760,7 @@ export const VISUALS: readonly VisualView[] = [
     scores: null,
     tier: "fresh",
     commitsSince: 0,
+    origin: RECORD_ORIGIN,
   },
   MARKDOWN_VISUAL,
 ];
@@ -746,7 +775,7 @@ export const MAP_VISUALS: readonly VisualView[] = [
     ...MARKDOWN_VISUAL,
     id: "map/architecture",
     ref: pictureRef("map/architecture", "Shelf and overdue letters"),
-    path: ".greenline/visuals/map/architecture.visual.json",
+    path: `${RECORDS.visuals}/map/architecture.visual.json`,
     place: "map",
     file: null,
     form: "map",
@@ -767,7 +796,7 @@ export const MAP_VISUALS: readonly VisualView[] = [
     ...MARKDOWN_VISUAL,
     id: "2026-11-09-loan-lifecycle-figure/loan-lifecycle",
     ref: pictureRef("2026-11-09-loan-lifecycle-figure/loan-lifecycle", "Loan lifecycle"),
-    path: ".greenline/visuals/2026-11-09-loan-lifecycle-figure/loan-lifecycle.visual.json",
+    path: `${RECORDS.visuals}/2026-11-09-loan-lifecycle-figure/loan-lifecycle.visual.json`,
     file: null,
     title: "Loan lifecycle",
     form: "figure",
@@ -780,6 +809,7 @@ export const MAP_VISUALS: readonly VisualView[] = [
     finish: "interactive",
     tier: "fresh",
     commitsSince: 0,
+    origin: RECORD_ORIGIN,
   },
 ];
 
@@ -808,24 +838,24 @@ export const MAP: readonly MapLayer[] = [
 export const SUBSYSTEM: SubsystemView = {
   name: "http",
   title: "The HTTP layer",
-  page: ".greenline/visuals/subsystems/http.md",
+  page: `${RECORDS.visuals}/subsystems/http.md`,
   layer: "shell",
   summary:
     "The HTTP layer hands each request to its handler, applies the middleware in order and writes the answer.",
   files: ["src/http/server.ts", "src/http/static.ts"],
-  commit: "4d2e1f04d2e1f04d2e1f04d2e1f04d2e1f04d2e1",
+  read: "2026-10-25",
   tier: "drifting",
   journeys: [
     {
       id: "subsystems/http/static",
       title: "A static asset request",
-      path: ".greenline/visuals/subsystems/http/static.html",
+      path: `${RECORDS.visuals}/subsystems/http/static.html`,
       tier: "fresh",
     },
     {
       id: "subsystems/http/login",
       title: "A login attempt",
-      path: ".greenline/visuals/subsystems/http/login.html",
+      path: `${RECORDS.visuals}/subsystems/http/login.html`,
       tier: "stale",
     },
   ],
@@ -833,18 +863,18 @@ export const SUBSYSTEM: SubsystemView = {
   calledBy: ["cli"],
 };
 
-/** The atlas's standing with three pages and the map behind (J-147 S5). */
+/** The atlas's standing with three pages and the map drifting (J-147 S5). */
 const ATLAS_STANDING: AtlasStandingView = {
   pages: 3,
   major: null,
-  mapBehind: 2,
+  map: "drifting",
 };
 
 /** The atlas's standing before any page (J-147 S5). */
 export const EMPTY_STANDING: AtlasStandingView = {
   pages: 0,
   major: null,
-  mapBehind: null,
+  map: null,
 };
 
 /** One indexed document the owner wrote, drifting (J-147 S5). */
@@ -852,10 +882,8 @@ export const DOCUMENT: DocumentView = {
   path: "README.md",
   author: "owner",
   files: ["src/http/", "src/cache.ts"],
-  commit: "0123abc",
   change: null,
   tier: "drifting",
-  commitsSince: 2,
 };
 
 /** The indexed documents: the owner's README and a page the practice keeps (J-147 S5). */
@@ -865,10 +893,8 @@ export const DOCUMENTS: readonly DocumentView[] = [
     path: "docs/cache.md",
     author: "practice",
     files: ["src/cache.ts"],
-    commit: "0123abc",
     change: ID,
     tier: "fresh",
-    commitsSince: 0,
   },
 ];
 
@@ -1096,7 +1122,7 @@ export const DIAGNOSTICS: readonly DiagnosticEntry[] = [
     code: "GL0201",
     severity: "error",
     message: "The change record names a step the modes do not hold.",
-    path: ".greenline/ledger/2026-10-20-old-import.md",
+    path: `${RECORDS.ledger}/2026-10-20-old-import.md`,
   },
   {
     code: "GL0125",
@@ -1131,11 +1157,11 @@ export const RECEIPTS: readonly ReceiptRequestView[] = [
 
 /** The settings as a workspace holds them. */
 export const SETTINGS: SettingsDocument = {
-  schema: "greenline.inspect/v2",
+  schema: "greenline.inspect/v3",
   read: READ,
   kind: "settings",
   manifest: {
-    schemaVersion: 6,
+    format: 1,
     targets: ["claude-code"],
     skills: { include: [], exclude: [] },
     connectors: {},
@@ -1151,7 +1177,7 @@ export const SETTINGS: SettingsDocument = {
   decisions: "# Decisions\n",
   policyChanges: [
     {
-      path: ".greenline/DECISIONS.md",
+      path: RECORDS.decisions,
       before: "a".repeat(64),
       after: "b".repeat(64),
       at: "2026-10-22T10:14:00.000Z",
@@ -1163,6 +1189,7 @@ export const SETTINGS: SettingsDocument = {
   },
   files: [{ folder: ".", files: [{ name: "AGENTS.md", size: 9 }] }],
   unreadable: [],
+  unreadableTotal: 0,
   changes: {
     baseline: "a41c9e27f0b1a41c9e27f0b1a41c9e27f0b1a41c",
     files: [
@@ -1185,7 +1212,7 @@ export const SETTINGS: SettingsDocument = {
 
 /** The practice: the health grouped, the hooks, the version and the receipts. */
 export const PRACTICE: PracticeDocument = {
-  schema: "greenline.inspect/v2",
+  schema: "greenline.inspect/v3",
   read: READ,
   kind: "practice",
   health: {
@@ -1198,7 +1225,7 @@ export const PRACTICE: PracticeDocument = {
         count: 1,
         text: DIAGNOSTICS[0]?.message ?? "",
         address: pathOf({ page: "change", id: "2026-10-20-old-import", part: null }),
-        findings: [{ path: ".greenline/ledger/2026-10-20-old-import.md" }],
+        findings: [{ path: `${RECORDS.ledger}/2026-10-20-old-import.md` }],
       },
       {
         kind: "warning",
@@ -1223,7 +1250,7 @@ export const PRACTICE: PracticeDocument = {
   connector: true,
 };
 
-const SCHEMA = "greenline.inspect/v2";
+const SCHEMA = "greenline.inspect/v3";
 
 /** The specimen of what changed: no commit, no file. */
 const NO_FILES = {
@@ -1322,7 +1349,8 @@ export function changePartsSpecimen(): ChangePartSpecimens {
       ...envelope,
       kind: "commits",
       change: ID,
-      commits: CHANGE_CHECKS.checks.targets.flatMap((target) =>
+      origin: CHANGE_ORIGIN,
+      commits: CHANGE_CHECKS.checks.targets.flatMap((target, at) =>
         target.hash === null
           ? []
           : [
@@ -1332,6 +1360,7 @@ export function changePartsSpecimen(): ChangePartSpecimens {
                 date: target.date,
                 shared: target.shared,
                 trailers: target.trailers,
+                origin: commitOrigin(at % 2 === 0 ? "bound" : "late", ID),
               },
             ],
       ),
@@ -1364,7 +1393,7 @@ export function changePartsSpecimen(): ChangePartSpecimens {
       ...envelope,
       kind: "source",
       change: changeRefOf(),
-      path: `.greenline/ledger/${ID}.md`,
+      path: `${RECORDS.ledger}/${ID}.md`,
       text: "---\nmode: regular\nstate: open\n---\n\n## frame\n\nRepeat visits re-download every asset.\n",
       at: "2026-10-24T12:00:00.000Z",
       problem: null,
@@ -1404,9 +1433,9 @@ export const NAMES: SearchDocument = {
     })),
     {
       kind: "plan",
-      id: "007-auth",
+      id: "2026-10-07-auth",
       name: "Auth",
-      address: "/plans/007-auth",
+      address: "/plans/2026-10-07-auth",
       where: "Plans",
       state: null,
       at: null,
@@ -1457,6 +1486,12 @@ export function fixtureDocuments(): readonly InspectorDocument[] {
   const rows = CHANGE_ROWS.map((row) => row.change);
   return [
     NAMES,
+    // The two views of J-256 and the bar's picture: Bindings, People with another at work and alone, and the picture's age.
+    { ...envelope, kind: "bindings", ...BINDINGS_FIELDS },
+    { ...envelope, kind: "people", ...PEOPLE_FIELDS },
+    { ...envelope, kind: "people", ...ALONE_FIELDS },
+    { ...envelope, kind: "picture-age", picture: PICTURE_TAKEN },
+    { ...envelope, kind: "picture-age", picture: NO_PICTURE },
     {
       ...envelope,
       kind: "changes",

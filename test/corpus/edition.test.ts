@@ -550,7 +550,7 @@ describe("the released changes", () => {
     ]);
   });
 
-  it("reads this tree's changelog as four released versions, 0.2.1 dated 2026-11-20 with one summary paragraph and one group of two, 0.2.0 dated 2026-11-19 and 0.1.0 each with two summary paragraphs and nine groups, then 0.0.1 with its four rows in one untitled group", () => {
+  it("reads this tree's changelog as five released versions, 0.3.0 dated 2026-12-06 with four summary paragraphs and six groups, 0.2.1 dated 2026-11-20 with one summary paragraph and one group of two, 0.2.0 dated 2026-11-19 and 0.1.0 each with two summary paragraphs and nine groups, then 0.0.1 with its four rows in one untitled group", () => {
     const text = readFileSync(join(repository, "CHANGELOG.md"), "utf8");
     const released = releasedChanges(text);
     expect(
@@ -561,6 +561,19 @@ describe("the released changes", () => {
         release.groups.map((group) => [group.title, group.items.length]),
       ]),
     ).toEqual([
+      [
+        "0.3.0",
+        "2026-12-06",
+        4,
+        [
+          ["The install and the records", 6],
+          ["Commits and the hooks", 4],
+          ["Branches, twins and the landing", 5],
+          ["Sharing and other people", 4],
+          ["The owner's words and the record", 6],
+          ["The pictures, the inspector and the help", 4],
+        ],
+      ],
       ["0.2.1", "2026-11-20", 1, [["The dependency and the inspector", 2]]],
       [
         "0.2.0",
@@ -596,25 +609,50 @@ describe("the released changes", () => {
       ],
       ["0.0.1", "2026-08-28", 0, [["", 4]]],
     ]);
-    // The release commit of 0.2.1 (J-237 S2) leaves Unreleased empty, moves the patch's two
-    // lines, the zod pin and the decisions page (J-237 S1), into 0.2.1's section unchanged, and
-    // dates 0.2.0 by its publish day; 0.2.0's section names five places.
-    expect(text).toMatch(/^## Unreleased\n\n## 0\.2\.1 \(2026-11-20\)\n/m);
+    // The release commit of 0.3.0 (J-259 S1) folded the Unreleased lines into 0.3.0's section,
+    // dated by its publish day: four summary paragraphs, the job's line first, then the break and
+    // the upgrade, its git commands as inline code since the reader keeps no fenced block, and six
+    // groups. Unreleased is empty again.
+    expect(text).toMatch(/^## Unreleased\n\n## 0\.3\.0 \(2026-12-06\)$/m);
     expect(text).toMatch(/^## 0\.2\.0 \(2026-11-19\)$/m);
-    expect(released[0]?.summary[0]).toMatch(
+    expect(text).not.toMatch(/^```/m);
+    expect(released[0]?.summary[0]).toBe(
+      "greenline 0.3.0 moves a project's records out of its repository; a 0.2 workspace is not carried, and these notes give the git commands that remove its tracked folder.",
+    );
+    expect(released[0]?.summary[1]).toMatch(
+      /^A project now holds one settings file, `\.greenline\.json`/,
+    );
+    expect(released[0]?.summary[2]).toContain(
+      "a 0.2 CLI that meets a project 0.3.0 installed finds no manifest and treats it as not installed",
+    );
+    for (const command of [
+      "`git add -A .greenline`",
+      '`git commit -m "Keep greenline 0.2\'s records" -- .greenline`',
+      "`git rm -r .greenline`",
+      '`git commit -m "Remove greenline 0.2\'s folder" -- .greenline`',
+      "`rm -rf .greenline`",
+      "`greenline init --force-managed-all`",
+      '`git commit -m "Install greenline"`',
+    ])
+      expect(released[0]?.summary[3]).toContain(command);
+    expect(released[0]?.groups[0]?.items[0]).toBe(
+      "greenline needs Node.js 24 or newer; Node 22 is no longer tested or supported.",
+    );
+    expect(text).not.toMatch(/artifacts' `main`/);
+    expect(released[1]?.summary[0]).toMatch(
       /^greenline 0\.2\.1 installs with no advisory reported/,
     );
-    expect(released[0]?.summary[0]).toContain("draws its decisions page once");
-    expect(released[0]?.groups[0]?.items).toEqual([
+    expect(released[1]?.summary[0]).toContain("draws its decisions page once");
+    expect(released[1]?.groups[0]?.items).toEqual([
       "The zod dependency moves from 4.4.3 to 4.6.7, past the advisory GHSA-mrhx-c7xc-m3w5 on versions below 4.6.6, so an install of greenline no longer reports it.",
       "The inspector's decisions page shows its loading state until both its reads have landed, so the root statements no longer appear a moment after the editor.",
     ]);
     expect(text).not.toMatch(/seven views/);
-    expect(released[1]?.summary[0]).toMatch(/^greenline 0\.2\.0 makes the agent's work easier/);
-    expect(released[1]?.summary[0]).toContain("Desk, Changes, Interface, Knowledge and Practice");
-    expect(released[1]?.groups[0]?.items[0]).toMatch(/^The agent's reply holds three parts/);
-    expect(released[2]?.summary[0]).toMatch(/^greenline 0\.1\.0 installs a practice/);
-    expect(released[2]?.groups[0]?.items[0]).toMatch(/^A greenline install needs no account/);
-    expect(released[3]?.groups[0]?.items[0]).toMatch(/^Commands: `npx greenline init` initializes/);
+    expect(released[2]?.summary[0]).toMatch(/^greenline 0\.2\.0 makes the agent's work easier/);
+    expect(released[2]?.summary[0]).toContain("Desk, Changes, Interface, Knowledge and Practice");
+    expect(released[2]?.groups[0]?.items[0]).toMatch(/^The agent's reply holds three parts/);
+    expect(released[3]?.summary[0]).toMatch(/^greenline 0\.1\.0 installs a practice/);
+    expect(released[3]?.groups[0]?.items[0]).toMatch(/^A greenline install needs no account/);
+    expect(released[4]?.groups[0]?.items[0]).toMatch(/^Commands: `npx greenline init` initializes/);
   });
 });

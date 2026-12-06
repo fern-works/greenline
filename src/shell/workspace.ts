@@ -11,6 +11,7 @@ import {
   ownedOnDisk,
 } from "../core/adapters.ts";
 import type { FileIo } from "./fs/io.ts";
+import { storePath } from "./store.ts";
 
 /**
  * Reads and composes the current workspace state (`docs/SPEC.md` §5).
@@ -20,9 +21,9 @@ import type { FileIo } from "./fs/io.ts";
  */
 
 export interface WorkspaceSnapshot {
+  /** The project's settings file's text, `.greenline.json`, where it stands. */
   readonly manifestText: string | undefined;
-  readonly lockText: string | undefined;
-  /** A root AGENTS.override.md blocks setup (ADR 0004). */
+  /** A root AGENTS.override.md blocks setup where the projection writes the block into AGENTS.md (ADR 0004). */
   readonly overridePresent: boolean;
   /** Composed targets: bytes to write + owned region, per desired path. */
   readonly targets: ReadonlyMap<string, FileTarget>;
@@ -43,9 +44,11 @@ export function snapshotWorkspace(
   io: FileIo,
   lockedPaths: ReadonlySet<string>,
 ): WorkspaceSnapshot {
-  const manifestText = readIfPresent(join(root, ".greenline", "manifest.json"), io);
-  const lockText = readIfPresent(join(root, ".greenline", "lock.json"), io);
-  const overridePresent = io.read(join(root, "AGENTS.override.md"))._tag === "ok";
+  const manifestText = readIfPresent(storePath(root, "settings"), io);
+  // A personal install that writes no AGENTS.md has no block an override could shadow (J-251).
+  const overridePresent =
+    desired.some((file) => file.path === "AGENTS.md") &&
+    io.read(join(root, "AGENTS.override.md"))._tag === "ok";
 
   const targets = new Map<string, FileTarget>();
   const diskHashes = new Map<string, string>();
@@ -103,5 +106,5 @@ export function snapshotWorkspace(
     const owned = adapter === undefined ? disk : ownedOnDisk(adapter, disk);
     if (owned !== undefined && owned !== NO_ENTRIES) diskHashes.set(path, sha256Hex(owned));
   }
-  return { manifestText, lockText, overridePresent, targets, diskHashes, blockFailures };
+  return { manifestText, overridePresent, targets, diskHashes, blockFailures };
 }

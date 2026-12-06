@@ -12,8 +12,8 @@ the rest.
 `greenline init` and `greenline sync` look for an interface in the
 repository: the folders that hold its files, the platform (web, iOS,
 Android, a cross-platform app or a desktop app) and the frameworks. They
-write what they find into `.greenline/manifest.json`, in its `interface`
-block, with the evidence for each fact. Your agent confirms these with you
+write what they find into `.greenline.json`, in its `interface` block, with
+the evidence for each fact. Your agent confirms these with you
 in the first interface change, and once you have, sync leaves the block as
 it is. `greenline status` prints one line about the interface: what it is,
 the register of each folder (a site or an app), and whether the design home
@@ -85,14 +85,14 @@ change touches. Each rule has one of three tiers:
 - **finish**: craft that is listed and never blocks.
 
 `greenline check interface` runs them and writes the findings by tier under
-the change's folder. It never reads a file under `.greenline/`, so the
-captures your agent keeps there are never taken for page code, whatever
-your roots. The survey that confirms the manifest's `interface` block asks
-you once whether this check holds the close, and writes your answer as
-`check`. Set `check` to true in the manifest's `interface` block
+the change's folder. The captures your agent keeps stand in the records
+folder, outside the repository, so they are never taken for page code,
+whatever your roots. The survey that confirms the settings' `interface`
+block asks you once whether this check holds the close, and writes your
+answer as `check`. Set `check` to true in `.greenline.json`'s `interface` block
 and every interface change is held to it as one of the declared checks, its
 runs recorded through `greenline check -- greenline check interface`: the
-commit that closes the change is refused while its latest run is red. In
+save that closes the change is refused while its latest run is red. In
 Claude Code the agent also gets the findings back right after it writes an
 interface file, through a shell command too.
 
@@ -123,7 +123,7 @@ the command prints it, `greenline status` names it, and the Interface view
 shows it on the page's card.
 
 With the check on, the change does not close until each page it touched
-has been through this command since its files last changed: the commit
+has been through this command since its files last changed: the save
 that sets it done is refused while a page has neither its pictures at
 the three widths nor a limit your agent named for you in the record's
 `## Interface` section, in its own words, such as `- limit /members: the

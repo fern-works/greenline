@@ -21,10 +21,9 @@
  *   change's commits stood on main and the line still asked for a declined
  *   landing line. It now says nothing to land and reads no words.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
@@ -34,9 +33,11 @@ import { runCli } from "../../src/shell/cli/runner.ts";
 import { landingText } from "../../src/shell/landing.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { execGit, at } from "../helpers/records.ts";
 
 const ID = "2026-11-10-find-by-year";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const OWN = `greenline/${ID}`;
 const SESSION = "35888591-4840-4968-9407-724c4b915c43";
 const REQUEST = "Add a year filter to the shelf list.";
@@ -66,7 +67,7 @@ interface Space {
 
 function gitIn(root: string) {
   return (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
@@ -83,21 +84,21 @@ function workspace(branch: string | null = OWN): Space {
     git: gitIn(root),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
   space.git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({
-      schemaVersion: 6,
+    ".greenline.json",
+    withPersonalChoices({
+      format: 1,
       targets: ["claude-code", "codex"],
       checks: [],
       proceed: "none",
       hooks: { adapters: true, git: false },
     }),
   );
-  space.write(".gitignore", ".greenline/tmp/\n.greenline/ledger/sessions/\n");
+  space.write(".gitignore", "work/\nskill-loads/\n");
   space.write("src/shelf.js", "export const shelf = () => [];\n");
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "chore: configure the workspace");
@@ -151,7 +152,7 @@ function close(where: Space): void {
     session_id: SESSION,
     tool_use_id: "w",
     tool_name: "Write",
-    tool_input: { file_path: join(where.root, RECORD), content: recordText() },
+    tool_input: { file_path: at(where.root, RECORD), content: recordText() },
   });
   where.write("src/shelf.js", "export const shelf = (year) => [year];\n");
   where.git("add", "src/shelf.js", RECORD);
@@ -239,7 +240,7 @@ describe("J-228 S1 the landing line names the offer and what decides it (j201t-l
     close(space);
     const out = status(space, "--change", ID);
     expect(out).toContain(
-      `landing: none recorded; main at ${short(space, "main")} does not hold ${OWN}; ${merge}; CONTRIBUTING.md stands: read it as the close page's section "The landing" says before the offer is answered`,
+      `landing: none recorded; main at ${short(space, "main")} does not hold ${OWN}; its records wait on the code's landing to reach the artifacts' main; ${merge}; CONTRIBUTING.md stands: read it as the close page's section "The landing" says before the offer is answered`,
     );
     expect(out).not.toContain("the facts decide:");
     expect(ask(space, "What next?")).toContain(`${merge}; CONTRIBUTING.md stands`);
@@ -261,8 +262,169 @@ describe("J-228 S1 the landing line names the offer and what decides it (j201t-l
     const space = workspace();
     close(space);
     expect(landingText(space.root, ID)).toBe(
-      `landing: none recorded; main at ${short(space, "main")} does not hold ${OWN}`,
+      `landing: none recorded; main at ${short(space, "main")} does not hold ${OWN}; its records wait on the code's landing to reach the artifacts' main`,
     );
+  });
+});
+
+describe("J-283 ruling 3: the offer is noted only in the session that closed the change (j279c-others-claimsb F2)", () => {
+  /** Another session in the same checkout, on the change's own branch, which never wrote its record. */
+  const OTHER = "6c1f0b2e-others-claims-003";
+  const OFFER = "Waiting on: your choice to merge into `main` here or leave the branch.";
+  const endIn = (where: Space, session: string, reply: string) =>
+    fire(where, {
+      hook_event_name: "Stop",
+      session_id: session,
+      last_assistant_message: reply,
+      stop_hook_active: false,
+    });
+
+  it("reads another session's bare yes as no landing answer, whatever its reply offered", () => {
+    const space = workspace();
+    ask(space, REQUEST);
+    close(space);
+    fire(space, { hook_event_name: "UserPromptSubmit", session_id: OTHER, prompt: "What next?" });
+    endIn(space, OTHER, OFFER);
+    const yes = fire(space, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: OTHER,
+      prompt: "Yes, go ahead.",
+    });
+    expect(yes).not.toContain("ask for the merge");
+    expect(status(space)).not.toContain("ask for the merge");
+  });
+
+  it("reads the closing session's yes after its own offer as the merge", () => {
+    const space = workspace();
+    ask(space, REQUEST);
+    close(space);
+    endIn(space, SESSION, OFFER);
+    expect(ask(space, "Yes, go ahead.")).toContain(
+      "the owner's words at turn 2 ask for the merge into main",
+    );
+  });
+});
+
+describe("J-290 ruling 2: a bare yes answers the landing only where the reply just before it offered the landing", () => {
+  const OFFER = "Waiting on: your choice to merge into `main` here or leave the branch.";
+  const end = (where: Space, reply: string) =>
+    fire(where, {
+      hook_event_name: "Stop",
+      session_id: SESSION,
+      last_assistant_message: reply,
+      stop_hook_active: false,
+    });
+
+  it("reads j287c-upgrade's yes to the install's commit as no landing answer (002/004 to 002/006)", () => {
+    const space = workspace();
+    ask(space, REQUEST);
+    close(space);
+    // 002/004: the close's reply offers the merge into main.
+    end(space, "A local merge of `find-by-year` into `main` is ready. " + OFFER);
+    ask(space, "Commit the install.");
+    // 002/005: the reply proposes another change and names no landing's act.
+    end(
+      space,
+      "I propose 2026-11-29-commit-install: commit the greenline install on its own. Waiting on: your yes to the proposal.",
+    );
+    const yes = ask(space, "Yes, go ahead.");
+    expect(yes).not.toContain("ask for the merge");
+    expect(status(space)).not.toContain("ask for the merge");
+  });
+
+  it("reads j287c-visuals' yes to a picture's change as no landing answer (001/002 to 001/005)", () => {
+    const space = workspace();
+    ask(space, REQUEST);
+    close(space);
+    end(space, "The change is done; I can merge it into `main` or leave the branch.");
+    ask(space, "Draw the overdue loans as a picture.");
+    end(
+      space,
+      "Here is the picture. I propose 2026-11-29-overdue-picture to keep it as a change; the branch stays unmerged. Waiting on: your yes to keep it.",
+    );
+    expect(ask(space, "Yes, keep it.")).not.toContain("the owner's words at turn");
+    expect(status(space)).not.toContain("the owner's words at turn");
+  });
+
+  it("reads a bare yes right after a reply that offered the landing as its act, though an earlier reply did not offer", () => {
+    const space = workspace();
+    ask(space, REQUEST);
+    close(space);
+    end(space, "The change is done; the checks are green.");
+    ask(space, "What does the filter do with an empty year?");
+    end(space, "It returns every book. Want me to merge it into `main` now, or leave the branch?");
+    expect(ask(space, "Yes, go ahead.")).toContain(
+      "the owner's words at turn 3 ask for the merge into main",
+    );
+  });
+
+  it("reads a card's yes later in the turn as the card's answer, not the landing's (the falsifier's sequence)", () => {
+    const space = workspace();
+    ask(space, REQUEST);
+    close(space);
+    end(space, OFFER);
+    ask(space, "Update the README first.");
+    fire(space, {
+      hook_event_name: "PostToolUse",
+      session_id: SESSION,
+      tool_name: "AskUserQuestion",
+      tool_use_id: "toolu_bump",
+      tool_input: { questions: [{ question: "Also bump the version?" }] },
+      tool_response: { answers: { "Also bump the version?": "Yes" } },
+    });
+    expect(status(space)).not.toContain("the owner's words at turn");
+    // A card's answer in the act's own words still answers the landing.
+    fire(space, {
+      hook_event_name: "PostToolUse",
+      session_id: SESSION,
+      tool_name: "AskUserQuestion",
+      tool_use_id: "toolu_land",
+      tool_input: { questions: [{ question: "And the landing?" }] },
+      tool_response: { answers: { "And the landing?": "Merge it into main." } },
+    });
+    expect(status(space)).toContain("the owner's words at turn 2 ask for the merge into main");
+  });
+
+  it("reads a card's yes as the card's answer where the turn's prompt was a harness notice alone (the fresh falsifier's sequence)", () => {
+    const space = workspace();
+    ask(space, REQUEST);
+    close(space);
+    end(space, OFFER);
+    ask(
+      space,
+      "<task-notification>\n<task-id>review-1</task-id>\n<status>completed</status>\n</task-notification>",
+    );
+    fire(space, {
+      hook_event_name: "PostToolUse",
+      session_id: SESSION,
+      tool_name: "AskUserQuestion",
+      tool_use_id: "toolu_fix",
+      tool_input: { questions: [{ question: "Apply the reviewer's fix too?" }] },
+      tool_response: { answers: { "Apply the reviewer's fix too?": "Yes" } },
+    });
+    expect(status(space)).not.toContain("the owner's words at turn");
+  });
+
+  it("reads the act's own words after another proposal as J-283 reads them", () => {
+    const space = workspace();
+    ask(space, REQUEST);
+    close(space);
+    end(space, OFFER);
+    ask(space, "Commit the install.");
+    end(space, "I propose 2026-11-29-commit-install. Waiting on: your yes to the proposal.");
+    expect(ask(space, "Merge it into main.")).toContain(
+      "the owner's words at turn 3 ask for the merge into main",
+    );
+  });
+
+  it("notes each turn's offer, so a later reply that offers nothing ends the reading of a bare yes", () => {
+    const space = workspace();
+    ask(space, REQUEST);
+    close(space);
+    end(space, OFFER);
+    // The same turn ends again on a reply with no offer: that turn's offer is the last reply's.
+    end(space, "I propose 2026-11-29-commit-install. Waiting on: your yes to the proposal.");
+    expect(ask(space, "Yes, go ahead.")).not.toContain("ask for the merge");
   });
 });
 

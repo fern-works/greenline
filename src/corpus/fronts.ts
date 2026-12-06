@@ -1,6 +1,7 @@
 import type { CheckedRecipe } from "./recipe.ts";
 import { frontMatterBlock, placeProse } from "./render.ts";
 import { wordsOf } from "./segments.ts";
+import { placePattern } from "../core/store.ts";
 
 /**
  * The split's front rule (J-93 S2, N-56 item 2;
@@ -25,16 +26,26 @@ import { wordsOf } from "./segments.ts";
  * hands it a checked recipe and reports what it finds.
  */
 
+/**
+ * The block's first sentence, which every skill opens with too (J-250,
+ * ruling 4; N-77, section 3, statement 6): it makes the text inert where
+ * greenline does not run, so the command it names is no mechanic of a front.
+ */
+export const INERT_SENTENCE =
+  "This applies only where `greenline status` runs: where it does not, ignore it.";
+
 /** A front's `SKILL.md` holds fewer words than this. */
 export const FRONT_WORDS = 300;
 
 /**
- * A front's words, the count its cap reads.
+ * A front's words, the count its cap reads: the block's first sentence,
+ * which every skill opens with (J-250, ruling 4), is the block's and counts
+ * for none.
  * @param text the `SKILL.md` as a workspace receives it, front matter included
  * @returns its words by `wordsOf`
  */
 export function frontWords(text: string): number {
-  return wordsOf(text).length;
+  return wordsOf(text.replace(INERT_SENTENCE, "")).length;
 }
 
 /** One thing a front's text holds that the rule refuses, by file and line: a mechanic, or a `SKILL.md` at its cap. */
@@ -112,7 +123,10 @@ const MECHANICS: readonly { readonly pattern: RegExp; readonly what: string }[] 
     pattern: new RegExp(`\`--(?:${FLAGS.join("|")})\\b[^\`]*\``, "g"),
     what: "a greenline command's flag",
   },
-  { pattern: /\.greenline\/[^\s`'"),;]*/g, what: "a workspace path" },
+  {
+    pattern: new RegExp(`${placePattern("folder")}/[^\\s\`'"),;]*`, "g"),
+    what: "a workspace path",
+  },
   { pattern: /\bstatus: (?:draft|complete)\b/g, what: "a plan document's mark" },
   { pattern: /\bGL\d{4}\b/g, what: "a finding code" },
   { pattern: /\bGreenline-Change:/g, what: "the change's trailer" },
@@ -131,7 +145,7 @@ const FENCE = /^([ \t>]*)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1\2[`~]*[ \t]*$|(?![\
 /** The text with each exempt part blanked in place, so every line keeps its number. */
 function searched(text: string, skill: boolean): string {
   const blank = (part: string): string => part.replace(/[^\n]/g, " ");
-  const unfenced = text.replace(FENCE, blank);
+  const unfenced = text.replace(FENCE, blank).replaceAll(INERT_SENTENCE, blank(INERT_SENTENCE));
   return skill ? unfenced.replace(DURABLE, blank) : unfenced;
 }
 

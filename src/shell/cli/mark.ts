@@ -1,6 +1,6 @@
 import { isOnList } from "../../core/interface-facets.ts";
 import { MARK_INTENTS, type Mark, type MarkClosure, type MarkIntent } from "../../core/marks.ts";
-import { findGitRoot } from "../git.ts";
+import { findGitRoot } from "../store.ts";
 import {
   addMark,
   closeMark,

@@ -1,5 +1,4 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   CONTRACT_DOCUMENTS,
@@ -12,6 +11,7 @@ import { isJsonObject, parseJson, type JsonValue } from "../../../src/core/contr
 import { startInspector, type InspectorHandle } from "../../../src/shell/inspect/server.ts";
 import { BROKEN, CAREFUL, CAREFUL_LOADS, changesWorkspace, QUICK, REGULAR } from "./fixture.ts";
 import { homesWorkspace, PLAN } from "./homes-fixture.ts";
+import { recordsAt } from "../../helpers/records.ts";
 
 /**
  * The contract through its real seam: every document the inspector serves,
@@ -239,10 +239,10 @@ describe("every document validates against its schema", () => {
       await document(homes, `api/knowledge/${home}`, "home");
   });
 
-  it("names every document the routes serve, by artefact kind, in the contract document", async () => {
+  it("names every document the routes serve, by artifact kind, in the contract document", async () => {
     const contract = await document(changes, "api/contract", "contract");
     if (contract.kind !== "contract") throw new Error("not the contract");
-    expect(contract.version).toBe(2);
+    expect(contract.version).toBe(3);
     expect(contract.documents).toEqual(CONTRACT_DOCUMENTS);
     // The design's remaining documents, each with the job that owes it (J-154 S3).
     expect(contract.remaining).toEqual(REMAINING_DOCUMENTS);
@@ -255,8 +255,8 @@ describe("every document validates against its schema", () => {
     ]);
     for (const kind of ["changed-files", "notes", "source", "skill"])
       expect(CONTRACT_DOCUMENTS.map((entry) => entry.kind)).toContain(kind);
-    const artefacts = new Set(contract.documents.map((entry) => entry.artefact));
-    for (const artefact of [
+    const artifacts = new Set(contract.documents.map((entry) => entry.artifact));
+    for (const artifact of [
       "change",
       "check fact",
       "commit",
@@ -269,7 +269,7 @@ describe("every document validates against its schema", () => {
       "knowledge home",
       "settings",
     ])
-      expect(artefacts, artefact).toContain(artefact);
+      expect(artifacts, artifact).toContain(artifact);
   });
 });
 
@@ -332,9 +332,9 @@ describe("J-154 S2, S3 a page's one document and its tags", () => {
   it("J-165 S1 serves the record's source whole with its path and when it was written", async () => {
     const source = await document(changes, `api/changes/${CAREFUL}/source`, "source");
     if (source.kind !== "source") throw new Error("not the source");
-    expect(source.path).toBe(`.greenline/ledger/${CAREFUL}.md`);
+    expect(source.path).toBe(`ledger/${CAREFUL}.md`);
     expect(source.text).toBe(
-      readFileSync(join(changes?.root ?? "", `.greenline/ledger/${CAREFUL}.md`), "utf8"),
+      readFileSync(recordsAt(changes?.root ?? "", `ledger/${CAREFUL}.md`), "utf8"),
     );
     expect(Number.isNaN(Date.parse(source.at ?? ""))).toBe(false);
     expect(source.change).toEqual({
@@ -378,8 +378,8 @@ describe("J-154 S2, S3 a page's one document and its tags", () => {
     const again = await fetch(address, { headers: { "if-none-match": tag ?? "" } });
     expect(again.status).toBe(304);
     expect(await again.text()).toBe("");
-    mkdirSync(join(changes.root, `.greenline/ledger/${QUICK}`), { recursive: true });
-    writeFileSync(join(changes.root, `.greenline/ledger/${QUICK}/note.md`), "# A note\n");
+    mkdirSync(recordsAt(changes.root, `ledger/${QUICK}`), { recursive: true });
+    writeFileSync(recordsAt(changes.root, `ledger/${QUICK}/note.md`), "# A note\n");
     const moved = await fetch(address, { headers: { "if-none-match": tag ?? "" } });
     expect(moved.status).toBe(200);
     expect(moved.headers.get("etag")).not.toBe(tag);
@@ -396,7 +396,11 @@ describe("the version rule", () => {
       if (parsed._tag === "ok") throw new Error("accepted");
       return parsed.error.issues.map((issue) => issue.message).join("; ");
     };
-    expect(refused({ ...body, schema: "greenline.inspect/v1" })).toContain("greenline.inspect/v2");
+    expect(refused({ ...body, schema: "greenline.inspect/v1" })).toContain("greenline.inspect/v3");
+    // Version 2, which J-256 moved from, is refused by name too: no converter reads it (ruling 10).
+    expect(refused({ ...body, schema: "greenline.inspect/v2" })).toContain(
+      'a document of "greenline.inspect/v2" is not greenline.inspect/v3',
+    );
     expect(refused({ ...body, kind: "weather" })).toContain("weather");
     expect(refused({ ...body, surplus: true })).toMatch(/surplus|unrecognized/i);
     expect(refused("not a document")).toMatch(/object/i);
@@ -478,8 +482,8 @@ describe("the generated files a change's folder may hold", () => {
       "frame-map.json",
       "frame-research-<n>.md",
       "visuals.json",
-      "survey.json",
-      "paths.json",
+      "survey/<source>/<fact>.json",
+      "paths/<address>.json",
       "interface/<stamp>.json",
       "kept.json",
       "design-pick.json",

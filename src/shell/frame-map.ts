@@ -12,6 +12,7 @@ import { parseFrameMapFile } from "../core/frame-map-file.ts";
 import { recordPath } from "../core/git-hooks.ts";
 import { atomicWriteFile } from "./fs/io.ts";
 import { committedRecord } from "./hooks.ts";
+import { recordsPath, recordsRoot } from "./store.ts";
 
 /** A frame section that holds no frame yet: absent, empty, a skipped step's line or the skeleton's placeholder. */
 function unwritten(text: string | undefined): boolean {
@@ -26,7 +27,7 @@ function frameSection(
   root: string,
   change: string,
 ): { readonly section: string; readonly state: string } | { readonly reason: string } {
-  const record = join(root, recordPath(change));
+  const record = join(recordsRoot(root), recordPath(change));
   if (!existsSync(record)) return { reason: "the change has no record on disk" };
   const form = parseRecordForm(`${change}.md`, readFileSync(record, "utf8"));
   if (form._tag === "err")
@@ -51,7 +52,7 @@ export type FrameMapReading =
  * @returns the map and where it was read, or why there is none
  */
 export function readFrameMap(root: string, change: string): FrameMapReading {
-  const path = join(root, ".greenline", "ledger", change, FRAME_MAP_FILE);
+  const path = recordsPath(root, "ledger", change, FRAME_MAP_FILE);
   if (existsSync(path)) {
     const read = parseFrameMapFile(readFileSync(path, "utf8"), change);
     return "map" in read
@@ -68,7 +69,7 @@ export function readFrameMap(root: string, change: string): FrameMapReading {
 const CLOSED_STATES = new Set(["done", "dropped"]);
 
 /**
- * Write a change's frame map, `.greenline/ledger/<id>/frame-map.json`, from
+ * Write a change's frame map, `ledger/<id>/frame-map.json`, from
  * its record's frame section (J-117 S1): written when it would change, and
  * left as it stands while the record does not parse or its frame section
  * holds no frame yet. It follows the record to its closing commit (J-226
@@ -85,7 +86,7 @@ export function writeFrameMap(root: string, change: string, writer: FrameMapWrit
   const read = frameSection(root, change);
   if ("reason" in read) return;
   const section = read.section;
-  const path = join(root, ".greenline", "ledger", change, FRAME_MAP_FILE);
+  const path = recordsPath(root, "ledger", change, FRAME_MAP_FILE);
   const text = frameMapText(change, frameMapOf(section), writer);
   let current: string | undefined;
   try {

@@ -1,40 +1,42 @@
 /**
- * The concluding commit from each state, walked as the pages give it:
- * corpus/runtime/ledger.md, "Commits" ("the commit that finishes or stops a
- * change is that change's, trailer included, whatever state HEAD holds its
- * record in ... and so is a commit of the record and its folder alone in
- * every state, `done` included"; "A record HEAD holds `done` changes only in
- * a commit of the record and its folder alone ... and never with code beside
- * it") and "Open and stopped".
+ * The concluding save from each state, walked as the pages give it since
+ * J-249: corpus/runtime/ledger.md, "Commits" and "Open and stopped", as the
+ * records folder changes them (J-249, rulings 4, 14 and 17): a record is
+ * saved on the checkout's twin with `greenline save`, never committed with
+ * the code, and the writer refuses an edit to a finished record but its
+ * landing lines.
  *
- * From each state HEAD holds, open, stopped and done, the commit of the
- * record and its folder alone that sets the next state is the change's, with
- * its trailer; on main with no remote and on the change's branch with a
- * path remote. A done record committed with code beside it is refused on
- * the change's own branch as on main and on a ground branch (J-144 S4). A
- * done change's check fact committed under its folder alone is the
- * change's on main with a remote and no change open, on main with none, on
- * a ground branch and on its own branch; two changes' folders are refused
- * (J-145 S2). The interface home's path index goes with a done record's
- * commit and is refused beside code (J-228 S1).
+ * From each state the twin holds, open, stopped and done, the save that sets
+ * the next state is taken, on main with no remote and on the change's
+ * branch with a path remote. A done record edited beyond its landing lines
+ * is refused by the writer in the same turn, on the change's own branch as
+ * on main and on a ground branch (J-144 S4). A done change's check fact
+ * saved after the close is taken on main with a remote and no change open,
+ * on main with none, on a ground branch and on its own branch (J-145 S2).
+ * The interface home's path index is saved with a done record's landing
+ * words (J-228 S1).
  */
 import { afterAll, describe, expect, it } from "vitest";
 import {
   BRANCH,
+  checkout,
+  type Clone,
   cleanUp,
   commitCode,
-  commitRecord,
   GROUND,
   ID,
   type Origin,
   RECORD,
   recordText,
+  saveRecord,
+  savedText,
   SEQUENCE_TIMEOUT,
   SEQUENCES_OFF,
   trailerOf,
   workspace,
   writeCheck,
 } from "../../helpers/sequence-workspace.ts";
+import { save, savedRecord } from "../../helpers/records.ts";
 
 afterAll(cleanUp);
 
@@ -52,21 +54,28 @@ const inState = (state: string, extra: readonly string[] = []): string =>
       ? recordText(["choice: accepted", `state: ${state}`, "next: none", ...extra], "concluded")
       : recordText(["choice: accepted", `state: ${state}`, ...extra]);
 
-/** A change opened and built on the ground given, HEAD holding its record in the state given. */
-function heldIn(origin: Origin, state: string, branch = origin === "none" ? "main" : BRANCH) {
-  const space = workspace(origin);
-  if (branch !== "main") space.git("checkout", "--quiet", "-b", branch);
-  expect(commitRecord(space, inState("open"), "open").code).toBe(0);
+/** A change opened and built on the ground given, the twin holding its record in the state given. */
+function heldIn(
+  origin: Origin,
+  state: string,
+  branch = origin === "none" ? "main" : BRANCH,
+  clone: Clone = "default",
+) {
+  const space = workspace(origin, clone);
+  if (branch !== "main") checkout(space, "-b", branch);
+  const opened = saveRecord(space, inState("open"));
+  expect(opened.code, opened.err).toBe(0);
   expect(commitCode(space, "src/shelf.ts", "build").code).toBe(0);
+  expect(trailerOf(space)).toBe(ID);
   writeCheck(space, 0, "10");
   if (state !== "open") {
-    const set = commitRecord(space, inState(state), `set ${state}`);
+    const set = saveRecord(space, inState(state));
     expect(set.code, set.err).toBe(0);
   }
   return space;
 }
 
-/** Each state HEAD holds, and the state its concluding commit sets. */
+/** Each state the twin holds, and the state its concluding save sets. */
 const MOVES: ReadonlyArray<readonly [string, string]> = [
   ["open", "stopped"],
   ["open", "done"],
@@ -77,19 +86,19 @@ const MOVES: ReadonlyArray<readonly [string, string]> = [
   ["done", "done"],
 ];
 
-describe.skipIf(SEQUENCES_OFF)("the concluding commit from each state", () => {
+describe.skipIf(SEQUENCES_OFF)("the concluding save from each state", () => {
   const steps: Array<[Origin, string, string]> = [];
   for (const origin of ["none", "path"] as const)
     for (const [from, to] of MOVES) steps.push([origin, from, to]);
 
   it.each(steps)(
-    "with %s remote, from %s to %s: the record and its folder alone, the change's trailer",
+    "with %s remote, from %s to %s: the save is taken and the twin holds the new state",
     (origin, from, to) => {
       const space = heldIn(origin, from);
       const extra = from === "done" ? ['landing: "merge it, the owner"'] : [];
-      const concluded = commitRecord(space, inState(to, extra), `${from} to ${to}`);
+      const concluded = saveRecord(space, inState(to, extra));
       expect(concluded.code, concluded.err).toBe(0);
-      expect(trailerOf(space)).toBe(ID);
+      expect(savedText(space)).toContain(`state: ${to}`);
     },
     SEQUENCE_TIMEOUT,
   );
@@ -101,87 +110,74 @@ describe.skipIf(SEQUENCES_OFF)("the concluding commit from each state", () => {
     ["path", GROUND],
     ["path", BRANCH],
   ])(
-    "with %s remote on %s: a done record with code beside it is refused, the same record alone taken",
+    "with %s remote on %s: a done record edited beyond its landing lines is refused, its landing words taken with their outcome",
     (origin, branch) => {
       const space = heldIn(origin, "done", branch);
-      space.write(RECORD, inState("done", ['landing: "merge it, the owner"']));
-      space.write("src/more.ts", "more\n");
-      space.git("add", "--", RECORD, "src/more.ts");
-      const mixed = space.git("commit", "--quiet", "-m", "the words with code beside them");
-      expect(mixed.code).not.toBe(0);
-      expect(mixed.err).toContain(
-        `change ${ID} is done, so src/more.ts cannot be committed beside its record`,
+      const edited = saveRecord(
+        space,
+        inState("done", ['landing: "merge it, the owner"', "skills: [frame, build]"]),
       );
-      expect(mixed.err).toContain("; finished-record-alone, greenline's pre-commit hook");
-      space.git("reset", "--quiet", "--", "src/more.ts");
-      const alone = space.git("commit", "--quiet", "-m", "the words alone");
-      expect(alone.code, alone.err).toBe(0);
-      expect(trailerOf(space)).toBe(ID);
+      expect(edited.code).toBe(2);
+      expect(edited.err).toContain(
+        `change ${ID} is done, so ledger/${ID}.md changes only in its landing lines`,
+      );
+      expect(edited.err).toMatch(/; finished-record-alone, greenline's writer\n/);
+      // The save that writes the landing line takes the landing's outcome with it (J-271, ruling 5).
+      const answered = saveRecord(
+        space,
+        inState("done", [
+          'landing: "merge it, the owner"',
+          'outcome: "The shelf finds books, merged."',
+        ]),
+      );
+      expect(answered.code, answered.err).toBe(0);
+      expect(savedText(space)).toContain('landing: "merge it, the owner"');
+      expect(savedText(space)).toContain('outcome: "The shelf finds books, merged."');
     },
     SEQUENCE_TIMEOUT,
   );
 
   /** The done change landed on main of a repository with a path remote: its ground branch fast-forwarded, no change open there. */
-  function landedOnMain() {
-    const space = heldIn("path", "done", GROUND);
-    expect(space.git("checkout", "--quiet", "main").code).toBe(0);
+  function landedOnMain(clone: Clone = "default") {
+    const space = heldIn("path", "done", GROUND, clone);
+    expect(checkout(space, "main").code).toBe(0);
     expect(space.git("merge", "--quiet", "--ff-only", GROUND).code).toBe(0);
     return space;
   }
 
-  // J-145 S2: a done change's check rerun after the close commits its fact under the change's folder alone.
+  // J-145 S2: a done change's check rerun after the close is saved under the change's folder.
   it.each<[string, () => ReturnType<typeof heldIn>]>([
     ["main with a remote, no change open", landedOnMain],
     ["main with no remote, no change open", () => heldIn("none", "done")],
     ["a ground branch", () => heldIn("path", "done", GROUND)],
     ["the change's own branch", () => heldIn("path", "done", BRANCH)],
   ])(
-    "on %s: a done change's check fact committed under its folder alone, the change's trailer",
+    "on %s: a done change's check fact saved under its folder",
     (_where, made) => {
       const space = made();
       writeCheck(space, 0, "11");
-      space.git("add", "--", `.greenline/ledger/${ID}/`);
-      const fact = space.git("commit", "--quiet", "-m", "record the rerun check");
+      const fact = save(space.root);
       expect(fact.code, fact.err).toBe(0);
-      expect(trailerOf(space)).toBe(ID);
+      expect(fact.out).toContain(`ledger/${ID}/checks/`);
     },
     SEQUENCE_TIMEOUT,
   );
 
   // J-228 S1, the run j217c-roster-use F13: the interface check's path index goes with the change's record.
   it.each<[string, () => ReturnType<typeof heldIn>]>([
-    ["main with no remote", () => heldIn("none", "done")],
+    ["main with no remote, a strict clone", () => heldIn("none", "done", "main", "strict")],
+    ["main with no remote, a default clone", () => heldIn("none", "done")],
     ["the change's own branch", () => heldIn("path", "done", BRANCH)],
   ])(
-    "on %s: the done record committed with the interface home's path index is the change's, and the index beside code is refused",
+    "on %s: the done record's landing words saved with the interface home's path index",
     (_where, made) => {
       const space = made();
-      const index = ".greenline/ledger/interface/paths.json";
-      space.write(index, '{ "generatedBy": "greenline check" }\n');
-      space.write("src/more.ts", "more\n");
-      space.git("add", "--", index, "src/more.ts");
-      const beside = space.git("commit", "--quiet", "-m", "the index beside code");
-      expect(beside.code).not.toBe(0);
-      space.git("reset", "--quiet", "--", "src/more.ts");
+      space.write("ledger/interface/paths.json", '{ "generatedBy": "greenline check" }\n');
       space.write(RECORD, inState("done", ['landing: "declined: leave the branch"']));
-      space.git("add", "--", RECORD, index);
-      const carried = space.git("commit", "--quiet", "-m", "the landing words and the index");
+      const carried = save(space.root);
       expect(carried.code, carried.err).toBe(0);
-      expect(trailerOf(space)).toBe(ID);
-    },
-    SEQUENCE_TIMEOUT,
-  );
-
-  it(
-    "on main with a remote: two changes' folders staged together are refused as no change's",
-    () => {
-      const space = landedOnMain();
-      writeCheck(space, 0, "11");
-      space.write(".greenline/ledger/2026-10-27-other/checks/fact.json", "{}\n");
-      space.git("add", "--", `.greenline/ledger/${ID}/`, ".greenline/ledger/2026-10-27-other/");
-      const both = space.git("commit", "--quiet", "-m", "two changes' facts");
-      expect(both.code).not.toBe(0);
-      expect(both.err).toContain("no change is open on main");
+      expect(carried.out).toContain("ledger/interface/paths.json");
+      expect(savedRecord(space.root, ID)).toContain("declined: leave the branch");
     },
     SEQUENCE_TIMEOUT,
   );

@@ -9,7 +9,7 @@ import {
 /**
  * The owner's interface rulings (J-123 S1; the register's row of 2026-10-24
  * on the home): the `## Interface` section of the decisions book,
- * `.greenline/DECISIONS.md`, one dash line per ruling. It holds the register
+ * `DECISIONS.md`, one dash line per ruling. It holds the register
  * per root, the platform, the anti-references, the direction's pin, the
  * shell, the standing waivers with their reasons and the bar. frame and
  * design read it before an interface change, the check clears a reflex a

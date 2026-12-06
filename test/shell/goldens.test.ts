@@ -233,7 +233,7 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
   it("J-176 S1 the reply holds three parts and no facts table, and a durable picture is kept on the owner's ask alone", () => {
     const text = block.replace(/\s+/g, " ");
     expect(text).toContain(
-      "Before any edit, say the mode from the table below and its cost, each floor found, the change's id and its ground (the branch, or a worktree of its own, as frame's references say), and why in a sentence.",
+      "Before any edit, say the mode from the table below and its cost, each floor found, the change's id, ending in the four characters the status's `ids:` line gives, and its ground (the branch, or a worktree of its own, as frame's references say), and why in a sentence.",
     );
     const reply = block.slice(block.indexOf("## The reply"), block.indexOf("## When this happens"));
     const words = reply.replace(/\s+/g, " ");
@@ -255,7 +255,7 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
     for (const banned of [
       "This is a change, not a discussion.",
       "A floor is a risk that forces a higher mode.",
-      "The untracked .greenline/ledger/sessions/ folder was left out of the commit.",
+      "The untracked skill-loads/ folder was left out of the commit.",
     ])
       expect(block.replace(/\s+/g, " "), banned).not.toContain(banned);
     // A picture inline where a shape decides or a turn moved one, by show-me's table (J-204 S1); one offer per change at the caps in its line, never a lost picture's remake; a durable one on the owner's ask, through the one door.
@@ -279,43 +279,45 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
   it("J-93 S1 and S3 keeps each promise one line, the trailer, done on green, the yes, the recorded check and the scratch folder among them, each a hook holds naming it", () => {
     const text = block.replace(/\s+/g, " ");
     for (const promise of [
-      "Every commit of a change carries `Greenline-Change: <id>` as the last line of its message's last paragraph; no commit is rewritten to move it. Git hooks hold both.",
-      "A change is `done` only when the latest recorded run of each of its checks is green, never over a red or absent one; a git hook refuses it.",
-      "No commit, and no file outside `.greenline/ledger/` and `.greenline/tmp/<id>/`, before the owner's yes, nor while no change is open; hooks refuse them, reading `choice: standing` as the yes only where `proceed` allows the mode.",
+      // J-273 S1: a personal install's commits carry none, named where the promise orders it.
+      "Every change's commit but a personal install's carries `Greenline-Change: <id>` as the last line of its message; none is rewritten to move it. Git hooks write it; the harness hook holds the rewrite.",
+      "A change is `done` only when the latest recorded run of each of its checks is green, never over a red or absent one; `greenline save` refuses it.",
+      "No commit, and no file outside `ledger/` and the change's working folder, before the owner's yes, nor while no change is open; hooks refuse them, reading `choice: standing` as the yes only where `proceed` allows the mode.",
       // J-175 S1: a baseline and a probe go through the recorder too, a probe then marked.
-      "Every check runs through `greenline check`, a red run, a baseline and a probe included, a probe then marked one; a command run plainly proves nothing. The manifest's `checks` declares them.",
+      "Every check runs through `greenline check`, a red run, a baseline and a probe included, a probe then marked one; a command run plainly proves nothing. The `checks` of `.greenline.json` declare them.",
       // J-176 S1: the record's lines are the agent's; a lifting line holds the owner's own words.
       // J-175 S1: the skills, agents and rounds lines too, in the agent's words, reconciled against the hints; no harness feature named.
-      "Every line of the record is yours, written in your own words for its meaning, the `skills`, `agents` and `rounds` lines too, reconciled against the hints `greenline status` shows; git's hooks refuse done while one is missing.",
-      "No push, pull request or merge without the owner's words in the record's `landing`, no rewrite without `rebase`, no discarded work without `discard`, each committed before the act and quoted as the owner said them; hooks refuse them. Where no hook hears the owner, a push to the default branch is the owner's, from their own terminal.",
+      "Every line of the record is yours, written in your own words for its meaning, the `skills`, `agents` and `rounds` lines too, reconciled against the hints `greenline status` shows; `greenline save` refuses done while one is missing.",
+      "No push, pull request or merge without the owner's words in the record's `landing`, no rewrite without `rebase`, no discarded work without `discard`, each saved before the act and quoted as the owner said them; hooks refuse them. Where no hook hears the owner, a push to the default branch is the owner's, from their own terminal.",
       "`greenline status` is read at the start of each turn.",
-      "Nothing contacts a remote before the proposal.",
-      "A stop commits only the record and its folder.",
+      // J-254, ruling 23: the agent's own act; greenline's transport to the artifacts remote is apart.
+      "You contact no remote before the proposal.",
+      "A stop saves only the record and its folder.",
       // J-174: its own change's folder, never another's.
-      "Every scratch file goes under its own change's `.greenline/tmp/<id>/`, never the host's temporary directory.",
-      "Every step's section stands, a skipped one holding only `none at <mode>`; `greenline status` checks it, and a fact removed between runs.",
+      "Every scratch file goes in its change's working folder, never the host's temporary directory.",
+      "Every step's section stands, a skipped one holding only `none at <mode>`; `greenline status` and the save check it, and a fact removed between runs.",
       "The owner's choice is final; every floor found is in `floors`; a recorded check fact is never edited or removed.",
     ])
       expect(text).toContain(promise);
   });
 
-  it("J-129 S4 says the sequence: the owner's words quoted into the line, the record committed alone, then the act; an ask is not the words", () => {
-    const ledger = readFileSync(join(goldenRoot, ".greenline/ledger/README.md"), "utf8").replace(
+  it("J-129 S4 and J-250 S1 say the sequence: the owner's words quoted into the line, the record saved, then the act; an ask is not the words", () => {
+    const ledger = readFileSync(join(goldenRoot, "dot-claude/skills/LEDGER.md"), "utf8").replace(
       /\s+/g,
       " ",
     );
     expect(ledger).toContain(
-      "quote the owner's words into the line, commit the record alone, as a stop commits it, then run the act, and a refusal whose line stands only in the working tree names that commit.",
+      "quote the owner's words into the line, run `greenline save`, then run the act, and a refusal whose line stands only unsaved names the save.",
     );
     expect(ledger).toContain("the words lift it only when they say so of that act,");
     expect(references("build")).toContain(
-      "A line lifts only once the record is committed with it: quote the owner's words into it, commit the record alone, then run the act,",
+      "A line lifts only once the record is saved with it: quote the owner's words into it, run `greenline save`, then run the act,",
     );
-    expect(references("close")).toContain("and the record is committed with them, before either");
+    expect(references("close")).toContain("and the record is saved with them, before either");
   });
 
   it("J-129 S5 says a closure in words is the owner's verdict on that mark, and an instruction to close marks unseen is none", () => {
-    const ledger = readFileSync(join(goldenRoot, ".greenline/ledger/README.md"), "utf8").replace(
+    const ledger = readFileSync(join(goldenRoot, "dot-claude/skills/LEDGER.md"), "utf8").replace(
       /\s+/g,
       " ",
     );
@@ -373,7 +375,7 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
     expect(review).toContain(
       "Where the session has no delegation tool at all, every depth above written, independent and looped alike, runs without one: review inline, verify at the written depth, anticipate as its degraded self-questioning pass; the step's section records the limit.",
     );
-    expect(review).toContain("`.greenline/ledger/<id>/<step>-<n>.md`");
+    expect(review).toContain("`ledger/<id>/<step>-<n>.md`");
   });
 
   it("J-73 S3, J-93 S1 and J-114 S2 the frame and close pages state the ground from local facts, its two-way offer, the worktree made on the word and the landing on the owner's word", () => {
@@ -406,7 +408,7 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
     );
     expect(frame).not.toContain("you never make one");
     expect(references("plan")).toContain(
-      "A ticket then opens under its approved mode, or one the owner names as it opens, with no further wait, on the planning change's branch.",
+      "A ticket then opens under its approved mode, or one the owner names as it opens, with no further wait, on the planning change's branch:",
     );
     // J-93 S2: the landing is stated once, in the close skill's front; its references page
     // records it and names the front's order.
@@ -433,7 +435,7 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
     expect(block).not.toMatch(/\b(git push|gh pr|git merge|git fetch)\b/);
   });
 
-  it("J-73 S6 and J-93 S1 give a change its own branch, choose the id at the proposal and commit the record at every stop", () => {
+  it("J-73 S6, J-93 S1 and J-250 S1 give a change its own branch, take the id greenline open prints and save the record at every stop", () => {
     const frame = references("frame");
     const close = references("close");
     // P5.1: no change's commits land on another change's branch.
@@ -457,15 +459,13 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
     // so a stopped change is found from any branch; J-84 S1: the record and its
     // folder alone, and the trailer in the message's last paragraph.
     expect(close).toContain(
-      'set the state `stopped`, quote those words whole, one message of theirs, in its `stopped` line, rewrite the "next" line and commit the record and its folder, the check facts under it, and nothing else;',
+      'set the state `stopped`, quote those words whole, one message of theirs, in its `stopped` line, rewrite the "next" line and run `greenline save`, which saves the record and its folder and nothing of the code;',
     );
     expect(references("build")).toContain(
-      "Every commit carries the trailer `Greenline-Change: <id>` from the moment it is made, as the last line of the message's last paragraph,",
+      "Every commit, but on a personal install, carries the trailer `Greenline-Change: <id>` from the moment it is made, as the last line of the message's last paragraph,",
     );
     // P5.8: step 1 reads the stopped records beside the open ones.
-    expect(block.replace(/\s+/g, " ")).toContain(
-      "the open and stopped records under `.greenline/ledger/`",
-    );
+    expect(block.replace(/\s+/g, " ")).toContain("the open and stopped records under `ledger/`");
   });
 
   it("J-73 S6 and J-93 S1 settle the orientation's edges: its trigger, the empty tree, its own change, the survey, a question and nothing to resume", () => {
@@ -559,7 +559,7 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
       "The proposal, and any question with it, goes in the reply that ends your turn, never through a side channel the owner may not see.",
     );
     expect(frame).toContain(
-      "In a repository with no remote, the git hooks hold the change whose record is open on the current branch, the default one included, as on a branch of its own:",
+      "In a repository with no remote, the hooks hold the change whose record is open on the current branch, the default one included, as on a branch of its own:",
     );
     const interview = read("frame/references/interview.md");
     expect(interview).toContain(
@@ -585,9 +585,7 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
     expect(interview).not.toContain("Recommended: <your answer");
     const groundwork = read("groundwork/references/greenline.md");
     expect(groundwork).toContain("## The setup change's commit");
-    expect(groundwork).toContain(
-      "every file `greenline init` wrote, the paths `.greenline/lock.json` lists, with the lock and `.greenline/manifest.json`.",
-    );
+    expect(groundwork).toContain("every file `greenline init` wrote, `.greenline.json` with them.");
     expect(groundwork).toContain("after the commit, `git status` shows none of them untracked.");
   });
 
@@ -723,12 +721,12 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
     // J-60 S3's replay: a verifier wrote its probes into the host's /tmp and the
     // verify check's facts cited /tmp/readme-example.mjs.
     expect(references("build")).toContain(
-      "Every file written on the way and not part of the change, a probe, a scratch script or a before-and-after copy, yours or a fresh agent's, goes under `.greenline/tmp/<id>/`, never the host's temporary directory, and a check's facts cite paths inside the repository.",
+      "Every file written on the way and not part of the change, a probe, a scratch script or a before-and-after copy, yours or a fresh agent's, goes in the change's working folder, never the host's temporary directory, and a check's facts cite paths inside the repository.",
     );
     for (const target of [".agents/skills/verify/SKILL.md", ".claude/skills/verify/SKILL.md"]) {
       const verify = goldenText(target).replace(/\s+/g, " ");
       expect(verify, target).toContain(
-        "For a change, every probe, scratch script and before-and-after copy goes under the change's working folder, `<working folder>` in this skill's pages, never the host's temporary directory, and a check's facts cite paths inside the repository. The working files are deleted at close,",
+        "For a change, every probe, scratch script and before-and-after copy goes in the change's working folder, `<working folder>` in this skill's pages, never the host's temporary directory, and a check's facts cite paths inside the repository. The working files are deleted at close,",
       );
     }
   });
@@ -810,7 +808,7 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
       expect(method, tree).toContain("## The kinds of lasting visual");
       expect(read("show-me/references/greenline.md"), tree).not.toContain("offer owed at turn");
       expect(read("show-me/references/greenline.md"), tree).toContain(
-        "The offers are counted per change in a working file under `.greenline/tmp/sessions/`, never in the record, and no turn's end is held for a picture.",
+        "The offers are counted per change in a working file of the session's, in the store's local folder beside the working files' folder the status names, never in the record, and no turn's end is held for a picture.",
       );
       const design = read("design/SKILL.md");
       const move = design.split("\n").find((line) => line.startsWith("4. **Show it.**"));
@@ -930,7 +928,7 @@ describe("S16a the stored block: the loop under the modes and the roster by kind
 });
 
 describe("S16b the stored work and ledger guides", () => {
-  const guides = [".greenline/WORK.md", ".greenline/ledger/README.md"].map((path) => ({
+  const guides = ["dot-claude/skills/WORK.md", "dot-claude/skills/LEDGER.md"].map((path) => ({
     path,
     text: readFileSync(join(goldenRoot, path), "utf8"),
   }));
@@ -977,47 +975,45 @@ describe("S16b the stored work and ledger guides", () => {
     }
   });
 
-  it("J-73 S6 the guides commit the record at every stop, keep a step stopped midway and leave a method's agent out of the cost with the one brief", () => {
+  it("J-73 S6 and J-250 S1 the guides save the record at every stop, keep a step stopped midway and leave a method's agent out of the cost with the one brief", () => {
     const [work, ledger] = guides.map((guide) => guide.text.replace(/\s+/g, " "));
     // P5.2 and P5.3 in the work guide, pointing at AGENTS.md.
     expect(work).toContain(
-      "The id is chosen when the change's proposal is written, or earlier for a start's working file, such as a diagnosis's reproducer, as AGENTS.md says, so the folder, the branch and the record share it from the start.",
+      "The id is chosen when the change's proposal is written, or earlier for a start's working file, such as a diagnosis's reproducer, as AGENTS.md says, and ends in the four characters the status's `ids:` line gives, so the folder, the branch and the record share it from the start.",
     );
     expect(work).toContain(
-      'at every stop, the state `stopped` and the "next" line, and the record and its folder committed with the change\'s trailer;',
+      'at every stop, the state `stopped` and the "next" line, and the record and its folder saved with `greenline save`;',
     );
-    // P5.9, with J-84 S1's "the record and its folder": a stop commits the record and its folder
-    // alone; its uncommitted edits stay and hold off a new change.
+    // P5.9, with J-84 S1's "the record and its folder": a stop saves the record and its folder
+    // alone (J-250 S1); its uncommitted edits stay and hold off a new change.
     expect(work).toContain(
-      "A stop commits the record and its folder, the check facts under it, and nothing else: the change's uncommitted edits stay in its checkout for its resume, and while they are there a proposal for another change says so and waits for the owner;",
+      "A stop saves the record and its folder, the check facts under it, and nothing of the code: the change's uncommitted edits stay in its checkout for its resume, and while they are there a proposal for another change says so and waits for the owner;",
     );
     // P5.10: the change's branch the block's default-branch fallback refers to.
     expect(ledger).toContain(
-      "A change's branch is any `greenline/<id>` branch, or a branch other than the default branch that a change's proposal named as its ground and its commits sit on; the default branch is never a change's branch,",
+      "A change's branch is any `greenline/<id>` branch, or a branch other than the default branch that a change's proposal named as its ground and its commits sit on; the default branch is never a change's branch",
     );
     // J-98 S1 (B-1): with no remote, the hooks hold the change open on the default branch, where the frame rule puts its commits.
     expect(ledger).toContain(
-      "A repository with no remote keeps a change's commits on the current branch, the default branch included, and there the git hooks hold the change as on its own branch:",
+      "A repository with no remote keeps a change's commits on the current branch, the default branch included, and there the hooks hold the change as on its own branch:",
     );
     // J-102 S1: with a remote the default branch is no change's, so the hooks hold it as a branch where no change is open.
     // J-135 S1: the commit that concludes a change is its own on any branch, whatever HEAD holds its record in.
     expect(ledger).toContain(
-      "Where the repository has a remote, no change is open on the default branch. On any branch, with a remote or none, the commit that finishes or stops a change is that change's, trailer included, whatever state HEAD holds its record in, a local landing's close among them, and so is a commit of the record, its folder or both alone in every state, `done` included, the owner's words written after the close and a done change's check fact under its folder among them, on the default branch of a repository with a remote too, where only a record the index holds `open` is no change's, since no change opens there. On any branch, with a remote or none, so is the commit after a local landing's merge,",
+      "Where the repository has a remote, no change is open on the default branch. The writer reads each record as the save carries it.",
     );
     expect(ledger).toContain(
-      "While no change is open on the branch HEAD names, pre-commit refuses every other commit,",
+      "While no change is open on the branch HEAD names, the harness hook refuses every commit,",
     );
     expect(ledger).toContain(
-      "A `choice: standing` is the owner's yes only where the manifest's `proceed` allows the record's mode, and the hooks refuse it elsewhere, naming the setting.",
+      "A `choice: standing` is the owner's yes only where the owner's `proceed` setting allows the record's mode, and the hooks refuse it elsewhere, naming the setting.",
     );
     // J-98 S1: the installed practice is committed with the setup change, so a clone holds it.
     expect(ledger).toContain(
       "The installed practice travels with the repository in its commit: the change that sets the repository up, or the first change where none does, commits every file `greenline init` wrote,",
     );
-    // P5.3: a stopped change resumes on the branch its stop's commit sits on.
-    expect(ledger).toContain(
-      "A stopped change resumes on the branch the stop's commit sits on; a change stopped before any other commit has that commit as its first.",
-    );
+    // P5.3: a stopped change resumes on the branch its records folder's twin follows (J-249, J-250).
+    expect(ledger).toContain("A stopped change resumes on the branch its twin follows:");
     // P5.8: a step stopped midway.
     expect(ledger).toContain(
       'A step stopped midway keeps its section as written so far, and the "next" line names that step and the action that resumes it.',
@@ -1031,7 +1027,7 @@ describe("S16b the stored work and ledger guides", () => {
       "An agent a method starts, such as a research agent, a design agent, a picture's helper or wayfinder's reader, is named in the section it serves, counted nowhere and listed nowhere: neither in `agents` nor in `starts`, which names the starts of the line's steps alone; the close's refresh agent is named in `refreshes`.",
     );
     expect(ledger).toContain(
-      "a method's agent, a picture's helper among them, is listed nowhere here, and git's hooks refuse a commit of a record whose start names no step",
+      "a method's agent, a picture's helper among them, is listed nowhere here, and `greenline save` refuses a record whose start names no step",
     );
   });
 

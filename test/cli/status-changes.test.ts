@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -10,16 +10,17 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ok } from "../../src/commons/result.ts";
 import { runBriefCli } from "../../src/shell/cli/brief.ts";
 import { runCheckCli } from "../../src/shell/cli/check.ts";
-import type { SinceCheckView } from "../../src/core/status.ts";
+import type { CodeVerdict, SinceCheckView } from "../../src/core/status.ts";
+import { parseFacts, serializeFacts, type CheckFacts } from "../../src/core/facts.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { listFilesRecursive } from "../../src/shell/fs/walk.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, local, save, recordsAt, at } from "../helpers/records.ts";
 
 /**
  * `greenline status` reads changes (S6): the changes view on real
@@ -39,19 +40,34 @@ interface Repository {
   readonly write: (path: string, text: string) => void;
 }
 
+/**
+ * A commit this checkout did not make, as a fetch brings one: written by git's plumbing, so git's log of the branch
+ * names no commit made here and late binding leaves it raw (J-252, ruling 23), where one made here is bound late.
+ */
+function arrive(
+  { git, write }: Pick<Repository, "git" | "write">,
+  message: string,
+  files: Readonly<Record<string, string>>,
+): void {
+  for (const [path, text] of Object.entries(files)) write(path, text);
+  git("add", "--all");
+  git("update-ref", "HEAD", git("commit-tree", git("write-tree"), "-p", "HEAD", "-m", message));
+}
+
 /** A real repository with greenline installed and committed, before any change record. */
 function repository(): Repository {
   const root = mkdtempSync(join(tmpdir(), "status-changes-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
   git("init", "--quiet");
   const write = (path: string, text: string): void => {
-    mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    const at = placeIn(root, path);
+    mkdirSync(join(at, ".."), { recursive: true });
+    writeFileSync(at, text);
   };
   const commit = (message: string, files: Readonly<Record<string, string>>): void => {
     for (const [path, text] of Object.entries(files)) write(path, text);
@@ -117,7 +133,18 @@ const QUICK_BODY = [
   "## close",
   "x",
 ];
-const ledger = (id: string): string => `.greenline/ledger/${id}.md`;
+const ledger = (id: string): string => `ledger/${id}.md`;
+
+/**
+ * A path a test names, where it stands: a record's, under `ledger/` or
+ * `plans/`, in the records folder; a working file's, under `work/`, in the
+ * store's local folder (J-250, ruling 21); any other in the repository.
+ */
+function placeIn(root: string, path: string): string {
+  if (/^(?:ledger|plans|visuals)\//.test(path)) return recordsAt(root, path);
+  if (path.startsWith("work/")) return local(root, "work", path.slice("work/".length));
+  return at(root, path);
+}
 
 interface Run {
   readonly code: number;
@@ -179,10 +206,12 @@ describe("greenline status reads changes", () => {
   });
 
   it("S6 and J-93 S3 a repository whose owner commits by hand shows it on the history line, a nudge with no code, and exits zero", () => {
-    const { root, commit } = repository();
+    const repo = repository();
+    const { root, commit } = repo;
     commit("open the change", { [ledger("2026-10-04-typo")]: record("open") });
     commit("a fix\n\nGreenline-Change: 2026-10-04-typo", { "src/fix.ts": "f\n" });
-    commit("by hand", { "src/hand.ts": "h\n" });
+    // A commit by hand that this checkout did not make; one made here after the change opened is bound late.
+    arrive(repo, "by hand", { "src/hand.ts": "h\n" });
     const result = status(root);
     expect(result.code).toBe(0);
     expect(result.err).not.toContain("GL0453");
@@ -233,7 +262,7 @@ describe("greenline status reads changes", () => {
     expect(moved.err).toContain("a.txt, new.txt changed");
     // J-144 S3: the notice says what to do first, and its code follows the words, never leading them.
     expect(moved.err).toMatch(
-      /^ {2}run the check '[^\n]*' of '2026-10-04-typo' again on the final code: [^\n]*; warning GL0451 \(\.greenline\/ledger\/2026-10-04-typo\.md\)$/m,
+      /^ {2}run the check '[^\n]*' of '2026-10-04-typo' again on the final code: [^\n]*; warning GL0451 \(ledger\/2026-10-04-typo\.md\)$/m,
     );
     expect(moved.err).not.toMatch(/^\s*(?:WARNING|ERROR|warning|error) GL\d+/m);
   });
@@ -272,10 +301,30 @@ describe("greenline status reads changes", () => {
     expect(snapshot(root)).toEqual(before);
   });
 
+  it("J-249 a record a snapshot deleted on the twin is a notice naming it, GL0455, until it stands in the records folder again (ruling 20)", () => {
+    const { root, commit } = repository();
+    commit("open", {
+      [ledger("2026-10-04-gone")]: record("open"),
+      [ledger("2026-10-04-typo")]: record("open"),
+    });
+    const text = readFileSync(placeIn(root, ledger("2026-10-04-gone")), "utf8");
+    rmSync(placeIn(root, ledger("2026-10-04-gone")));
+    // A session's end snapshot commits the deletion with no word to anyone.
+    expect(save(root, ["--snapshot"]).code).toBe(0);
+    const notice = JSON.parse(status(root, "--json").out).diagnostics.filter(
+      (note: { code: string }) => note.code === "GL0455",
+    );
+    expect(notice).toEqual([
+      expect.objectContaining({ severity: "warning", path: "ledger/2026-10-04-gone.md" }),
+    ]);
+    writeFileSync(placeIn(root, ledger("2026-10-04-gone")), text);
+    expect(status(root, "--json").out).not.toContain("GL0455");
+  });
+
   it("S6 a ledger folder that cannot be read is a finding, and the view says it is unavailable", () => {
     const { root, commit } = repository();
     commit("open", { [ledger("2026-10-04-typo")]: record("open") });
-    const folder = join(root, ".greenline", "ledger");
+    const folder = recordsAt(root, "ledger");
     chmodSync(folder, 0o000);
     try {
       const result = status(root);
@@ -301,7 +350,7 @@ describe("greenline status reads changes", () => {
     });
     const resume = status(root, "--change", "2026-10-04-typo");
     expect(resume.code).toBe(0);
-    expect(resume.out).toContain("change 2026-10-04-typo (.greenline/ledger/2026-10-04-typo.md)");
+    expect(resume.out).toContain("change 2026-10-04-typo (ledger/2026-10-04-typo.md)");
     expect(resume.out).toContain("  next: build: finish the fix");
     expect(resume.out).toContain("  step reached: build");
     expect(resume.out).not.toContain("house rulings");
@@ -313,7 +362,7 @@ describe("greenline status reads changes", () => {
     const unknown = status(root, "--change", "2026-10-04-nothing");
     expect(unknown.code).toBe(1);
     expect(unknown.err).toContain(
-      "  no change record '2026-10-04-nothing' in .greenline/ledger/; error GL0001 (.greenline/ledger)",
+      "  no change record '2026-10-04-nothing' in ledger/; error GL0001 (ledger)",
     );
     expect(status(root, "--change", "README").code).toBe(1);
     expect(status(root, "--all", "--change", "2026-10-04-typo").code).toBe(2);
@@ -346,10 +395,31 @@ describe("greenline status reads changes", () => {
     expect(JSON.parse(resume.out).situation).toBeUndefined();
   });
 
+  it("J-271 S1 passes on the owner's planning mode below careful, a GL0407 warning naming the floor (ruling 3)", () => {
+    const { root, commit } = repository();
+    commit("the plan", {
+      [ledger("2026-10-14-plan")]: [
+        "---",
+        "mode: regular",
+        "choice: owner",
+        'why: "the login"',
+        "state: open",
+        "plan: 2026-10-01-login",
+        "---",
+        "",
+      ].join("\n"),
+    });
+    const owned = status(root);
+    expect(owned.code, owned.err).toBe(0);
+    expect(owned.err).toMatch(
+      /the planning change '2026-10-14-plan' runs under 'regular', the mode the owner named \(choice: owner\), and a planning change runs under careful, its floor: .*; warning GL0407 \(ledger\/2026-10-14-plan\.md\)/,
+    );
+  });
+
   it("J-84 S3 the owner's override at a ticket's open and the owner's planning mode below careful keep their codes, each remedy keeping the owner's choice", () => {
     const { root, commit } = repository();
     commit("the plan", {
-      ".greenline/plans/001-login/tickets.md": [
+      "plans/2026-10-01-login/tickets.md": [
         "---",
         "status: complete",
         "---",
@@ -371,7 +441,7 @@ describe("greenline status reads changes", () => {
         "proposed: careful",
         'why: "the login"',
         "state: open",
-        "plan: 001-login",
+        "plan: 2026-10-01-login",
         "---",
         "",
       ].join("\n"),
@@ -382,7 +452,7 @@ describe("greenline status reads changes", () => {
         "proposed: careful",
         'why: "the form"',
         "state: open",
-        "plan: 001-login",
+        "plan: 2026-10-01-login",
         "ticket: T1",
         "---",
         "",
@@ -391,7 +461,7 @@ describe("greenline status reads changes", () => {
     const owned = status(root);
     expect(owned.code).toBe(1);
     expect(owned.err).toContain(
-      "  the ticket 'T1' of the plan '001-login' opened under 'quick', the mode the owner named as it opened (choice: owner)",
+      "  the ticket 'T1' of the plan '2026-10-01-login' opened under 'quick', the mode the owner named as it opened (choice: owner)",
     );
     expect(owned.err).toContain("the owner's override stands");
     expect(owned.err).toContain(
@@ -404,7 +474,7 @@ describe("greenline status reads changes", () => {
   it("J-73 S4 and J-93 S3 the four prose rules: two findings fail status with their codes, two nudges carry none", () => {
     const { root, commit } = repository();
     commit("the plan", {
-      ".greenline/plans/001-login/tickets.md": [
+      "plans/2026-10-01-login/tickets.md": [
         "---",
         "status: complete",
         "---",
@@ -419,14 +489,14 @@ describe("greenline status reads changes", () => {
         "mode: quick",
         "",
       ].join("\n"),
-      [ledger("2026-10-14-plan")]: record("open", ["plan: 001-login"]),
+      [ledger("2026-10-14-plan")]: record("open", ["plan: 2026-10-01-login"]),
       [ledger("2026-10-14-t1")]: [
         "---",
         "mode: regular",
         "choice: accepted",
         'why: "the form"',
         "state: open",
-        "plan: 001-login",
+        "plan: 2026-10-01-login",
         "ticket: T1",
         "---",
         "",
@@ -434,7 +504,7 @@ describe("greenline status reads changes", () => {
     });
     const failing = status(root);
     expect(failing.code).toBe(1);
-    expect(failing.err).toContain("  the ticket 'T1' of the plan '001-login'");
+    expect(failing.err).toContain("  the ticket 'T1' of the plan '2026-10-01-login'");
     expect(failing.err).toContain("  the planning change '2026-10-14-plan'");
 
     const { root: quiet, commit: commitQuiet, write: writeQuiet } = repository();
@@ -450,11 +520,11 @@ describe("greenline status reads changes", () => {
         "",
       ].join("\n"),
     });
-    writeQuiet(".greenline/tmp/2026-10-14-done/brief-review-1.md", "brief\n");
+    writeQuiet("work/2026-10-14-done/notes.md", "notes\n");
     const notices = status(quiet);
     expect(notices.code).toBe(0);
     expect(notices.err).not.toMatch(/GL0457|GL0458/);
-    expect(notices.out).toContain("its working files remain in .greenline/tmp/2026-10-14-done/");
+    expect(notices.out).toContain("its working files remain in its working folder");
     expect(notices.out).toContain(
       "it took the mode 'quick' without waiting (choice: standing), and the proceed setting 'none' does not allow it",
     );
@@ -476,7 +546,7 @@ describe("J-218 S1 a record's link to a folder of its change cites the files und
     const body = QUICK_BODY.map((line, at) => (at === 11 ? links : line));
     commit("done", {
       [ledger(id)]: record("done", [], body),
-      ...Object.fromEntries(runs.map((run) => [`.greenline/ledger/${id}/${run}`, "{}\n"])),
+      ...Object.fromEntries(runs.map((run) => [`ledger/${id}/${run}`, "{}\n"])),
     });
     expect(await check(root, "--change", id, "--", process.execPath, "-e", "process.exit(0)")).toBe(
       0,
@@ -504,8 +574,8 @@ describe("J-218 S1 a record's link to a folder of its change cites the files und
 });
 
 describe("J-84 S1 the close's commits and checks", () => {
-  it("J-84 S1 and J-93 S3 a trailer beside the harness's line in the message's last paragraph claims the commit, and one in a paragraph of its own above it is named on the history line", () => {
-    const { root, commit, git } = repository();
+  it("J-84 S1 and J-93 S3 a commit bound to the change claims it, and one bound to none is named on the history line with the way to bind it", () => {
+    const { root, commit, git, write } = repository();
     commit("open the change", { [ledger("2026-10-16-letters")]: record("open") });
     commit(
       "add the letter\n\nGreenline-Change: 2026-10-16-letters\nCo-Authored-By: Agent <agent@example.com>",
@@ -517,14 +587,16 @@ describe("J-84 S1 the close's commits and checks", () => {
     expect(JSON.parse(status(root, "--json").out).changes.current[0].commits.files).toEqual([
       "src/letter.ts",
     ]);
-    commit(
+    // Its typed line apart from the trailers, in a commit this checkout did not make.
+    arrive(
+      { git, write },
       "add the fine\n\nGreenline-Change: 2026-10-16-letters\n\nCo-Authored-By: Agent <agent@example.com>",
       { "src/fine.ts": "f\n" },
     );
     const apart = status(root);
     expect(apart.code).toBe(0);
     expect(apart.out).toContain(
-      `history: 1 commit since the first change record, on the first parent and not merges, touches code and belongs to no change: ${git("rev-parse", "--short=7", "HEAD")}. A change's commits carry the trailer 'Greenline-Change: <id>' in the message's last paragraph, beside any other trailer there such as 'Co-Authored-By'; write it so in the next commit`,
+      `history: 1 commit since the first change record, on the first parent and not merges, touches code and belongs to no change: ${git("rev-parse", "--short=7", "HEAD")}. A change's commits are bound to its record at each commit by greenline's git hooks, and a typed 'Greenline-Change' line binds nothing; bind a commit made with no hook with 'greenline bind <commit> --change <id>'`,
     );
   });
 
@@ -559,7 +631,7 @@ describe("J-84 S1 the close's commits and checks", () => {
     const node = process.execPath;
     expect(await check(root, "--change", id, "--", node, "-e", "process.exit(1)")).toBe(1);
     expect(await check(root, "--change", id, "--", node, "-e", "")).toBe(0);
-    const folder = join(root, ".greenline", "ledger", id, "checks");
+    const folder = recordsAt(root, "ledger", id, "checks");
     const [first] = [...listFilesRecursive(folder)].sort();
     rmSync(join(folder, first ?? ""));
     const after = status(root);
@@ -577,7 +649,7 @@ describe("J-84 S1 the close's commits and checks", () => {
     expect(await check(root, "--change", id, "--", node, "-e", "process.exit(1)")).toBe(1);
     expect(await check(root, "--change", id, "--", node, "-e", "")).toBe(0);
     expect(status(root).err).toContain("; error GL0404");
-    const folder = join(root, ".greenline", "ledger", id, "checks");
+    const folder = recordsAt(root, "ledger", id, "checks");
     const [probe] = [...listFilesRecursive(folder)].sort();
     expect(await check(root, "--change", id, "--probe", probe ?? "")).toBe(0);
     const marked = status(root);
@@ -614,17 +686,18 @@ describe("J-89 S1 the briefs on a real repository", () => {
         { cwd: root, installation: () => ok(installation) },
       ),
     ).toBe(0);
-    expect(rec.out).toBe(`.greenline/ledger/${id}/brief-review-1.md\n`);
+    // The brief is a local file of the change's working folder (J-250, ruling 13).
+    expect(rec.out).toBe(`${local(root, "work", id, "brief-review-1.md")}\n`);
     expect(rec.err).toContain("start the agent with this path and nothing else");
     const listed = status(root, "--change", id);
     expect(listed.code).toBe(0);
     expect(listed.out).toContain(
-      "briefs greenline brief wrote: brief-review-1.md; the close cites each",
+      "briefs greenline brief wrote: brief-review-1.md; the close names each, never by a link, since the tidy removes them",
     );
     expect(JSON.parse(status(root, "--json", "--change", id).out).changes.change.briefs).toEqual([
       { file: "brief-review-1.md", step: "review", round: 1 },
     ]);
-    write(`.greenline/ledger/${id}/brief-review-2.md`, "# The second reviewer's brief\n");
+    write(`work/${id}/brief-review-2.md`, "# The second reviewer's brief\n");
     const refused = status(root);
     expect(refused.code).toBe(1);
     expect(refused.err).toContain(
@@ -646,11 +719,9 @@ describe("J-89 S2 the commits since the last recorded check on a real repository
     });
     write("src/letter.ts", "l\n");
     expect(await check(root, "--", node, "-e", "")).toBe(0);
-    const [facts] = listFilesRecursive(join(root, ".greenline", "ledger", id, "checks"));
+    const [facts] = listFilesRecursive(recordsAt(root, "ledger", id, "checks"));
     expect(
-      JSON.parse(
-        readFileSync(join(root, ".greenline", "ledger", id, "checks", facts ?? ""), "utf8"),
-      ).step,
+      JSON.parse(readFileSync(recordsAt(root, "ledger", id, "checks", facts ?? ""), "utf8")).step,
     ).toBe("build");
     commit("add the letter\n\nGreenline-Change: 2026-10-18-letters", {});
     commit("the record\n\nGreenline-Change: 2026-10-18-letters", {
@@ -676,25 +747,58 @@ describe("J-89 S2 the commits since the last recorded check on a real repository
   });
 });
 
+describe("J-250 S1 a check is current while the code's tree is equal", () => {
+  const node = process.execPath;
+  const since = (root: string, id: string): SinceCheckView | null =>
+    JSON.parse(status(root, "--json", "--change", id).out).changes.change.sinceCheck;
+
+  it("keeps a check current after a rewrite that keeps the content, a squash's and a rebase's alike, and counts no commit since", async () => {
+    const { root, commit, write, git } = repository();
+    const id = "2026-11-23-letters";
+    commit("open the change\n\nGreenline-Change: 2026-11-23-letters", {
+      [ledger(id)]: record("open", [], ["## frame", "x", "## plan", "x", ""]),
+    });
+    write("src/letter.ts", "l\n");
+    commit("add the letter\n\nGreenline-Change: 2026-11-23-letters", {});
+    write("src/fine.ts", "f\n");
+    commit("add the fine\n\nGreenline-Change: 2026-11-23-letters", {});
+    expect(await check(root, "--", node, "-e", "")).toBe(0);
+    expect(since(root, id)).toMatchObject({ kind: "counted", commits: 0 });
+    // The two commits squashed into one that holds the same tree: the commit the check ran on is gone.
+    git("reset", "--soft", "HEAD~2");
+    git(
+      "commit",
+      "--quiet",
+      "-m",
+      "add the letter and the fine\n\nGreenline-Change: 2026-11-23-letters",
+    );
+    expect(since(root, id)).toMatchObject({ kind: "counted", commits: 0 });
+    const current = JSON.parse(status(root, "--json").out).changes.current[0].checks[0];
+    expect(current).toMatchObject({ code: { kind: "final" } });
+    // A commit of code after it moves it, and the count is not given where history cannot say.
+    commit("add the stamp\n\nGreenline-Change: 2026-11-23-letters", { "src/stamp.ts": "s\n" });
+    expect(since(root, id)).toMatchObject({ kind: "unknown" });
+  });
+});
+
 describe("J-229 S1 the practice's files are not the code a check ran on", () => {
   const node = process.execPath;
   const id = "2026-11-10-find-by-year";
 
-  /** The tree id the check facts of 0.1.0 recorded: the working tree with `.greenline/` alone left out. */
+  /** A tree id that holds the practice's files: the working tree whole, as a check recorded before J-229 named it. */
   function treeBefore(root: string): string {
     const index = join(mkdtempSync(join(tmpdir(), "status-index-")), "index");
     cleanup.push(join(index, ".."));
     const env = { ...process.env, GIT_INDEX_FILE: index };
     const git = (...args: string[]): string =>
-      execFileSync("git", args, { cwd: root, encoding: "utf8", env }).trim();
+      execGit("git", args, { cwd: root, encoding: "utf8", env }).trim();
     git("add", "--all");
-    git("rm", "-r", "--cached", "--quiet", "--ignore-unmatch", ".greenline");
     return git("write-tree");
   }
 
   /** The one fact of the change's checks, its tree replaced by the tree given. */
   function rewriteTree(root: string, tree: string): void {
-    const folder = join(root, ".greenline", "ledger", id, "checks");
+    const folder = recordsAt(root, "ledger", id, "checks");
     const [file] = listFilesRecursive(folder);
     const path = join(folder, file ?? "");
     const text = readFileSync(path, "utf8");
@@ -755,12 +859,159 @@ describe("J-229 S1 the practice's files are not the code a check ran on", () => 
     expect(status(root, "--change", id).out).toMatch(
       /^ {6}the code moved after it: no file of the code differs \(counted from [0-9a-f]{12}\): the run's tree held files no commit of the code holds/m,
     );
-    // The words name no practice file; the path after the code is the record's.
-    expect(moved.err.split("; warning GL0451")[0]).not.toContain(".greenline/");
+    // The words name no practice file.
+    expect(moved.err.split("; warning GL0451")[0]).not.toContain("AGENTS.md");
     expect(await check(root, "--", node, "-e", "")).toBe(0);
     const settled = status(root);
     expect(settled.err).not.toContain("GL0451");
     expect(settled.out).not.toContain("the code moved after");
+  });
+});
+
+describe("J-292 ruling 3 a check stands across the team install where no file of the code changed (j287c-personal-install note 2)", () => {
+  const node = process.execPath;
+  const id = "2026-11-30-find-by-year";
+
+  /** One CLI run in the repository. */
+  function cli(root: string, ...args: string[]): Run {
+    const rec = new RecordingWriter();
+    const code = runCli(args, rec.writer, VERSION, {
+      cwd: root,
+      version: VERSION,
+      installation,
+      environment: {},
+    });
+    return { code, out: rec.out, err: rec.err };
+  }
+
+  /** The change's one check fact's file, as `greenline check` wrote it. */
+  function factPath(root: string): string {
+    const folder = recordsAt(root, "ledger", id, "checks");
+    return join(folder, listFilesRecursive(folder)[0] ?? "");
+  }
+
+  /** The change's one check fact, read by the facts' own parser. */
+  function fact(root: string): CheckFacts {
+    const read = parseFacts(readFileSync(factPath(root), "utf8"), factPath(root));
+    if (read._tag === "err") throw new Error(JSON.stringify(read.error.issues));
+    return read.value;
+  }
+
+  /**
+   * A repository whose team tracks AGENTS.md, greenline installed for this
+   * clone alone, a change open with its code committed and its check run
+   * on that code.
+   */
+  async function checkedOnPersonal(): Promise<Repository> {
+    const root = mkdtempSync(join(tmpdir(), "status-personal-"));
+    cleanup.push(root);
+    const git = (...args: string[]): string =>
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      }).trim();
+    git("init", "--quiet");
+    const write = (path: string, text: string): void => {
+      const place = placeIn(root, path);
+      mkdirSync(join(place, ".."), { recursive: true });
+      writeFileSync(place, text);
+    };
+    const commit = (message: string, files: Readonly<Record<string, string>>): void => {
+      for (const [path, text] of Object.entries(files)) write(path, text);
+      git("add", "--all");
+      git("commit", "--quiet", "-m", message);
+    };
+    commit("the team's code", { "a.txt": "a\n", "AGENTS.md": "# The team's agents\n" });
+    const installed = cli(root, "init", "--personal", "--yes");
+    expect(installed.code, installed.err).toBe(0);
+    commit("open the change", { [ledger(id)]: record("open") });
+    commit(`feat: find by year\n\nGreenline-Change: ${id}`, {
+      "src/shelf.js": "export const findByYear = () => [];\n",
+    });
+    expect(await check(root, "--", node, "-e", "")).toBe(0);
+    return { root, git, commit, write };
+  }
+
+  // SAFETY: --json prints the envelope the output contract owns; the verdict read is asserted.
+  const verdict = (root: string): CodeVerdict =>
+    JSON.parse(status(root, "--json").out).changes.current[0].checks[0].code as CodeVerdict;
+
+  it("records in the check's fact the key of the practice files its code's tree left out", async () => {
+    const { root } = await checkedOnPersonal();
+    expect(fact(root).practice).toMatch(/^[0-9a-f]{16}$/);
+    expect(verdict(root)).toEqual({ kind: "final" });
+  });
+
+  it("reads the check on the final code after init --team, where no file of the code changed", async () => {
+    const { root } = await checkedOnPersonal();
+    const team = cli(root, "init", "--team");
+    expect(team.code, team.err).toBe(0);
+    // The team's install wrote its block into the tracked AGENTS.md, a practice file under the team's layout alone.
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain("greenline:managed begin");
+    expect(fact(root).practice).not.toBe("");
+    const read = status(root);
+    expect(read.err).not.toContain("GL0451");
+    expect(read.out).not.toContain("the code moved after");
+    expect(verdict(root)).toEqual({ kind: "final" });
+    expect(
+      JSON.parse(status(root, "--json", "--change", id).out).changes.change.sinceCheck,
+    ).toMatchObject({ kind: "counted", commits: 0 });
+  });
+
+  it("still reads the check as moved after init --team where a file of the code changed, naming it alone", async () => {
+    const { root, write } = await checkedOnPersonal();
+    expect(cli(root, "init", "--team").code).toBe(0);
+    write("src/shelf.js", "export const findByYear = () => [1];\n");
+    const line = status(root)
+      .err.split("\n")
+      .find((entry) => entry.includes("GL0451"));
+    expect(line).toContain("the code moved after it last ran, src/shelf.js changed");
+    expect(line).not.toContain("AGENTS.md");
+  });
+
+  it("reads an open change's check run on uncommitted code on the final code after init --team, and after the code is committed", async () => {
+    const root = mkdtempSync(join(tmpdir(), "status-personal-"));
+    cleanup.push(root);
+    const git = (...args: string[]): string =>
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      }).trim();
+    git("init", "--quiet");
+    const write = (path: string, text: string): void => {
+      const place = placeIn(root, path);
+      mkdirSync(join(place, ".."), { recursive: true });
+      writeFileSync(place, text);
+    };
+    write("a.txt", "a\n");
+    write("AGENTS.md", "# The team's agents\n");
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "the team's code");
+    expect(cli(root, "init", "--personal", "--yes").code).toBe(0);
+    write(ledger(id), record("open"));
+    // The code written and checked before any commit holds it.
+    write("src/shelf.js", "export const findByYear = () => [];\n");
+    expect(await check(root, "--", node, "-e", "")).toBe(0);
+    expect(cli(root, "init", "--team").code).toBe(0);
+    const read = status(root);
+    expect(read.err).not.toContain("GL0451");
+    expect(verdict(root)).toEqual({ kind: "final" });
+    git("add", "src/shelf.js");
+    git("commit", "--quiet", "--no-verify", "-m", `feat: find by year\n\nGreenline-Change: ${id}`);
+    expect(status(root).err).not.toContain("GL0451");
+    expect(verdict(root)).toEqual({ kind: "final" });
+    // A file of the code changed after the check still moves it.
+    write("src/shelf.js", "export const findByYear = () => [2];\n");
+    expect(status(root).err).toContain("src/shelf.js changed");
+  });
+
+  it("reads a fact that records no key under the practice files as they stand, so it reads as moved after init --team", async () => {
+    const { root } = await checkedOnPersonal();
+    // A fact as one written before records no key.
+    writeFileSync(factPath(root), serializeFacts({ ...fact(root), practice: undefined }));
+    expect(readFileSync(factPath(root), "utf8")).not.toContain('"practice"');
+    expect(cli(root, "init", "--team").code).toBe(0);
+    expect(status(root).err).toContain("GL0451");
   });
 });
 
@@ -789,7 +1040,7 @@ describe("J-229 S1 the resume view prints the lacking line", () => {
     const resumed = status(root, "--change", id);
     expect(resumed.code).toBe(0);
     expect(resumed.out).toMatch(
-      /^record lacks: floors, ground and agent now; .*; the yes now, the owner's words that answered your proposal, never yours: .*; the record has no line at all for yes, floors, ground and agent, the form of a record written before this version: the owner's two ways are to complete it as ordinary work, or to close the change and open it again$/m,
+      /^record lacks: floors, ground and agent now; .*; the yes now, the owner's words that answered your proposal, never yours: .*; the record has no line at all for floors, ground and agent, the form of a record written before this version: the owner's two ways are to complete it as ordinary work, or to close the change and open it again$/m,
     );
     // The plain status prints the same line, from the same reader.
     const plain = status(root)

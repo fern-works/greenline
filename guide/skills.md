@@ -94,7 +94,7 @@ record of their own.
 <!-- guide-roster end habits -->
 
 An extra carries a large set of support files and installs only when you
-name it under `skills.include` in .greenline/manifest.json and run
+name it under `skills.include` in `.greenline.json` and run
 `greenline sync`. A trial is a new start or habit not yet a default: it
 installs only where `trials` in the same file names it, and it becomes a
 default only on a measured run. A new method for a step enters at careful
@@ -139,7 +139,7 @@ words alone owe, a simplify request owing ponytail and the state-machines
 phrase its start, until the turn loads them, so an answer that opens no
 change still sees it. A fresh reviewer's or verifier's reads count at the
 step its brief names. The agent loads them from a printed fact rather than
-from memory; git's hooks refuse `done` while an owed
+from memory; `greenline save` refuses `done` while an owed
 skill is named by neither a load the hooks recorded nor the record's
 `skills` line and no waiver in your words stands, and while a skill owed
 whole has a page the hooks recorded unread or read in part, whatever the
@@ -187,8 +187,8 @@ connector, no knowledge is read. [The garden connector](./connector.md) explains
 the consultation and its receipt.
 
 Your decisions stay settled until you or the authorized agent deliberately
-revise them. A root statement in .greenline/DECISIONS.md can exclude
-knowledge for one root; the exact JSON format and its two exclusion forms are
+revise them. A root statement in the decisions book, `DECISIONS.md` in the
+records folder, can exclude knowledge for one root; the exact JSON format and its two exclusion forms are
 in the installed WORK.md. An exclusion governs that exact root, even when
 something points at an excluded unit, and it does not affect sibling roots.
 

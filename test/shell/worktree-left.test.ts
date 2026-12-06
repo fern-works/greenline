@@ -8,22 +8,22 @@
  * copy of a record done here goes, its branch kept; one that holds
  * uncommitted work stays, and so does a change open in both checkouts.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { removeChangeWorktree } from "../../src/shell/worktree.ts";
+import { execGit, at } from "../helpers/records.ts";
 
 const ID = "2026-11-10-projects";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+  return execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
     cwd,
     encoding: "utf8",
   });
@@ -31,7 +31,7 @@ function git(cwd: string, ...args: string[]): string {
 
 function write(root: string, path: string, text: string): void {
   mkdirSync(join(root, path, ".."), { recursive: true });
-  writeFileSync(join(root, path), text);
+  writeFileSync(at(root, path), text);
 }
 
 const record = (state: string): string =>
@@ -63,7 +63,12 @@ describe("J-228 S1 a worktree left with an open copy of a record closed here (j2
   it("removes the clean worktree where the checkout tidy runs in holds the record done, and keeps the branch", () => {
     const { root, tree } = left();
     write(root, RECORD, record("done"));
-    expect(removeChangeWorktree(root, ID)).toEqual({ kind: "removed", path: `.worktrees/${ID}` });
+    // The worktree's records checkout is named, whose folder the tidy saves and removes (J-253, ruling 15).
+    expect(removeChangeWorktree(root, ID)).toEqual({
+      kind: "removed",
+      path: `.worktrees/${ID}`,
+      checkout: expect.stringMatching(/^[a-z0-9.-]+-[a-z0-9]{4}$/),
+    });
     expect(existsSync(tree)).toBe(false);
     expect(git(root, "branch", "--list", `greenline/${ID}`)).toContain(`greenline/${ID}`);
   });

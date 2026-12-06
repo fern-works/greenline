@@ -17,10 +17,9 @@
  * drift after the close. No other write or commit of the record moves an
  * anchor, the stop's among them.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { JsonValue } from "../../src/core/contract.ts";
@@ -30,10 +29,12 @@ import { runEventCli } from "../../src/shell/cli/event.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { execGit, at } from "../helpers/records.ts";
 
 const ID = "2026-11-09-greeting-module";
-const RECORD = `.greenline/ledger/${ID}.md`;
-const HOME = `.greenline/visuals/${ID}`;
+const RECORD = `ledger/${ID}.md`;
+const HOME = `visuals/${ID}`;
 const SESSION = "01a1bda8-188b-7080-8738-b30cb6bc2670";
 const YES = "Yes, go ahead at regular, and pause after the build.";
 const cleanup: string[] = [];
@@ -64,7 +65,7 @@ function workspace(): Space {
   const root = mkdtempSync(join(tmpdir(), "greenline-picture-pin-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
@@ -72,8 +73,8 @@ function workspace(): Space {
     root,
     git,
     write: (path: string, text: string): void => {
-      mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      mkdirSync(join(at(root, path), ".."), { recursive: true });
+      writeFileSync(at(root, path), text);
     },
     commit: (message: string, ...paths: string[]): string => {
       git("add", "--", ...(paths.length === 0 ? ["."] : paths));
@@ -83,16 +84,16 @@ function workspace(): Space {
   };
   git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({
-      schemaVersion: 6,
+    ".greenline.json",
+    withPersonalChoices({
+      format: 1,
       targets: ["claude-code", "codex"],
       checks: [],
       proceed: "none",
       hooks: { adapters: true, git: false },
     }),
   );
-  space.write(".gitignore", ".greenline/tmp/\n");
+  space.write(".gitignore", "work/\n");
   space.write("greeting.py", "def say_hello(name):\n    return f'Hello, {name}.'\n");
   space.write("test_greeting.py", "import greeting\n");
   space.write("README.md", "# greeting\n");
@@ -163,7 +164,9 @@ function writePayload(where: Space, harness: string, hook: string, path: string)
       session_id: SESSION,
       tool_use_id: "call_d65da1f3d415424e89ca75548c51216f",
       tool_name: "apply_patch",
-      tool_input: { command: `*** Begin Patch\n*** Update File: ${path}\n*** End Patch` },
+      tool_input: {
+        command: `*** Begin Patch\n*** Update File: ${at(where.root, path)}\n*** End Patch`,
+      },
     };
     return after ? { ...before, tool_response: "{}" } : before;
   }
@@ -172,9 +175,9 @@ function writePayload(where: Space, harness: string, hook: string, path: string)
     session_id: SESSION,
     tool_use_id: "toolu_w",
     tool_name: "Write",
-    tool_input: { file_path: join(where.root, path), content: "x" },
+    tool_input: { file_path: at(where.root, path), content: "x" },
   };
-  return after ? { ...before, tool_response: { filePath: join(where.root, path) } } : before;
+  return after ? { ...before, tool_response: { filePath: at(where.root, path) } } : before;
 }
 
 /** The agent's write of the record, before and after the tool, returning the after-tool event's output. */
@@ -223,8 +226,7 @@ function status(where: Space): string {
 const commitOf = (where: Space, slug: string): string =>
   z
     .object({ commit: z.string() })
-    .parse(JSON.parse(readFileSync(join(where.root, `${HOME}/${slug}.visual.json`), "utf8")))
-    .commit;
+    .parse(JSON.parse(readFileSync(at(where.root, `${HOME}/${slug}.visual.json`), "utf8"))).commit;
 
 /** The run's change at its stop's commit, and the commits the anchors name. */
 interface AtTheStop {
@@ -307,7 +309,7 @@ describe("J-216 S1 a kept picture's anchor moves at the close only where nothing
     const { space, path, parts, stop } = upToTheStop("claude-code");
     const line = contextOf(writeRecord(space, "claude-code", "done"));
     expect(line).toContain(
-      `pictures at the close: ${ID}/usage takes ${stop.slice(0, 7)}, as nothing it covers changed since its commit; commit its manifest with the record`,
+      `pictures at the close: ${ID}/usage takes ${stop.slice(0, 7)}, as nothing it covers changed since its commit; save its manifest with the record`,
     );
     expect(line).toContain(PIN_KEPT("greeting-parts", parts));
     expect(line).toContain(PIN_KEPT("request-path", path));
@@ -326,18 +328,17 @@ describe("J-216 S1 a kept picture's anchor moves at the close only where nothing
     expect(next.out).toContain(PIN_KEPT("greeting-parts", parts));
   });
 
-  it("moves no anchor at a later tool or commit while the record reads done, only at the write that sets it done", () => {
+  it("moves no anchor at a later tool or save while the record reads done, only at the write that sets it done", () => {
     const { space, stop } = upToTheStop("claude-code");
     writeRecord(space, "claude-code", "done");
     expect(commitOf(space, "usage")).toBe(stop);
-    // A commit of the review's files before the close's, then a shell command after it.
-    space.write(`.greenline/ledger/${ID}/review-1.md`, "## Findings\n\nnone\n");
-    const review = space.commit("chore(greeting): record the review", `.greenline/ledger/${ID}/`);
+    // A save of the review's files before the close's, then a shell command after it (J-249: a record rides in no code commit).
+    space.write(`ledger/${ID}/review-1.md`, "## Findings\n\nnone\n");
+    space.commit("chore(greeting): record the review", `ledger/${ID}/`);
     expect(contextOf(shellAfter(space, "claude-code", "git status --short"))).not.toContain(
       "pictures at the close",
     );
     expect(commitOf(space, "usage")).toBe(stop);
-    expect(commitOf(space, "usage")).not.toBe(review);
   });
 
   it("moves a picture kept with the close and untouched since to HEAD's commit, as before", () => {

@@ -1,5 +1,4 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
 import { parseJson } from "../../core/contract.ts";
 import { DESIGN_PICK_FILE } from "../../core/design-pick.ts";
@@ -7,6 +6,7 @@ import type { WaitingOn } from "../../core/inspector/documents.ts";
 import { progressTail } from "../../core/progress.ts";
 import { readFrameMap } from "../frame-map.ts";
 import { pathOf } from "./app/addresses.ts";
+import { recordsPath, localPath } from "../store.ts";
 
 /*
  * What a change waits on from the owner (J-154 S3), read from the change's
@@ -39,7 +39,7 @@ const LOGGED = z.object({ kind: z.string(), at: z.string() });
 /** The turn a question was asked at: the latest turn's end in the change's raw log, else the record's last write. */
 function askedAt(root: string, id: string): string | null {
   try {
-    const text = readFileSync(join(root, ".greenline", "tmp", id, "events.jsonl"), "utf8");
+    const text = readFileSync(localPath(root, "work", id, "events.jsonl"), "utf8");
     const ends = text.split("\n").flatMap((line) => {
       const read = LOGGED.safeParse(parseJson(line));
       return read.success && read.data.kind === "turn-end" ? [read.data.at] : [];
@@ -50,7 +50,7 @@ function askedAt(root: string, id: string): string | null {
     // No raw log: the record's last write stands for the turn.
   }
   try {
-    return statSync(join(root, ".greenline", "ledger", `${id}.md`)).mtime.toISOString();
+    return statSync(recordsPath(root, "ledger", `${id}.md`)).mtime.toISOString();
   } catch {
     return null;
   }
@@ -85,7 +85,7 @@ export function waitingOn(root: string, facts: WaitingFacts): WaitingOn | null {
         address: pathOf({ page: "change", id, part: "frame-map", anchor: open.node }),
       },
     };
-  const picked = existsSync(join(root, ".greenline", "ledger", id, DESIGN_PICK_FILE));
+  const picked = existsSync(recordsPath(root, "ledger", id, DESIGN_PICK_FILE));
   if (facts.step === "design" && facts.touchesInterface && !picked)
     return {
       question: "Pick one of the three directions dealt for the design.",

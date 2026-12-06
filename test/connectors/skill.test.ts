@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { at } from "../helpers/records.ts";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { splitManagedBlock } from "../../src/core/managed-block.ts";
@@ -8,6 +9,7 @@ import { compileInstallation } from "../../src/shell/installation.ts";
 import { startInspector, type InspectorHandle } from "../../src/shell/inspect/server.ts";
 import { fixtureConfiguration } from "../fixtures/corpus.ts";
 import { makeRepository, read, removeRepository, run, tree } from "./workspace.ts";
+import { storedLockText } from "../helpers/settings.ts";
 
 /**
  * The opt-in use-garden skill as the corpus ships it (the decoupling plan's
@@ -101,19 +103,23 @@ describe("use-garden in the corpus", () => {
     expect(installedBlock(root)).not.toMatch(/garden/i);
     expect(read(root, "CLAUDE.md")).not.toMatch(/garden/i);
     expect(read(root, "agents/openai.yaml")).not.toContain("use-garden");
-    expect(read(root, ".greenline/lock.json")).not.toContain("use-garden");
+    expect(storedLockText(root)).not.toContain("use-garden");
   }, 120_000); // It installs the real skill, up to 26 seconds alone, on a machine that may be busy.
 
   it("with garden disabled the block has no garden duty, pointer or advertised skill, and no other method names it", () => {
     const projection = renderProjection(fixtureConfiguration, installation);
     expect(projection.some((file) => file.path.includes("use-garden"))).toBe(false);
     expect(renderedBlock(fixtureConfiguration)).not.toMatch(/garden/i);
+    // The guides beside the skills are generic documentation (J-250, ruling 8), not methods.
+    const guides = /\/(?:WORK|LEDGER|THIRD_PARTY_NOTICES)\.md$/;
     const methods = projection.filter(
-      (file) => file.path.startsWith(".agents/") || file.path.startsWith(".claude/"),
+      (file) =>
+        (file.path.startsWith(".agents/") || file.path.startsWith(".claude/")) &&
+        !guides.test(file.path),
     );
     for (const file of methods) expect(file.content, file.path).not.toMatch(/garden/i);
     // Generic documentation may describe the optional integration, as the owner's step.
-    const work = projection.find((file) => file.path === ".greenline/WORK.md")?.content ?? "";
+    const work = projection.find((file) => file.path === ".claude/skills/WORK.md")?.content ?? "";
     expect(work.replace(/\s+/g, " ")).toContain(
       "Enabling and disabling garden are the owner's steps, never the agent's.",
     );
@@ -338,7 +344,7 @@ describe("enable and disable with the real skill", () => {
     writeFileSync(join(root, ".claude/skills/house-notes/NOTES.md"), "The owner's own file.\n");
     const before = tree(root);
     expect(connectors(root, "enable", "garden", "--url", URL).code).toBe(0);
-    for (const path of SKILL_FILES) expect(existsSync(join(root, path)), path).toBe(true);
+    for (const path of SKILL_FILES) expect(existsSync(at(root, path)), path).toBe(true);
     expect(read(root, ".claude/skills/use-garden/SKILL.md")).toContain('name: "use-garden"');
     expect(installedBlock(root)).toContain(`| ${POINTER} | \`use-garden\` |`);
     expect(read(root, "AGENTS.md")).toMatch(/^# House notes\n/);
@@ -360,7 +366,7 @@ describe("enable and disable with the real skill", () => {
 
   it("sync's forced removal of an orphaned skill leaves no empty directory either", () => {
     const root = workspace("orphan");
-    const path = join(root, ".greenline/manifest.json");
+    const path = join(root, ".greenline.json");
     const manifest = JSON.parse(readFileSync(path, "utf8"));
     writeFileSync(
       path,
@@ -408,7 +414,7 @@ describe("the inspector and garden's skill", () => {
       body: JSON.stringify({ expectedRevision: state.revisions.manifest, skills }),
     });
   }
-  const manifestOf = (root: string) => JSON.parse(read(root, ".greenline/manifest.json"));
+  const manifestOf = (root: string) => JSON.parse(read(root, ".greenline.json"));
 
   it("the inspector never lists use-garden, and a save with garden disabled writes no exclusion that would block enabling", async () => {
     const root = workspace("inspect-off");
@@ -432,10 +438,10 @@ describe("the inspector and garden's skill", () => {
     expect(saved.status).toBe(200);
     expect(manifestOf(root).skills).toEqual({ include: [], exclude: [] });
     expect(manifestOf(root).connectors).toEqual({
-      garden: { endpoint: URL, executable: "garden" },
+      garden: { endpoint: URL },
     });
     expect(connectors(root, "disable", "garden").code).toBe(0);
-    const path = join(root, ".greenline/manifest.json");
+    const path = join(root, ".greenline.json");
     writeFileSync(
       path,
       `${JSON.stringify({ ...manifestOf(root), skills: { include: [], exclude: ["use-garden"] } }, null, 2)}\n`,

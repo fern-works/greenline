@@ -1,6 +1,6 @@
 # Android
 
-Read this page when the manifest's platform is android, or cross on an Android target. This page is thin: one source covers Android whole, and the gap stands until another is ingested.
+Read this page when the platform of `.greenline.json` is android, or cross on an Android target. This page is thin: one source covers Android whole, and the gap stands until another is ingested.
 
 - **Semantics.** Compose's semantics replace web roles; an empty content description is right only for decorative content. Test roles, state, traversal order, merged semantics and TalkBack.
 - **Window sizes.** Adapt by the window's size class, never a device's name; test compact and expanded windows, a large font scale, the dark theme, cutouts, a hardware keyboard, the layout direction and the predictive back gesture.

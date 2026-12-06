@@ -467,6 +467,9 @@ const EXAMPLE_FIELDS: ReadonlyMap<string, string> = new Map([
 ]);
 const EXAMPLE_CLOSE_FIELDS = ["reviewed: independent"];
 
+/** The skeleton's optional lines the example takes out, as its placeholder says: an accepted choice states no proposal (J-284, ruling 2). */
+const EXAMPLE_LEFT_OUT: ReadonlySet<string> = new Set(["proposed"]);
+
 /** The example's first line, saying what it is. */
 const EXAMPLE_LINE =
   "An example change record, for the change on the guide's pipeline page; no workspace holds it.";
@@ -521,10 +524,11 @@ export function exampleRecord(definition: ModesDefinition): Result<string, Editi
     return err(new EditionRefused([`the modes definition holds no mode '${EXAMPLE_MODE}'`]));
   const skeleton = renderRecordSkeleton(definition, mode);
   const [, front = "", body = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(skeleton) ?? [];
-  const fields = front.split("\n").map((line) => {
+  const fields = front.split("\n").flatMap((line) => {
     const field = line.slice(0, line.indexOf(":"));
+    if (EXAMPLE_LEFT_OUT.has(field)) return [];
     const value = EXAMPLE_FIELDS.get(field);
-    return value === undefined ? line : `${field}: ${value}`;
+    return [value === undefined ? line : `${field}: ${value}`];
   });
   const steps = new Set<string>(definition.steps.map((step) => step.name));
   const sections = body

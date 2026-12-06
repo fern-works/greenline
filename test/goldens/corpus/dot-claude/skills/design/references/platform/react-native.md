@@ -1,6 +1,6 @@
 # React Native and Expo
 
-Read this page when the manifest's platform is cross on React Native or Expo.
+Read this page when the platform of `.greenline.json` is cross on React Native or Expo.
 
 - **Whether to animate.** A hundred uses a day gets no motion; tens a day gets under 150 milliseconds or none; an occasional action gets standard motion.
 - **The cheapest tool.** Reanimated's CSS transitions, then layout animations, then shared values for gestures; native stack transitions, form sheets and native tabs; never a pan responder or a state update per frame.

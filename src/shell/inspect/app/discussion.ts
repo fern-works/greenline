@@ -1,4 +1,5 @@
 import { h, type ComponentChild } from "preact";
+import { OriginLine } from "./origin.ts";
 import type { FrameQuestion } from "../../../core/frame-map.ts";
 import type {
   DiscussionSummary,
@@ -8,7 +9,7 @@ import type {
 import { pathOf } from "./addresses.ts";
 import { FrameMapView } from "./frame.ts";
 import {
-  ArtefactFold,
+  ArtifactFold,
   Group,
   ListBox,
   plural,
@@ -133,6 +134,7 @@ export function DiscussionPage(props: { readonly discussion: DiscussionView }): 
       h("span", null, touchedWords(discussion.touched)),
       h("span", null, plural(discussion.decisions, "decision")),
     ),
+    h(OriginLine, { origin: discussion.origin }),
     discussion.words === null
       ? null
       : h("p", { class: "owner-words" }, "Your words: ", h("q", null, discussion.words)),
@@ -237,7 +239,7 @@ export function DiscussionPage(props: { readonly discussion: DiscussionView }): 
       : [
           h(SectionHead, { title: "Research", count: discussion.research.length }),
           discussion.research.map((file) =>
-            h(ArtefactFold<"file">, {
+            h(ArtifactFold<"file">, {
               id: `research:${file}`,
               kind: "research report",
               component: "ResearchReport",

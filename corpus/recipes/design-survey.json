@@ -25,6 +25,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Design survey\n\nThe survey reads an interface a repository already has into its home: what the code and the rendered pages hold, measured where it can be, written as DESIGN.md and the interface rulings once the owner confirms it. Start it where the workspace names interface roots and holds no DESIGN.md, or when the owner asks for the interface's system to be written down.",
           "kind": "method",
           "reason": "The start design-survey's part 1 of 8 in greenline's words, from the sources J-122's verdicts route to it (J-123 S3).",
@@ -176,14 +183,14 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\n- The sheet is `.greenline/ledger/interface/survey.json`, opening with its `generatedBy` key: one row per fact, `{ \"fact\", \"value\", \"source\" }`, the source one of `{ \"kind\": \"measured\", \"command\", \"commit\" }`, `{ \"kind\": \"read\", \"from\" }` or `{ \"kind\": \"confirmed\", \"date\" }`. `greenline check interface --survey` measures the rows it can and writes them, keeping every row you read and every row the owner confirmed.\n- Your instrument is a script in the project, declared as a check with `greenline check --declare --name interface-survey -- <its command>` and run through `greenline check`, so its numbers are facts at a commit.\n- DESIGN.md is written at the root, and at a root whose register differs; the rulings go under `## Interface` in `.greenline/DECISIONS.md`. Every write of the survey belongs to a change: where none is open, open a quick record first, and write the sheet, DESIGN.md and the rulings under it. The harness hook admits DESIGN.md and the ledger home before the owner's yes, never the decisions book.\n- `.greenline/manifest.json`'s `interface` block holds the roots, the platform and the frameworks the setup detected: set `confirmed` to true once the owner confirms them. In the same round ask the owner once whether the interface check holds the close, the opt-in, and write the answer as `check`, `true` or `false`, never leaving it out; where it is true the check and the render hold `done` on every class, a platform no browser renders included.",
+          "text": "## Where its work lands\n\n- The sheet is one file for each row under `ledger/interface/survey/`, at `<source>/<fact>.json` by the row's source's kind, each opening with its `generatedBy` key and holding the row, `{ \"generatedBy\", \"row\": { \"fact\", \"value\", \"source\" } }`, the source one of `{ \"kind\": \"measured\", \"command\", \"commit\" }`, `{ \"kind\": \"read\", \"from\" }` or `{ \"kind\": \"confirmed\", \"date\" }`. `greenline check interface --survey` measures the rows it can and writes them, keeping every row you read and every row the owner confirmed.\n- Your instrument is a script in the project, declared as a check with `greenline check --declare --name interface-survey -- <its command>` and run through `greenline check`, so its numbers are facts at a commit.\n- DESIGN.md is written at the root, and at a root whose register differs; the rulings go under `## Interface` in `DECISIONS.md` in the records folder. Every write of the survey belongs to a change: where none is open, open a quick record first, and write the sheet, DESIGN.md and the rulings under it. The harness hook admits DESIGN.md and the ledger home before the owner's yes, never the decisions book.\n- `.greenline.json`'s `interface` block holds the roots, the platform and the frameworks the setup detected: set `confirmed` to true once the owner confirms them. In the same round ask the owner once whether the interface check holds the close, the opt-in, and write the answer as `check`, `true` or `false`, never leaving it out; where it is true the check and the render hold `done` on every class, a platform no browser renders included.",
           "kind": "home",
           "reason": "The start design-survey's references page: where its work lands in the workspace and its commands (J-123 S3).",
           "gist": "States where design-survey's work lands and its commands"
         },
         {
           "passage": "written",
-          "text": "## The section\n\nWhere a change is open, the record's `## start` section names `design-survey`, the mode, the sources read and the files it wrote, and cites the sheet. A survey with no change open opens a quick record first, its `## start` naming `design-survey`, and that change commits the sheet, DESIGN.md and the rulings.",
+          "text": "## The section\n\nWhere a change is open, the record's `## start` section names `design-survey`, the mode, the sources read and the files it wrote, and cites the sheet. A survey with no change open opens a quick record first, its `## start` naming `design-survey`, and that change commits DESIGN.md and saves the sheet and the rulings with `greenline save`.",
           "kind": "home",
           "reason": "The start design-survey's references page: where its work lands in the workspace and its commands (J-123 S3).",
           "gist": "States where design-survey's work lands and its commands"
@@ -210,10 +217,10 @@
       "cost": "free"
     },
     {
-      "promise": "The sheet holds one row per fact, each with one source (measured, read or confirmed), at .greenline/ledger/interface/survey.json.",
+      "promise": "The sheet holds one row per fact, each with one source (measured, read or confirmed), one file for each row under ledger/interface/survey/.",
       "page": "method.md",
       "kind": "record",
-      "where": ".greenline/ledger/interface/survey.json",
+      "where": "ledger/interface/survey/",
       "cost": "free",
       "oracle": "The survey of an existing interface"
     },

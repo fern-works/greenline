@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# To questionnaire",
           "kind": "name",
           "reason": "The habit's title is its roster name, which upstream's body, opening without a heading, does not give.",
@@ -144,7 +151,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe questionnaire is `.greenline/tmp/<id>/to-questionnaire-<slug>.md`, in the open change's working files.",
+          "text": "## Where its work lands\n\nThe questionnaire is `to-questionnaire-<slug>.md` in the open change's working folder.",
           "kind": "home",
           "reason": "to-questionnaire's mechanics: the working file the questionnaire is written to, held apart since J-93 S2.",
           "gist": "The questionnaire's working file"
@@ -164,18 +171,18 @@
       "reason": "These are questions in the reply that no hook reads. No cited run used this trial habit."
     },
     {
-      "promise": "It writes the questionnaire to .greenline/tmp/<id>/to-questionnaire-<slug>.md in the open change's working files and reports the path; with no change open it gives the questionnaire in the reply instead.",
+      "promise": "It writes the questionnaire to to-questionnaire-<slug>.md in the change's working folder in the open change's working files and reports the path; with no change open it gives the questionnaire in the reply instead.",
       "page": "references/greenline.md",
       "kind": "gap",
       "warrants": "prose",
-      "reason": "No hold reads the path, and a write under .greenline/tmp/ is allowed with or without a change open. No cited run observed it."
+      "reason": "No hold reads the path, and a write under the working files' folder is allowed with or without a change open. No cited run observed it."
     },
     {
       "promise": "The questionnaire is never committed.",
       "page": "method.md",
       "kind": "gap",
       "warrants": "prose",
-      "reason": "It is held structurally by the ignored .greenline/tmp/ folder, which is no fact, hold or record. No run observed it fail."
+      "reason": "It is held structurally by the ignored the working files' folder folder, which is no fact, hold or record. No run observed it fail."
     },
     {
       "promise": "The questions are most important first, one idea each, with an answer stub and 'I don't know' welcome, covering every item the owner named.",

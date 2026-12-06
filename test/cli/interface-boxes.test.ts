@@ -9,17 +9,16 @@
  * limit and keeps nothing. The tests that drive a browser run where one is
  * found.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ok } from "../../src/commons/result.ts";
 import { parseJson } from "../../src/core/contract.ts";
 import { parseCaptureBoxes, type BoxedElement } from "../../src/core/interface-boxes.ts";
-import { parsePaths } from "../../src/core/interface-home.ts";
+import { pathEntryOf } from "../../src/shell/interface-home.ts";
 import { captureLimitSchema, captureLimitText } from "../../src/core/interface-check.ts";
 import { parseInspectorDocument } from "../../src/core/inspector/contract.ts";
 import { parseVisualManifest } from "../../src/core/visuals.ts";
@@ -31,6 +30,7 @@ import { captureNow } from "../../src/shell/interface-check.ts";
 import { startInspector } from "../../src/shell/inspect/server.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, recordsAt, at } from "../helpers/records.ts";
 
 const VERSION = "0.1.0";
 const ID = "2026-10-26-plans-page";
@@ -71,13 +71,13 @@ function workspace(open = true): string {
   cleanup.push(root);
   rootForPage = root;
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     });
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
   write("package.json", JSON.stringify({ dependencies: { react: "19.0.0" } }));
@@ -97,7 +97,7 @@ function workspace(open = true): string {
   if (open) {
     git("checkout", "--quiet", "-b", `greenline/${ID}`);
     write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: regular",
@@ -132,7 +132,7 @@ describe("J-124 S1 the capture's boxes and source hints", () => {
       });
       const out = recording.out + recording.err;
       expect(out).toContain("with the boxes of");
-      const folder = join(root, ".greenline", "visuals", ID);
+      const folder = recordsAt(root, "visuals", ID);
       const boxes = parseCaptureBoxes(
         readFileSync(join(folder, "capture-plans.boxes.json"), "utf8"),
         "boxes",
@@ -249,7 +249,7 @@ describe("J-124 S1 the capture's boxes and source hints", () => {
         new Set(["interface/capture-plans"]),
       );
       expect(again).toMatchObject({ kind: "captured", capture: "interface/capture-plans-2" });
-      expect(existsSync(join(root, ".greenline/visuals/interface/capture-plans.html"))).toBe(true);
+      expect(existsSync(recordsAt(root, "visuals/interface/capture-plans.html"))).toBe(true);
     },
     240_000,
   );
@@ -280,7 +280,7 @@ describe("J-124 S1 the capture's boxes and source hints", () => {
       // J-191 S1: the same limit, cause and words, the check writes.
       expect(body.detail).toMatchObject({ cause: "no-browser", origin, address: "/plans" });
       expect(body.limit).toBe(captureLimitText(body.detail));
-      expect(existsSync(join(root, ".greenline/visuals/interface"))).toBe(false);
+      expect(existsSync(recordsAt(root, "visuals/interface"))).toBe(false);
     } finally {
       await handle.close();
     }
@@ -296,15 +296,13 @@ describe("J-124 S1 the capture's boxes and source hints", () => {
       new Set(),
     );
     expect(answer).toMatchObject({ kind: "limit", detail: { cause: "no-browser", origin } });
-    const index = parsePaths(
-      readFileSync(join(root, ".greenline", "ledger", "interface", "paths.json"), "utf8"),
-    );
-    expect(index._tag === "ok" && index.value.paths[0]?.limit).toMatchObject({
+    // The address's own file of the path index (J-253, ruling 13).
+    expect(pathEntryOf(root, "/plans").entry?.limit).toMatchObject({
       cause: "no-browser",
       origin,
       address: "/plans",
     });
-    expect(existsSync(join(root, ".greenline", "ledger", ID, "interface"))).toBe(false);
+    expect(existsSync(recordsAt(root, "ledger", ID, "interface"))).toBe(false);
   });
 
   it("J-191 S1 refuses capture now on the viewer's own address in one line", async () => {

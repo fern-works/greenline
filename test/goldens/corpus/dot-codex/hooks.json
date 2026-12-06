@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness codex",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness codex",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness codex",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness codex",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness codex",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness codex",
             "timeout": 10
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness codex",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness codex",
             "timeout": 10
           }
         ]
@@ -52,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness codex",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness codex",
             "timeout": 10
           }
         ]
@@ -64,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness codex",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness codex",
             "timeout": 10
           }
         ]
@@ -75,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness codex",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness codex",
             "timeout": 10
           }
         ]
@@ -86,7 +86,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness codex",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness codex",
             "timeout": 10
           }
         ]
@@ -97,7 +97,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness codex",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness codex",
             "timeout": 3
           }
         ]

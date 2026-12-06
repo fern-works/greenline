@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Harness } from "./adapters.ts";
 import { parseJson, type JsonValue } from "./contract.ts";
 import { DESIGN_FILE } from "./design-file.ts";
+import { RECORDS } from "./store.ts";
 
 /**
  * `greenline event` (`docs/SPEC.md` §4; the research page
@@ -217,7 +218,7 @@ interface Dialect {
   /** The tool that loads a skill by name, where the harness has one. */
   readonly skillTool: readonly string[];
   readonly context: ContextField;
-  /** The kinds the context is printed at, of session-start and turn-start. */
+  /** The kinds the context is printed at, of session-start, turn-start and a subagent's agent-start (J-250, ruling 11). */
   readonly contextAt: readonly EventKind[];
   readonly read: (payload: JsonValue, native: string | undefined) => Fields;
 }
@@ -460,7 +461,7 @@ const DIALECTS = {
   "claude-code": {
     kinds: CLAUDE_KINDS,
     context: "hook-specific",
-    contextAt: ["session-start", "turn-start"],
+    contextAt: ["session-start", "turn-start", "agent-start"],
     shell: ["Bash"],
     write: ["Write", "Edit", "MultiEdit", "NotebookEdit"],
     reading: ["Read"],
@@ -470,7 +471,7 @@ const DIALECTS = {
   codex: {
     kinds: CLAUDE_KINDS,
     context: "hook-specific",
-    contextAt: ["session-start", "turn-start"],
+    contextAt: ["session-start", "turn-start", "agent-start"],
     shell: ["Bash"],
     write: ["apply_patch"],
     // Codex reads a skill through its shell, or injects it natively, which fires no hook.
@@ -499,7 +500,7 @@ const DIALECTS = {
   droid: {
     kinds: CLAUDE_KINDS,
     context: "hook-specific",
-    contextAt: ["session-start", "turn-start"],
+    contextAt: ["session-start", "turn-start", "agent-start"],
     shell: ["Execute"],
     write: ["Create", "Edit", "ApplyPatch"],
     reading: [],
@@ -524,7 +525,7 @@ const DIALECTS = {
   dsh: {
     kinds: CLAUDE_KINDS,
     context: "hook-specific",
-    contextAt: ["session-start", "turn-start"],
+    contextAt: ["session-start", "turn-start", "agent-start"],
     shell: ["bash"],
     write: ["write", "edit", "str_replace_editor"],
     reading: [],
@@ -579,7 +580,7 @@ const DIALECTS = {
       sessionEnd: "session-end",
     },
     context: "cursor",
-    contextAt: ["session-start"],
+    contextAt: ["session-start", "agent-start"],
     shell: [],
     write: [],
     reading: [],
@@ -659,7 +660,7 @@ const DIALECTS = {
       on_session_end: "session-end",
     },
     context: "hermes",
-    contextAt: ["turn-start"],
+    contextAt: ["turn-start", "agent-start"],
     shell: ["terminal"],
     write: ["write_file", "patch"],
     reading: [],
@@ -908,22 +909,18 @@ export function contextOutput(harness: Harness, event: NormalisedEvent, mirror: 
 }
 
 /**
- * Whether a path lies in one of the homes a change may write before the
- * owner's yes: the ledger, `.greenline/ledger/`, and the change's own
- * working folder, `.greenline/tmp/<id>/`; while no change is open, the
- * working folders' home `.greenline/tmp/` whole, so a record can still be
- * opened. The visual home is written by `greenline picture keep` alone,
+ * Whether a path from the root lies in one of the homes a change may write
+ * before the owner's yes: the ledger, `ledger/` from the records folder. The
+ * change's working folder stands in the store's local folder, outside the
+ * project, and the shell admits it by its whole path (J-250, ruling 21). The visual home is written by `greenline picture keep` alone,
  * never by a write tool (J-176 S1). DESIGN.md, the interface's home, is
  * admitted in every state as the ledger is (J-123 S1), at the root and at
  * a root that holds its own.
  * @param fromRoot the path relative to the repository root, `/`-separated
- * @param change the change's id, or undefined while no change is open
  * @returns true inside a home
  */
-export function inHomes(fromRoot: string, change: string | undefined): boolean {
-  if (fromRoot.startsWith(".greenline/ledger/")) return true;
+export function inHomes(fromRoot: string): boolean {
+  if (fromRoot.startsWith(`${RECORDS.ledger}/`)) return true;
   // The interface's home is the record's own write too (J-123 S1): a DESIGN.md at the root or in any folder, as a root of its own may sit at any depth.
-  if (fromRoot === DESIGN_FILE || fromRoot.endsWith(`/${DESIGN_FILE}`)) return true;
-  if (change === undefined) return fromRoot.startsWith(".greenline/tmp/");
-  return fromRoot.startsWith(`.greenline/tmp/${change}/`);
+  return fromRoot === DESIGN_FILE || fromRoot.endsWith(`/${DESIGN_FILE}`);
 }

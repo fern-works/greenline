@@ -1,8 +1,10 @@
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
-import { join, posix, sep } from "node:path";
+import { originsOf } from "./origins.ts";
+import { posix, sep } from "node:path";
 import { z } from "zod";
 import { sha256Hex } from "../../commons/hash.ts";
 import {
+  atlasPagePath,
   calledBy,
   majorWords,
   subsystemPage,
@@ -28,18 +30,26 @@ import type {
   VisualView,
 } from "../../core/inspector/documents.ts";
 import { BOXES_SUFFIX } from "../../core/interface-boxes.ts";
-import { MANIFEST_SUFFIX, tierOf, type VisualManifest } from "../../core/visuals.ts";
+import {
+  documentEntryPath,
+  MANIFEST_SUFFIX,
+  tierOf,
+  type Staleness,
+  type VisualManifest,
+} from "../../core/visuals.ts";
 import { applyFilePlan } from "../fs/apply.ts";
 import { createNodeFileIo } from "../fs/io.ts";
 import { withWorkspaceWrite } from "../fs/workspace-write.ts";
 import {
   atlasStanding,
   driftFacts,
+  driftWhy,
+  knowledgePages,
+  pagesStaleness,
   readAtlas,
   readDocuments,
   readDrift,
   readVisualsHome,
-  refusalText,
   writeChangeLinks,
   type VisualEntry,
 } from "../visuals.ts";
@@ -48,6 +58,7 @@ import { repositoryResolver } from "./links.ts";
 import { pictureRef } from "./refs.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { readInstalledFile, readShownFile } from "./repository-read.ts";
+import { recordsPath, recordsRoot, placeOf } from "../store.ts";
 
 /*
  * The visual home's documents (J-110 S2 and S7): the Visuals tab's cards,
@@ -80,13 +91,22 @@ function revisionOf(root: string, entry: VisualEntry): string {
 /** Every visual whose manifest reads, with its tier: the map first, then the journeys, then the changes' newest first; one change's alone where it names one. */
 function shownVisuals(root: string, change?: string): readonly Shown[] {
   const rank = { map: 0, journey: 1, change: 2, interface: 3, style: 4 } as const;
+  // The map and the journeys are read by the content they cover, one git process for them all (J-253, ruling 13).
+  const tiers = pagesStaleness(
+    root,
+    knowledgePages(root).filter((page) => page.kind === "map" || page.kind === "journey"),
+  );
+  const origins = originsOf(root);
   return readVisualsHome(root)
     .flatMap((entry): Shown[] => {
       if (entry.manifest._tag === "err") return [];
       const manifest = entry.manifest.value;
       // A change's page reads its own pictures, and no other's drift is read for it.
       if (change !== undefined && manifest.change !== change) return [];
-      const staleness = tierOf(driftFacts(root, manifest.commit, manifest.files));
+      const knowledge = entry.place.kind === "map" || entry.place.kind === "journey";
+      const staleness = knowledge
+        ? (tiers.get(entry.manifestPath) ?? { tier: "fresh" as const, commitsSince: null })
+        : tierOf(driftFacts(root, manifest.commit, manifest.files));
       const view: VisualView = {
         id: entry.id,
         ref: pictureRef(entry.id, manifest.title),
@@ -110,6 +130,7 @@ function shownVisuals(root: string, change?: string): readonly Shown[] {
         scores: manifest.form === "capture" ? (manifest.capture?.scores ?? null) : null,
         tier: staleness.tier,
         commitsSince: staleness.commitsSince,
+        origin: origins.of([entry.manifestPath, ...(entry.file === null ? [] : [entry.file.path])]),
       };
       return [{ entry, manifest, view }];
     })
@@ -177,10 +198,10 @@ export function pictureDocument(
 
 /** A subsystem's view, with its journeys from the home and its tier from its covered files. */
 function subsystemView(
-  root: string,
   atlas: Atlas,
   subsystem: AtlasSubsystem,
   visuals: readonly Shown[],
+  tiers: ReadonlyMap<string, Staleness>,
 ): SubsystemView {
   const journeys = visuals
     .filter(
@@ -200,8 +221,8 @@ function subsystemView(
     layer: subsystem.layer,
     summary: subsystem.summary,
     files: subsystem.files,
-    commit: subsystem.commit,
-    tier: tierOf(driftFacts(root, subsystem.commit, subsystem.files)).tier,
+    read: subsystem.read,
+    tier: tiers.get(atlasPagePath(subsystem.name))?.tier ?? "fresh",
     journeys,
     calls: subsystem.calls,
     calledBy: calledBy(atlas, subsystem.name),
@@ -216,23 +237,20 @@ function subsystemViews(
   | { readonly reason: string } {
   const atlas = readAtlas(root);
   if (atlas === undefined) return { atlas: EMPTY_ATLAS, views: [] };
-  if (atlas._tag === "err")
-    return { reason: `The atlas's index does not read: ${refusalText(atlas.error)}.` };
   const visuals = shownVisuals(root);
+  const tiers = pagesStaleness(
+    root,
+    knowledgePages(root).filter((page) => page.kind === "subsystem"),
+  );
   return {
-    atlas: atlas.value,
-    views: atlas.value.subsystems.map((subsystem) =>
-      subsystemView(root, atlas.value, subsystem, visuals),
+    atlas: atlas.atlas,
+    views: atlas.atlas.subsystems.map((subsystem) =>
+      subsystemView(atlas.atlas, subsystem, visuals, tiers),
     ),
   };
 }
 
-const EMPTY_ATLAS: Atlas = {
-  schema: "greenline.atlas/v1",
-  layers: [],
-  subsystems: [],
-  refreshes: [],
-};
+const EMPTY_ATLAS: Atlas = { layers: [], subsystems: [], refreshes: [] };
 
 /**
  * The atlas: the map's bands from the index's layers, each with its
@@ -247,9 +265,9 @@ export function atlasDocument(root: string): Unread<AtlasDocument> {
   const standing = atlasStanding(root, drift, undefined, false);
   const facts = {
     standing: {
-      pages: standing?.pages ?? 0,
-      major: standing?.major === undefined ? null : majorWords(standing.major),
-      mapBehind: standing?.mapBehind ?? null,
+      pages: standing.pages,
+      major: standing.major === undefined ? null : majorWords(standing.major),
+      map: standing.map,
     },
     documents: documentsReading(root),
   } as const;
@@ -289,26 +307,19 @@ export function atlasDocument(root: string): Unread<AtlasDocument> {
 function documentsReading(root: string): HomeReading<DocumentView> {
   const index = readDocuments(root);
   if (index === undefined) return { available: true, items: [] };
-  if (index._tag === "err")
-    return {
-      available: false,
-      reason: `The documents index does not read: ${refusalText(index.error)}.`,
-      items: [],
-    };
+  const tiers = pagesStaleness(
+    root,
+    knowledgePages(root).filter((page) => page.kind === "document"),
+  );
   return {
     available: true,
-    items: index.value.documents.map((document) => {
-      const staleness = tierOf(driftFacts(root, document.commit, document.files));
-      return {
-        path: document.path,
-        author: document.author,
-        files: document.files,
-        commit: document.commit,
-        change: document.change,
-        tier: staleness.tier,
-        commitsSince: staleness.commitsSince,
-      };
-    }),
+    items: index.documents.map((document) => ({
+      path: document.path,
+      author: document.author,
+      files: document.files,
+      change: document.change,
+      tier: tiers.get(documentEntryPath(document.path))?.tier ?? "fresh",
+    })),
   };
 }
 
@@ -367,10 +378,7 @@ export function driftReading(root: string): HomeReading<DriftNotice> {
       id: item.id,
       title: item.title,
       tier: item.staleness.tier,
-      detail:
-        item.staleness.commitsSince === null
-          ? `its commit ${item.commit.slice(0, 7)} is not in the history`
-          : `${String(item.staleness.commitsSince)} commit${item.staleness.commitsSince === 1 ? "" : "s"} since ${item.commit.slice(0, 7)}${item.kind === "document" ? (item.author === "owner" ? ", the owner's page, offered and never rewritten unasked" : ", a page the practice keeps") : ""}`,
+      detail: `${driftWhy(item)}${item.kind === "document" ? (item.author === "owner" ? ", the owner's page, offered and never rewritten unasked" : ", a page the practice keeps") : ""}`,
     })),
   };
 }
@@ -408,8 +416,8 @@ export function rawVisual(root: string, id: string): RawVisual {
   if (file === undefined || file === null || file.extension === "md")
     return { status: 404, type: "text/plain; charset=utf-8", body: "No such visual file." };
   try {
-    const resolved = realpathSync(join(root, file.path));
-    if (!resolved.startsWith(realpathSync(root) + sep))
+    const resolved = realpathSync(placeOf(root, file.path));
+    if (!resolved.startsWith(realpathSync(recordsRoot(root)) + sep))
       return { status: 404, type: "text/plain; charset=utf-8", body: "No such visual file." };
     if (statSync(resolved).size > RAW_LIMIT)
       return {
@@ -473,11 +481,8 @@ export function deleteVisual(
   const parsed = DELETE.safeParse(parseJson(body));
   if (!parsed.success) return { error: "A delete names the visual's id and the revision it read." };
   try {
-    const base = join(root, ".greenline");
-    if (
-      lstatSync(base).isSymbolicLink() ||
-      (existsSync(join(base, "visuals")) && lstatSync(join(base, "visuals")).isSymbolicLink())
-    )
+    const home = recordsPath(root, "visuals");
+    if (existsSync(home) && lstatSync(home).isSymbolicLink())
       return { error: "A redirected visual home is refused." };
   } catch {
     return { error: "The visual home is unavailable." };
@@ -499,10 +504,10 @@ export function deleteVisual(
       const paths = [
         entry.manifestPath,
         ...(entry.file === null ? [] : [entry.file.path]),
-        ...(existsSync(join(root, boxes)) ? [boxes] : []),
+        ...(existsSync(placeOf(root, boxes)) ? [boxes] : []),
       ];
       const removed = applyFilePlan(
-        paths.map((path) => ({ path: join(root, path), remove: true as const })),
+        paths.map((path) => ({ path: placeOf(root, path), remove: true as const })),
         createNodeFileIo(),
       );
       if (removed._tag === "err") return { error: removed.error.message };

@@ -121,10 +121,10 @@ describe("J-158 S3 the states and the plan in the practice's words", () => {
   });
 
   it("names a change's plan on its page by the plan's name, never its folder", () => {
-    const card = { ...CHANGE_PAGE.card, plan: "007-auth", ticket: "T2" };
+    const card = { ...CHANGE_PAGE.card, plan: "2026-10-07-auth", ticket: "T2" };
     const drawn = draw(h(RecordFacts, { card }), withNames(READY));
     expect(drawn.text).toContain("Auth, ticket T2");
-    expect(drawn.text).not.toContain("007-auth");
+    expect(drawn.text).not.toContain("2026-10-07-auth");
   });
 });
 

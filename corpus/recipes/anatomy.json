@@ -17,6 +17,13 @@
       "path": "SKILL.md",
       "passages": [
         {
+          "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
           "passage": "taken",
           "source": "anatomy",
           "file": "SKILL/SKILL.md",
@@ -48,7 +55,7 @@
         },
         {
           "passage": "written",
-          "text": "Durable output: an explaining figure's page under `.greenline/visuals/<id>/` with its manifest; a figure for the docs or site where the owner places it.",
+          "text": "Durable output: an explaining figure's page under `visuals/<id>/` with its manifest; a figure for the docs or site where the owner places it.",
           "kind": "home",
           "reason": "A habit names its durable output: an explaining figure in the visual home under the change with its manifest since J-110 S4, a docs or site figure where the owner names.",
           "gist": "Names the durable output: under the change, or the owner's place",
@@ -3098,7 +3105,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nA figure made to explain a mechanism of the code is a durable visual: its page, `.greenline/visuals/<id>/<slug>.html`, stands under the change with its manifest `<slug>.visual.json` beside it in the form `.greenline/WORK.md` gives (\"Durable visuals\"), its `skill` `anatomy` and its `form` `figure`; its brief, written before it is built at `.greenline/tmp/<id>/pictures/<slug>.brief.md`, one line a field, is read into the manifest's `brief` by `greenline picture keep`, and `greenline status` names a kept figure without one (GL0606). The keep takes the page alone, and the hooks refuse every other file in the change's folder of the home: its build script and its model module are the record's, copied into the change's ledger folder, `.greenline/ledger/<id>/sources/<slug>/`. A figure for the project's docs or site is a product file: the change writes its script, its model and its page where the owner places them. Either way the record's build section names them. Captures, the ringed PNG of the line check and the audit's output go under the change's working files, `.greenline/tmp/<id>/anatomy/`, never the host's temporary directory and never a `shots/` folder in the repository: `capture.mjs`, `print.mjs` and `lines.mjs` take the path with their `--out` flag, `drive.mjs` takes it in each action's file name, and the audit's report is its standard output, redirected there. What a verdict relies on is promoted to `.greenline/ledger/<id>/verify/<claim-slug>/` before the verify section cites it, or at the independent depth the verifier's report, as verify's references page says.",
+          "text": "## Where its work lands\n\nA figure made to explain a mechanism of the code is a durable visual: its page, `visuals/<id>/<slug>.html`, stands under the change with its manifest `<slug>.visual.json` beside it in the form `WORK.md` beside the skills gives (\"Durable visuals\"), its `skill` `anatomy` and its `form` `figure`; its brief, written before it is built at `pictures/<slug>.brief.md` in the change's working folder, one line a field, is read into the manifest's `brief` by `greenline picture keep`, and `greenline status` names a kept figure without one (GL0606). The keep takes the page alone, and the hooks refuse every other file in the change's folder of the home: its build script and its model module are the record's, copied into the change's ledger folder, `ledger/<id>/sources/<slug>/`. A figure for the project's docs or site is a product file: the change writes its script, its model and its page where the owner places them. Either way the record's build section names them. Captures, the ringed PNG of the line check and the audit's output go under the change's working files, `anatomy/` in the change's working folder, never the host's temporary directory and never a `shots/` folder in the repository: `capture.mjs`, `print.mjs` and `lines.mjs` take the path with their `--out` flag, `drive.mjs` takes it in each action's file name, and the audit's report is its standard output, redirected there. What a verdict relies on is promoted to `ledger/<id>/verify/<claim-slug>/` before the verify section cites it, or at the independent depth the verifier's report, as verify's references page says.",
           "kind": "home",
           "reason": "Where the figure's files land since J-110 S4: an explaining figure in the visual home with its manifest, a docs or site figure where the owner places it; its captures and its audit output in the change's working files. J-149 S1: at the independent depth the verify section cites the verifier's report alone, which cites the evidence. J-204 S1 (the register's row of 2026-11-08, \"One offer per change at the caps\"): the figure's brief file, read into its manifest. J-227 S1 (the register's row of 2026-11-05, \"The keeper over the oracle\"; j201t-visuals finding 5, j201t-linear-visuals finding 7): the figure's build script and model module are record, copied into the change's ledger folder, since the keep takes one picture file and the hooks refuse any other file in the home.",
           "gist": "Lands figures beside their manifest, captures in working files",
@@ -3597,7 +3604,7 @@
       "cost": "cheap"
     },
     {
-      "promise": "The figure's page alone is kept in the visual home; its build script and model module are copied into the change's ledger folder, .greenline/ledger/<id>/sources/<slug>/, never beside the figure.",
+      "promise": "The figure's page alone is kept in the visual home; its build script and model module are copied into the change's ledger folder, ledger/<id>/sources/<slug>/, never beside the figure.",
       "page": "references/greenline.md",
       "kind": "hold",
       "where": "visuals-by-hand",
@@ -3605,14 +3612,14 @@
       "oracle": "The visuals, every kind"
     },
     {
-      "promise": "Captures, the line check's ringed PNG and the audit output go under .greenline/tmp/<id>/anatomy/, never in the host's temporary directory or a shots/ folder in the repository.",
+      "promise": "Captures, the line check's ringed PNG and the audit output go under anatomy/ in the change's working folder, never in the host's temporary directory or a shots/ folder in the repository.",
       "page": "references/greenline.md",
       "kind": "gap",
       "warrants": "prose",
       "reason": "Once the owner says yes, no hold reads where these writes land. The Linear replay's F14 (a fresh agent writing under /tmp) was a verifier, not this skill, and was graded a note."
     },
     {
-      "promise": "What a verdict relies on is promoted to .greenline/ledger/<id>/verify/<claim-slug>/ before the verify section cites it.",
+      "promise": "What a verdict relies on is promoted to ledger/<id>/verify/<claim-slug>/ before the verify section cites it.",
       "page": "references/greenline.md",
       "kind": "fact",
       "where": "GL0405",

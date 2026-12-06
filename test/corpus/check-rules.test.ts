@@ -176,12 +176,12 @@ describe("J-84 S2 recorded facts never removed", () => {
 });
 
 describe("J-84 S2 the close's writes before the last check, and tidy at every close", () => {
-  it("the close runs the checks again after its writes outside .greenline/, and close's page says every close does", () => {
+  it("J-250 S1 the close runs the checks again after its writes that change the code's tree, and close's page says every close does", () => {
     expect(close).toContain(
-      "Once the decisions and the terms are written, record again each check whose code they moved: an ADR or a glossary entry outside the workspace's own folder moves the code a check last ran on, and the change's status names each such check. Record again, too, each check whose last run came before the change's last code commit, so the code the close commits has a run of its own. No write outside that folder follows that run but the landing's merge, whose checks run on the merged result.",
+      "Once the decisions and the terms are written, record again each check whose code they moved: an ADR or a glossary entry in the project moves the code a check last ran on, and the change's status names each such check. Record again, too, each check whose last run came before the change's last code commit, so the code the close commits has a run of its own. On a team install that last code commit carries the files the install wrote that git still lists, which the change's status names, so the checks' last run and the landing take them with the change's work. No write to the code follows that run but the landing's merge, whose checks run on the merged result, and, where the code landed before the install was committed, the install's own commit after the landing, the one commit after it, which the done save follows.",
     );
     expect(references("close")).toContain(
-      "a write outside `.greenline/` moves the code a check last ran on, and `greenline status --change <id>` names each such check (GL0451).",
+      "a write that changes the code's tree moves the code a check last ran on, and `greenline status --change <id>` names each such check (GL0451).",
     );
     expect(references("close")).toContain(
       "Every close, the quick mode's included, writes its terms and decisions before the checks' last run, so no check is older than the code, and ends with `greenline tidy --change <id>`.",
@@ -200,18 +200,18 @@ describe("J-84 S2 the close's writes before the last check, and tidy at every cl
 });
 
 describe("J-84 S2 the status history names each code commit", () => {
-  it("the change's first commit carries its record, and the close names a commit made before it", () => {
+  it("J-250 S1 the record rides in no commit of the code, and the close names a commit made before it", () => {
     expect(references("frame")).toContain(
-      "The change's first commit carries its record: `greenline status` reads history only from the commit where the first change record entered.",
+      "The record rides in no commit of the code: `greenline save` saves it.",
     );
     expect(ledger).toContain(
-      "The change's first commit carries its record: `greenline status` reads history only from the commit where the first change record entered the repository, so in a repository's first change a commit made before its record is counted nowhere.",
+      "The record is saved with `greenline save`, never staged in a commit of the code:",
     );
     expect(references("build")).toContain(
-      "and the change's first commit carries its record, `.greenline/ledger/<id>.md`, since `greenline status` reads history only from the commit where the first change record entered",
+      "and its record, `ledger/<id>.md` in the records folder, rides in no commit of the code:",
     );
     expect(close).toContain(
-      "Every code commit of the change is among those its status lists. One made before the record entered the repository, in a repository's first change, is counted for no change: name it in the close section by its short hash, and leave it as it is.",
+      "Every code commit of the change is among those its status lists. One made before the change's record opened, in a repository's first change, carries no change's trailer and is counted for no change: name it in the close section by its short hash, and leave it as it is.",
     );
   });
 });

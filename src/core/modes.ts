@@ -8,6 +8,7 @@ import {
   issuesFrom,
   parseJson,
   type ContractParseFailed,
+  type JsonValue,
 } from "./contract.ts";
 
 /**
@@ -395,6 +396,20 @@ export function parseModes(
     return contractFailure(source, [
       { path: "", message: "the modes definition is not valid JSON" },
     ]);
+  return modesOf(raw, source);
+}
+
+/**
+ * Read a definition already parsed from JSON, as {@link parseModes} reads its
+ * text: the schema version first, then every field.
+ * @param raw the parsed value
+ * @param source where it came from, for the refusal
+ * @returns the definition, or every issue found
+ */
+export function modesOf(
+  raw: JsonValue,
+  source: string,
+): Result<ModesDefinition, ContractParseFailed> {
   const versionIssue = checkContractVersion(raw, "modes definition", MODES_SCHEMA_VERSION);
   if (versionIssue !== undefined) return contractFailure(source, [versionIssue]);
   const parsed = modesDefinition.safeParse(raw);

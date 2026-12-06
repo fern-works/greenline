@@ -222,7 +222,7 @@ function unitsOf(units: readonly ReceiptUnit[]): Pick<ReceiptCallView, "full" | 
 }
 
 /**
- * The request collections under `.greenline/ledger/receipts/` as the
+ * The request collections under `ledger/receipts/` as the
  * inspector's evidence view reads them: each request's source, its binding,
  * its owner and every call's operation, outcome, units and failure kind, in
  * the order the calls were made. A receipt keeps no body, so neither does

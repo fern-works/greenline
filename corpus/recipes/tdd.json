@@ -17,6 +17,13 @@
       "path": "SKILL.md",
       "passages": [
         {
+          "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
           "passage": "taken",
           "source": "mattpocock-skills",
           "file": "tdd/SKILL.md",
@@ -4168,8 +4175,8 @@
     {
       "promise": "The other tests the change affects pass before the work is finished, and a failing one is fixed now.",
       "page": "method.md",
-      "kind": "hold",
-      "where": "done-checks",
+      "kind": "fact",
+      "where": "done-checks, greenline's writer",
       "cost": "cheap",
       "oracle": "J-89's cures, a recurrence read as a regression"
     },

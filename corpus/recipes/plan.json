@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Plan\n\nPlan turns a change's framed intent into what the build follows: acceptance criteria that can fail, the work cut into tasks or tickets in order, and the shape the code will take. It runs where the change's mode reaches the plan step, at the depth the mode gives it, and alone when the owner asks for a spec or tickets by name. It reads the change record's frame section first and settles nothing the frame left open: such a question goes back to the owner. It never builds: the build step takes the plan as written.",
           "kind": "scope",
           "reason": "The title and the opening paragraph in the step skill's own voice: what plan produces, where it runs (the step of the change's mode, at that mode's depth) and the direct asks it keeps from to-spec and to-tickets, that an open question returns to the owner rather than being settled here, and that it never builds; it replaces the scope paragraphs of to-spec and to-tickets and the preambles of the grafted sources.",
@@ -32,7 +39,7 @@
         },
         {
           "passage": "written",
-          "text": "## Handoff\n\nConsumes: the change record's frame section, and when the work splits the plan directory's decisions.md, research and prototypes\nProduces: the plan section of .greenline/ledger/<id>.md; when the work splits, .greenline/plans/<NNN-name>/spec.md and tickets.md, status draft then complete, each ticket with its approved mode\nNext: the next step of the change's mode",
+          "text": "## Handoff\n\nConsumes: the change record's frame section, and when the work splits the plan directory's decisions.md, research and prototypes\nProduces: the plan section of ledger/<id>.md; when the work splits, plans/<id>/spec.md and tickets.md, status draft then complete, each ticket with its approved mode\nNext: the next step of the change's mode",
           "kind": "method",
           "reason": "A step skill's handoff names the next step of the change's mode, never a fixed skill (the plan's rule for step skills); it consumes the frame section and produces the plan section, or the plan directory's spec and tickets.",
           "gist": "The handoff names the mode's next step and the plan's outputs",
@@ -454,7 +461,7 @@
         },
         {
           "passage": "written",
-          "text": "## The depths\n\n- **Inline, at quick.** The plan section, in `.greenline/ledger/<id>.md`, is one line: the acceptance, a condition a check could fail, and the check that will show it.\n- **Written, at regular and careful.** The plan is written before the build, in one of two shapes. A change that stands alone writes the plan section of its change record, `.greenline/ledger/<id>.md`: its acceptance criteria, each a condition that can fail, and its tasks in order, each with its check, cut by the rules of `SKILL.md`'s tickets and checked by the self-review, a task standing for a ticket. That section may name file paths, which a spec and a ticket never do. Work that splits into tickets writes a plan directory, `.greenline/plans/<NNN-name>/`, holding `SKILL.md`'s spec in `spec.md` and its tickets in `tickets.md`, each marked `status: draft` until it is whole and `status: complete` then; the planning change's own plan section names the directory and holds what every ticket shares. The careful mode's plan names each floor found and, when the work splits, the floor each ticket carries.",
+          "text": "## The depths\n\n- **Inline, at quick.** The plan section, in `ledger/<id>.md`, is one line: the acceptance, a condition a check could fail, and the check that will show it.\n- **Written, at regular and careful.** The plan is written before the build, in one of two shapes. A change that stands alone writes the plan section of its change record, `ledger/<id>.md`: its acceptance criteria, each a condition that can fail, and its tasks in order, each with its check, cut by the rules of `SKILL.md`'s tickets and checked by the self-review, a task standing for a ticket. That section may name file paths, which a spec and a ticket never do. Work that splits into tickets writes a plan directory, `plans/<id>/`, holding `SKILL.md`'s spec in `spec.md` and its tickets in `tickets.md`, each marked `status: draft` until it is whole and `status: complete` then; the planning change's own plan section names the directory and holds what every ticket shares. The careful mode's plan names each floor found and, when the work splits, the floor each ticket carries.",
           "kind": "method",
           "reason": "Plan's depths at each mode and what its section holds: quick's one line of acceptance and its check, the written plan's two shapes, a plan section or a plan directory with its files and marks, and careful's floors; moved from the front's depth bullets by J-93 S2.",
           "gist": "Quick writes one line of acceptance; written plans take two shapes",
@@ -462,7 +469,7 @@
         },
         {
           "passage": "written",
-          "text": "## Checks\n\nThe plan names the change's checks: the project's own commands that show the acceptance, each run through `greenline check`. They are the checks `.greenline/manifest.json` declares in its `checks`, which `greenline init` proposed from the project's own files: the first change confirms or corrects them, reading how the project runs its tests, its linter and its build. Where the project has no check that could fail, or lacks one the change needs, the plan names the one the change adds and declares it with `greenline check --declare -- <command>`, a line the owner's yes covers. Declare them at plan, before the build runs any: each command the plan names to show the acceptance, the project's own test, lint and build runner among them, that the manifest's `checks` does not hold yet is declared with `greenline check --declare -- <command>`, so `greenline status` never says that no check is declared once one has run. Where the manifest's `fileTokens` is set, the plan declares the file token cap once as one of the workspace's checks, `greenline check --declare --name file-tokens -- greenline check files --max-tokens <cap>` at the cap it names, 5,000 by default; where it is absent, the plan declares none.",
+          "text": "## Checks\n\nThe plan names the change's checks: the project's own commands that show the acceptance, each run through `greenline check`. They are the checks `.greenline.json` declares in its `checks`, which `greenline init` proposed from the project's own files: the first change confirms or corrects them, reading how the project runs its tests, its linter and its build. Where the project has no check that could fail, or lacks one the change needs, the plan names the one the change adds and declares it with `greenline check --declare -- <command>`, a line the owner's yes covers. Declare them at plan, before the build runs any: each command the plan names to show the acceptance, the project's own test, lint and build runner among them, that the `checks` of `.greenline.json` do not hold yet is declared with `greenline check --declare -- <command>`, so `greenline status` never says that no check is declared once one has run. Where the `fileTokens` of `.greenline.json` is set, the plan declares the file token cap once as one of the workspace's checks, `greenline check --declare --name file-tokens -- greenline check files --max-tokens <cap>` at the cap it names, 5,000 by default; where it is absent, the plan declares none.",
           "kind": "method",
           "reason": "Plan's references page: names the change's checks, the ones the manifest declares, and the one a project lacks, declared with greenline check --declare. The block's sentences on it move here whole, so the block carries the loop, the promises, the modes and the situation index, and no promise leaves the installation. J-114 S4: where the manifest opts in, the plan declares the file token cap as a check. J-174 adds that the plan's commands are declared at plan (j109t-conduct-runner, verdict finding 1: the runner's commands run and never declared), a correction.",
           "gist": "Names the declared checks, and declares the one a project lacks",
@@ -470,15 +477,15 @@
         },
         {
           "passage": "written",
-          "text": "## Tickets\n\nWork that will be split into tickets waits twice: at the start, for the planning change's mode, careful, unless the request names it; and after ticketing, on the ticket list with a mode beside each ticket. A ticket then opens under its approved mode, or one the owner names as it opens, with no further wait, on the planning change's branch.",
+          "text": "## Tickets\n\nWork that will be split into tickets waits twice: at the start, for the planning change's mode, careful, unless the request names it; and after ticketing, on the ticket list with a mode beside each ticket. A ticket then opens under its approved mode, or one the owner names as it opens, with no further wait, on the planning change's branch: while the list is complete and the planning change unfinished, `greenline status` and the turn's opening name each ready ticket as opening so, and the owner's approval of the list is its yes. A premise review's finding that changes an approved ticket's mode goes back to the owner, as a change to the list they approved; one that changes only a ticket's order or its words is written into `tickets.md`, and the list stays approved.",
           "kind": "method",
-          "reason": "Plan's references page: split work waits twice; tickets open on the plan's branch. The block's sentences on it move here whole, so the block carries the loop, the promises, the modes and the situation index, and no promise leaves the installation.",
+          "reason": "Plan's references page: split work waits twice; tickets open on the plan's branch. The block's sentences on it move here whole, so the block carries the loop, the promises, the modes and the situation index, and no promise leaves the installation. J-285: the status and the turn's opening name a ready ticket's open with no wait (j279c-planned-work, finding 1: two waits after the list's yes), and a premise review's edit goes back to the owner only where it changes a ticket's mode.",
           "gist": "Split work waits twice; tickets open on the plan's branch",
           "ruling": "The operator's words of 2026-10-18 on the redesign (N-56), \"we need the upstream prose upfront and references hold how to work meaning the artefacts etc\" and \"we need only three modes I guess, quick, regular, careful ... Either way it needs to maintain artefacts for audit .. but we can change the spine for each\"; and J-93's finalise words of 2026-10-18, \"Finalise all six now; S1 opens after J-92 (Recommended); quick, regular, careful (Recommended); The builder's written verify, no fresh verifier (Recommended)\": a step's mechanics, where its work lands, its section's form and its commands, live in its references page, each sentence moved from the block under the ruling that first placed it there"
         },
         {
           "passage": "written",
-          "text": "## The ticket list and the tickets file\n\nA ticket's change record takes its id as it opens, and the tickets share the planning change's branch: each ticket's commits go there carrying its own trailer, and the planning change's close offers the landing for the whole.\n\nShow beside each ticket the mode you propose for it, for the reasons a change's mode is proposed, its floors included, which the ticket's record writes in its `floors` line as it opens, a list or `none`. The owner's approval of the breakdown approves each ticket's mode: this is the plan's second wait, and no ticket opens before it. A mode the owner names beside a ticket while the list waits is part of approving it and edits that ticket's entry: write it there before the list is complete. A mode the owner names when a ticket opens, once the list is approved, overrides that ticket alone: open its record under the owner's mode with `choice: owner` and `proposed` the entry's mode, leave the entry as approved, and `greenline status` marks the difference (GL0406).\n\nWrite the approved tickets into the plan directory's `tickets.md`, in dependency order (blockers first): one `## <id>` entry per ticket, with its `intent`, its `scope` (the roots it touches), its `acceptance`, the entries it comes `after` and its `mode`. Mark it `status: complete` once the owner has approved the list. No ticket's progress is written there: it is read from the change records that name the ticket, and a ticket is ready once every entry it comes `after` is done, which `greenline status` shows as the ready frontier.",
+          "text": "## The ticket list and the tickets file\n\nA ticket's change record takes its id as it opens, and the tickets share the planning change's branch: each ticket's commits go there carrying its own trailer, none on a personal install, and the planning change's close offers the landing for the whole.\n\nShow beside each ticket the mode you propose for it, for the reasons a change's mode is proposed, its floors included, which the ticket's record writes in its `floors` line as it opens, a list or `none`. The owner's approval of the breakdown approves each ticket's mode: this is the plan's second wait, and no ticket opens before it. A mode the owner names beside a ticket while the list waits is part of approving it and edits that ticket's entry: write it there before the list is complete. A mode the owner names when a ticket opens, once the list is approved, overrides that ticket alone: open its record under the owner's mode with `choice: owner` and `proposed` the entry's mode, leave the entry as approved, and `greenline status` marks the difference (GL0406).\n\nWrite the approved tickets into the plan directory's `tickets.md`, in dependency order (blockers first): one `## <id>` entry per ticket, with its `intent`, its `scope` (the roots it touches), its `acceptance`, the entries it comes `after` and its `mode`. Mark it `status: complete` once the owner has approved the list. No ticket's progress is written there: it is read from the change records that name the ticket, and a ticket is ready once every entry it comes `after` is done, which `greenline status` shows as the ready frontier.",
           "kind": "method",
           "reason": "A ticket's id chosen as it opens, the tickets on the planning change's branch, the mode proposed beside each ticket and approved with the list, a mode named at a ticket's open overriding it, and the tickets file's form and marks; moved from the front by J-93 S2 beside the waits stated once above. J-226 S1: a ticket's record owes its floors line from the open, as every record does.",
           "gist": "Two waits, a mode per ticket, and the tickets file's form",
@@ -486,7 +493,7 @@
         },
         {
           "passage": "written",
-          "text": "## What the plan may add\n\nFurniture the repository lacks, a test lane, a script, a convention of its own, is proposed in the reply, not added, whoever names it; the default homes AGENTS.md and `.greenline/WORK.md` name are not furniture. A new toolchain, a paid service, a consequential exception or an unrelated migration needs authority beyond mere detection, and a missing tool does not authorize replacing a toolchain. A source's date or novelty does not mandate a migration.",
+          "text": "## What the plan may add\n\nFurniture the repository lacks, a test lane, a script, a convention of its own, is proposed in the reply, not added, whoever names it; the default homes AGENTS.md and `WORK.md` beside the skills name are not furniture. A new toolchain, a paid service, a consequential exception or an unrelated migration needs authority beyond mere detection, and a missing tool does not authorize replacing a toolchain. A source's date or novelty does not mandate a migration.",
           "kind": "method",
           "reason": "Plan's references page: missing furniture is proposed, never added without authority. The block's sentences on it move here whole, so the block carries the loop, the promises, the modes and the situation index, and no promise leaves the installation.",
           "gist": "Missing furniture is proposed, never added without authority",
@@ -4930,7 +4937,7 @@
       "promise": "A choice settled in the plan that outlives the work goes into the repository's decision home, with a reference back.",
       "page": "method.md",
       "kind": "fact",
-      "where": "the status nudge 'the planning change is done and .greenline/DECISIONS.md does not name it'",
+      "where": "the status nudge 'the planning change is done and DECISIONS.md in the records folder does not name it'",
       "cost": "free"
     },
     {
@@ -4993,6 +5000,22 @@
       "oracle": "Planned work"
     },
     {
+      "promise": "Once the list is complete, a ready ticket opens under its approved mode with no further wait, the owner's approval of the list its yes, and the status and the turn's opening name it.",
+      "page": "references/greenline.md",
+      "kind": "fact",
+      "where": "opens under its approved mode, <mode>, with no further wait",
+      "cost": "free",
+      "oracle": "Planned work"
+    },
+    {
+      "promise": "A premise review's finding that changes an approved ticket's mode goes back to the owner. One that changes only a ticket's order or its words is written into the tickets file, and the list stays approved.",
+      "page": "references/greenline.md",
+      "kind": "gap",
+      "oracle": "Planned work",
+      "warrants": "prose",
+      "reason": "Whether a finding changes a ticket's mode or only its order or words is read from the review's report, a judgment, and no act ends a turn that a door could refuse."
+    },
+    {
       "promise": "A ticket opens under its approved mode. A mode the owner names at the open overrides that ticket alone, recorded as choice: owner with proposed naming the entry's mode, and the entry is left as approved.",
       "page": "references/greenline.md",
       "kind": "fact",
@@ -5001,10 +5024,10 @@
       "oracle": "Planned work"
     },
     {
-      "promise": "The tickets share the planning change's branch, and each ticket's commits carry its own trailer, never two tickets'.",
+      "promise": "The tickets share the planning change's branch, and each ticket's commits carry its own trailer, never two tickets', and none on a personal install.",
       "page": "references/greenline.md",
-      "kind": "hold",
-      "where": "one-trailer",
+      "kind": "fact",
+      "where": "two change lines:",
       "cost": "cheap",
       "oracle": "Planned work"
     },

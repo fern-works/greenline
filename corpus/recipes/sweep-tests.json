@@ -17,6 +17,13 @@
       "path": "SKILL.md",
       "passages": [
         {
+          "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
           "passage": "taken",
           "source": "freddie-northam",
           "file": "sweep-tests/SKILL.md",
@@ -55,9 +62,9 @@
         },
         {
           "passage": "written",
-          "text": "## Handoff\n\nConsumes: a green suite and the request to sweep it\nProduces: the before and after mutation results at different paths, the deletion and seam table, and the baselines and kills, in the change's folder under .greenline/ledger/<id>/; the sweep committed as the change's build\nNext: frame, under the mode the owner approves; the sweep is the change's build, and review and verify follow at the depths its mode gives",
+          "text": "## Handoff\n\nConsumes: a green suite and the request to sweep it\nProduces: the before and after mutation results at different paths, the deletion and seam table, and the baselines and kills, in the change's folder under ledger/<id>/; the sweep committed as the change's build\nNext: frame, under the mode the owner approves; the sweep is the change's build, and review and verify follow at the depths its mode gives",
           "kind": "pointer",
-          "reason": "the sweep's evidence and its review: the Report section says the baselines, survivors and kills, both reports, the table and the resulting checks stay with the sweep's ticket under its evidence home, acceptance is judged against those measurements since an aggregate score cannot prove each baseline mutant remains killed, and the committed result goes to delivery-review like any implementation with the sweeper never writing its own review record; the Handoff section names the green suite and the sweep's own ticket consumed, the reports and table produced under .greenline/work/evidence/TKT-NNN/ with the ticket implementing then implemented, and delivery-review next; re-cut at S17: the sweep is a change of its own run on the line, its reports in the change's folder, with no ticket lifecycle or retired skill named.",
+          "reason": "the sweep's evidence and its review: the Report section says the baselines, survivors and kills, both reports, the table and the resulting checks stay with the sweep's ticket under its evidence home, acceptance is judged against those measurements since an aggregate score cannot prove each baseline mutant remains killed, and the committed result goes to delivery-review like any implementation with the sweeper never writing its own review record; the Handoff section names the green suite and the sweep's own ticket consumed, the reports and table produced under work/evidence/TKT-NNN/ with the ticket implementing then implemented, and delivery-review next; re-cut at S17: the sweep is a change of its own run on the line, its reports in the change's folder, with no ticket lifecycle or retired skill named.",
           "gist": "Evidence stays in the change's folder, and review judges the sweep"
         }
       ]
@@ -128,7 +135,7 @@
           "passage": "written",
           "text": "This skill is a separate change with its own change record.",
           "kind": "pointer",
-          "reason": "upstream's 'separate task' is a dedicated ticket in .greenline/work/tickets/, and 'another task' is another ticket's build; re-cut at S17: the sweep is a change of its own run on the line, its reports in the change's folder, with no ticket lifecycle or retired skill named. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+          "reason": "upstream's 'separate task' is a dedicated ticket in work/tickets/, and 'another task' is another ticket's build; re-cut at S17: the sweep is a change of its own run on the line, its reports in the change's folder, with no ticket lifecycle or retired skill named. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
           "gist": "The sweep is a separate change with its own record"
         },
         {
@@ -216,7 +223,7 @@
           "passage": "written",
           "text": "Write the before-report and the after-report to different paths in the\nsweep change's folder.",
           "kind": "home",
-          "reason": "the before-report and the after-report go to different paths under the sweep ticket's evidence home, .greenline/work/evidence/TKT-NNN/; re-cut at S17: the sweep is a change of its own run on the line, its reports in the change's folder, with no ticket lifecycle or retired skill named. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+          "reason": "the before-report and the after-report go to different paths under the sweep ticket's evidence home, work/evidence/TKT-NNN/; re-cut at S17: the sweep is a change of its own run on the line, its reports in the change's folder, with no ticket lifecycle or retired skill named. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
           "gist": "Both reports go to separate paths in the sweep change's folder",
           "credits": ["freddie-northam"]
         },
@@ -231,7 +238,7 @@
               "find": " that\n",
               "replace": "\nthat ",
               "kind": "home",
-              "reason": "the before-report and the after-report go to different paths under the sweep ticket's evidence home, .greenline/work/evidence/TKT-NNN/",
+              "reason": "the before-report and the after-report go to different paths under the sweep ticket's evidence home, work/evidence/TKT-NNN/",
               "gist": "Before and after reports go to different paths in the change's folder"
             }
           ],
@@ -343,9 +350,9 @@
         },
         {
           "passage": "written",
-          "text": "The baselines, the identified survivors and kills, both reports, the table and\nthe resulting checks stay with the sweep's change in its folder, and\nacceptance is judged against those measurements: an aggregate score alone\ncannot prove that each baseline mutant remains killed. The sweep is\nimplementation work. Commit its result with the change's trailer for its\nreview step, like any build; no review runs only\nwhere the owner chose quick, and the close section names that limit.",
+          "text": "The baselines, the identified survivors and kills, both reports, the table and\nthe resulting checks stay with the sweep's change in its folder, and\nacceptance is judged against those measurements: an aggregate score alone\ncannot prove that each baseline mutant remains killed. The sweep is\nimplementation work. Commit its result with the change's trailer, none on a personal install, for its\nreview step, like any build; no review runs only\nwhere the owner chose quick, and the close section names that limit.",
           "kind": "pointer",
-          "reason": "the sweep's evidence and its review: the Report section says the baselines, survivors and kills, both reports, the table and the resulting checks stay with the sweep's ticket under its evidence home, acceptance is judged against those measurements since an aggregate score cannot prove each baseline mutant remains killed, and the committed result goes to delivery-review like any implementation with the sweeper never writing its own review record; the Handoff section names the green suite and the sweep's own ticket consumed, the reports and table produced under .greenline/work/evidence/TKT-NNN/ with the ticket implementing then implemented, and delivery-review next; re-cut at S17: the sweep is a change of its own run on the line, its reports in the change's folder, with no ticket lifecycle or retired skill named.",
+          "reason": "the sweep's evidence and its review: the Report section says the baselines, survivors and kills, both reports, the table and the resulting checks stay with the sweep's ticket under its evidence home, acceptance is judged against those measurements since an aggregate score cannot prove each baseline mutant remains killed, and the committed result goes to delivery-review like any implementation with the sweeper never writing its own review record; the Handoff section names the green suite and the sweep's own ticket consumed, the reports and table produced under work/evidence/TKT-NNN/ with the ticket implementing then implemented, and delivery-review next; re-cut at S17: the sweep is a change of its own run on the line, its reports in the change's folder, with no ticket lifecycle or retired skill named.",
           "gist": "Evidence stays in the change's folder, and review judges the sweep"
         },
         {
@@ -383,7 +390,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe sweep's change record is `.greenline/ledger/<id>.md` and its folder `.greenline/ledger/<id>/`.",
+          "text": "## Where its work lands\n\nThe sweep's change record is `ledger/<id>.md` and its folder `ledger/<id>/`.",
           "kind": "home",
           "reason": "sweep-tests' mechanics: the ledger the sweep's record and folder live in, held apart since J-93 S2.",
           "gist": "The sweep's record and folder"
@@ -418,7 +425,7 @@
       "file": "sweep-tests/SKILL.md",
       "segment": "6eb02151ac91",
       "kind": "pointer",
-      "reason": "upstream's 'separate task' is a dedicated ticket in .greenline/work/tickets/, and 'another task' is another ticket's build",
+      "reason": "upstream's 'separate task' is a dedicated ticket in work/tickets/, and 'another task' is another ticket's build",
       "gist": "A separate task becomes a separate change with its own record"
     },
     {
@@ -438,7 +445,7 @@
       "file": "sweep-tests/SKILL.md",
       "segment": "d601f7f27da1",
       "kind": "home",
-      "reason": "the before-report and the after-report go to different paths under the sweep ticket's evidence home, .greenline/work/evidence/TKT-NNN/",
+      "reason": "the before-report and the after-report go to different paths under the sweep ticket's evidence home, work/evidence/TKT-NNN/",
       "gist": "Before and after reports go to different paths in the change's folder",
       "replacedBy": {
         "path": "method.md",
@@ -516,10 +523,10 @@
       "reason": "This is the close's shape, and no run observed it fail, so the second condition fails."
     },
     {
-      "promise": "Commit the sweep's result with the change's trailer.",
+      "promise": "Commit the sweep's result with the change's trailer, but on a personal install.",
       "page": "method.md",
-      "kind": "hold",
-      "where": "message-trailer",
+      "kind": "fact",
+      "where": "raw commits:",
       "cost": "cheap",
       "oracle": "The commits and the landing"
     }

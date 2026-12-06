@@ -10,23 +10,23 @@
  * turn's mirror; and a noted line is repeated by one turn-start's mirror
  * alone.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { performance } from "node:perf_hooks";
 import { JSON_ADAPTERS } from "../../src/core/adapters.ts";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { normaliseEvent } from "../../src/core/event.ts";
-import { serializeLock } from "../../src/core/lock.ts";
 import { parseChangeLoads, parseSessionFact } from "../../src/core/skill-loads.ts";
 import { noteCards } from "../../src/shell/cards-note.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { compileInstallation } from "../../src/shell/installation.ts";
 import { startTurn } from "../../src/shell/skill-loads.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { pairedSettings } from "../helpers/settings.ts";
+import { execGit, recordsAt, local, at } from "../helpers/records.ts";
 
 const ID = "2026-11-10-theme-settings";
 const DAY = new Date().toISOString().slice(0, 10);
@@ -49,36 +49,36 @@ function space(): string {
   const root = mkdtempSync(join(tmpdir(), "greenline-event-loads-"));
   cleanup.push(root);
   const git = (...args: string[]): void => {
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
     });
   };
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
   write("a.txt", "a\n");
   git("add", ".");
   git("commit", "--quiet", "-m", "start");
   write(
-    ".greenline/manifest.json",
-    JSON.stringify({ schemaVersion: 6, targets: ["claude-code", "codex"], checks: [] }),
+    ".greenline.json",
+    pairedSettings(
+      root,
+      { format: 1, targets: ["claude-code", "codex"], checks: [] },
+      {
+        schemaVersion: 5,
+        cliVersion: "0.1.0",
+        installationRevision: "0".repeat(64),
+        sources: [],
+        files: new Map(Object.keys(ROSTER).map((path) => [path, "1".repeat(64)])),
+      },
+    ),
   );
   for (const [path, text] of Object.entries(ROSTER)) write(path, text);
-  write(
-    ".greenline/lock.json",
-    serializeLock({
-      schemaVersion: 5,
-      cliVersion: "0.1.0",
-      installationRevision: "0".repeat(64),
-      sources: [],
-      files: new Map(Object.keys(ROSTER).map((path) => [path, "1".repeat(64)])),
-    }),
-  );
   git("checkout", "--quiet", "-b", "feature");
   write(
-    `.greenline/ledger/${ID}.md`,
+    `ledger/${ID}.md`,
     [
       "---",
       "mode: quick",
@@ -119,7 +119,7 @@ const bash = (root: string, name: string, call: string, command: string): JsonVa
 
 /** The loads the session's fact holds, as `skill/file`. */
 function sessionLoads(root: string): readonly string[] {
-  const path = join(root, ".greenline", "ledger", "sessions", `${DAY}-s1.jsonl`);
+  const path = local(root, "skillLoads", `${DAY}-s1.jsonl`);
   if (!existsSync(path)) return [];
   return parseSessionFact(readFileSync(path, "utf8")).flatMap((line) =>
     "skill" in line ? [`${line.skill}/${line.file}`] : [],
@@ -128,7 +128,7 @@ function sessionLoads(root: string): readonly string[] {
 
 /** The loads the change's folder holds, as `skill/file`. */
 function changeLoads(root: string): readonly string[] {
-  const path = join(root, ".greenline", "ledger", ID, "skills", `${DAY}.jsonl`);
+  const path = recordsAt(root, "ledger", ID, "skills", `${DAY}.jsonl`);
   if (!existsSync(path)) return [];
   return parseChangeLoads(readFileSync(path, "utf8")).map((load) => `${load.skill}/${load.file}`);
 }
@@ -205,9 +205,9 @@ describe("J-225 S1 B2 a load the before-tool event missed is noted after the too
   it("writes one line to the session's raw log where a load cannot be noted, in place of silence", () => {
     const root = space();
     // The sessions' facts home is a file, so the load's line cannot be appended.
-    writeFileSync(join(root, ".greenline", "ledger", "sessions"), "not a folder\n");
+    writeFileSync(local(root, "skillLoads"), "not a folder\n");
     fire(root, CLAUDE, bash(root, "PreToolUse", "e1", "cat .claude/skills/tdd/SKILL.md"));
-    const log = join(root, ".greenline", "tmp", "sessions", "s1.log.jsonl");
+    const log = local(root, "sessions", "s1.log.jsonl");
     const lines = readFileSync(log, "utf8").trim().split("\n");
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({ kind: "load-error", call: "e1" });
@@ -275,7 +275,7 @@ describe("J-225 S1 B3 the turn-start's mirror against the adapter's hook timeout
     const root = space();
     // The run's ledger: two changes, each with its record, its folder and some seventy load facts.
     for (const id of [ID, "2026-11-10-members-csv"]) {
-      const folder = join(root, ".greenline", "ledger", id, "skills");
+      const folder = recordsAt(root, "ledger", id, "skills");
       mkdirSync(folder, { recursive: true });
       const loads = Array.from({ length: 70 }, (_, at) =>
         JSON.stringify({

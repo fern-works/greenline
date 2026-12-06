@@ -6,9 +6,10 @@ import {
   parseKept,
   unionInventory,
   withKeptRoute,
-  withPathEntry,
+  withLastCapture,
 } from "../../src/core/interface-kept.ts";
 import type { Inventory } from "../../src/core/interface-render.ts";
+import { keyOfFile, pathEntryPath } from "../../src/core/interface-home.ts";
 
 /**
  * The kept list and the fidelity read (J-123 S5): the before of a route is
@@ -96,25 +97,10 @@ describe("the fidelity read and the path index", () => {
     expect(fidelityOf(design.value, new Map())).toBeUndefined();
   });
 
-  it("writes one address's entry, replacing its own and keeping the others in order", () => {
-    const first = withPathEntry(
-      undefined,
-      { address: "/", scores: { floor: 1, reflex: 0, finish: 0 } },
-      "greenline check interface",
-    );
-    const second = withPathEntry(first, { address: "/pricing" }, "x");
-    const third = withPathEntry(
-      second,
-      { address: "/", scores: { floor: 0, reflex: 0, finish: 2 } },
-      "x",
-    );
-    expect(third).toEqual({
-      generatedBy: "greenline check interface",
-      paths: [
-        { address: "/", scores: { floor: 0, reflex: 0, finish: 2 } },
-        { address: "/pricing" },
-      ],
-    });
+  it("writes an address's entry to its own file, so two twins that wrote two addresses merge (J-253, ruling 13)", () => {
+    expect(pathEntryPath("/pricing")).toBe("ledger/interface/paths/%2Fpricing.json");
+    expect(keyOfFile("%2Fpricing.json")).toBe("/pricing");
+    expect(withLastCapture(undefined, { address: "/" })).toEqual({ address: "/" });
   });
 
   it("keeps an address's last capture when a later read wrote none", () => {
@@ -124,14 +110,11 @@ describe("the fidelity read and the path index", () => {
       commit: "abc",
       at: "2026-10-25T00:00:00Z",
     };
-    const first = withPathEntry(undefined, { address: "/", capture }, "x");
-    const second = withPathEntry(
-      first,
-      { address: "/", scores: { floor: 0, reflex: 1, finish: 0 } },
-      "x",
-    );
-    expect(second.paths).toEqual([
-      { address: "/", capture, scores: { floor: 0, reflex: 1, finish: 0 } },
-    ]);
+    expect(
+      withLastCapture(
+        { address: "/", capture },
+        { address: "/", scores: { floor: 0, reflex: 1, finish: 0 } },
+      ),
+    ).toEqual({ address: "/", capture, scores: { floor: 0, reflex: 1, finish: 0 } });
   });
 });

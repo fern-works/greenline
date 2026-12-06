@@ -13,7 +13,7 @@ Two-axis review of the change's commits:
 
 ### 1. Pin the commits
 
-For a change, list its commits as review's references page says: they are found by the change's trailer and by the commits that touch the record or its folder. They are a set, not a range: capture the diff of the code once, leaving out the record and the reports, from the set's first commit to its last when the set is contiguous and each commit in order when it is not, and confirm every commit resolves and the diff is non-empty before going further. Asked for by name with no change open, the range is the owner's:
+For a change, list its commits as review's references page says: they are found by the change's trailer. They are a set, not a range: capture the diff of the code once, from the set's first commit to its last when the set is contiguous and each commit in order when it is not, and confirm every commit resolves and the diff is non-empty before going further. Asked for by name with no change open, the range is the owner's:
 
 Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main`, `HEAD~5`, etc.). If they didn't specify one, ask for it.
 

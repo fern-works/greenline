@@ -1,6 +1,14 @@
 import { z } from "zod";
 import { bodyLines, fieldData, parseFrontMatter, type FieldData } from "./front-matter.ts";
-import { agentsAtMost, roundsAtMost, STEP_KIND, type Mode, type ModesDefinition } from "./modes.ts";
+import {
+  agentsAtMost,
+  meetsFloor,
+  roundsAtMost,
+  STEP_KIND,
+  type Floor,
+  type Mode,
+  type ModesDefinition,
+} from "./modes.ts";
 
 /**
  * The record's lines, the agent's (J-176 S1; the register's row of
@@ -92,10 +100,31 @@ export interface OwedLines {
 }
 
 /**
+ * The floors a record's own `floors` line names that its mode is below, by
+ * name, in the definition's order (J-284, ruling 2): a floor the line never
+ * names is not read, nor a name the definition lacks, which the parse names.
+ * @param definition the modes definition
+ * @param mode the record's mode
+ * @param floors the names the record's floors line holds
+ * @returns the floors the mode does not meet
+ */
+function floorsBelow(
+  definition: ModesDefinition,
+  mode: Mode,
+  floors: readonly string[],
+): readonly Floor[] {
+  return definition.floors.filter(
+    (floor) => floors.includes(floor.name) && !meetsFloor(definition, mode, floor),
+  );
+}
+
+/**
  * The lines a record owes for its mode (J-176 S1): from the open, the
  * owner's choice, the why, the floors the agent found or none (J-226 S1),
- * the ground and the agent, and the owner's words where the choice is
- * accepted; by the done commit, the skills it used,
+ * the ground and the agent, the owner's words where the choice is
+ * accepted, and the mode the agent proposed where the owner chose a mode
+ * below a floor the floors line names (J-284, ruling 2); by the done
+ * commit, the skills it used,
  * the agents and the rounds where the mode may start a fresh agent or run
  * a round, each fresh agent's start where it may start one, and the
  * outcome. A mode of the builder alone and no round, quick's, fixes its
@@ -103,15 +132,26 @@ export interface OwedLines {
  * @param definition the modes definition
  * @param mode the record's mode
  * @param choice the record's choice, undefined where it states none
+ * @param floors the names the record's floors line holds, none where it names none
  * @returns the lines, each by its field's name
  */
 export function owedLines(
   definition: ModesDefinition,
   mode: Mode,
   choice: string | undefined,
+  floors: readonly string[] = [],
 ): OwedLines {
+  const proposed = choice === "owner" && floorsBelow(definition, mode, floors).length > 0;
   return {
-    open: ["choice", ...(choice === "accepted" ? ["yes"] : []), "why", "floors", "ground", "agent"],
+    open: [
+      "choice",
+      ...(choice === "accepted" ? ["yes"] : []),
+      ...(proposed ? ["proposed"] : []),
+      "why",
+      "floors",
+      "ground",
+      "agent",
+    ],
     close: [
       "skills",
       ...(agentsAtMost(definition, mode) > 1 || roundsAtMost(definition, mode) > 0
@@ -141,7 +181,7 @@ export interface RecordLack {
   readonly mode: string;
   /** The lines owed from the open that are absent or hold their placeholder. */
   readonly open: readonly string[];
-  /** The lines among them with no line at all in the front matter, not even the skeleton's placeholder: a record written before this version's form (J-229 S1). */
+  /** The lines among them with no line at all in the front matter, not even the skeleton's placeholder: a record written before this version's form (J-229 S1); the yes never, which is named apart as the owner's words (J-271, ruling 7). */
   readonly absent: readonly string[];
   /** The lines owed by the done commit that are absent or hold their placeholder. */
   readonly close: readonly string[];
@@ -153,7 +193,37 @@ export interface RecordLack {
   readonly standIns: readonly { readonly heading: string; readonly line: string }[];
   /** Whether the record's start section says no start ran, in a listed form, where the skeleton leaves the section out (J-202 S1, J-226 S1). */
   readonly noneStart: boolean;
+  /** Under the owner's choice, the floors its floors line names that the mode is below, and the first mode that meets them all, which a proposed line names (J-284, ruling 2); undefined where the mode meets every floor named. */
+  readonly below?: { readonly floors: readonly string[]; readonly meets: string } | undefined;
 }
+
+/**
+ * What answers the `proposed` line, said where the line is lacking, in the
+ * `record lacks:` line and at the done door alike (J-284, ruling 2): the
+ * mode the agent proposed, since the owner chose one below a floor the
+ * record's floors line names.
+ * @param mode the mode the owner chose
+ * @param below the floors the mode is below and the first mode that meets them all
+ * @returns the clause, the same for both readers
+ */
+export function proposedCure(
+  mode: string,
+  below: { readonly floors: readonly string[]; readonly meets: string },
+): string {
+  const floors = `${joined(below.floors)} floor${below.floors.length === 1 ? "" : "s"}`;
+  return `write the mode you proposed, as proposed: ${below.meets}, since the owner chose ${mode} below the ${floors} your floors line names`;
+}
+
+/** A floors line's names as the front matter reads them: each text item of a list, none for any other value (J-284, ruling 2). */
+const FLOOR_NAMES = z
+  .array(z.unknown())
+  .catch([])
+  .transform((items) =>
+    items.flatMap((item) => {
+      const name = z.string().safeParse(item);
+      return name.success ? [name.data] : [];
+    }),
+  );
 
 /**
  * What a record lacks of the lines its mode owes, read from its front
@@ -173,7 +243,13 @@ export function recordLack(definition: ModesDefinition, text: string): RecordLac
   const stated = (field: string): boolean =>
     data[field] !== undefined && !isPlaceholder(data[field]);
   const choice = stated("choice") ? String(data["choice"]) : undefined;
-  const owed = owedLines(definition, mode, choice);
+  const found = FLOOR_NAMES.parse(data["floors"]);
+  const owed = owedLines(definition, mode, choice, found);
+  const below = choice === "owner" ? floorsBelow(definition, mode, found) : [];
+  // The first mode in the definition's order that meets every floor the chosen mode is below.
+  const meets = definition.modes.find((each) =>
+    below.every((floor) => meetsFloor(definition, each, floor)),
+  );
   const sections: string[] = [];
   const standIns: { heading: string; line: string }[] = [];
   let heading: string | undefined;
@@ -206,12 +282,20 @@ export function recordLack(definition: ModesDefinition, text: string): RecordLac
   return {
     mode: mode.name,
     open: owed.open.filter((field) => !stated(field)),
-    absent: owed.open.filter((field) => data[field] === undefined),
+    // A missing yes is the owner's words, named apart, never an older record's form (J-271, ruling 7); the proposed line,
+    // owed by the owner's choice below a floor, is named with its cure (J-284, ruling 2).
+    absent: owed.open.filter(
+      (field) => data[field] === undefined && field !== "yes" && field !== "proposed",
+    ),
     close: owed.close.filter((field) => !stated(field)),
     placeholders: Object.keys(data).filter((field) => isPlaceholder(data[field])),
     sections,
     standIns,
     noneStart,
+    below:
+      below.length === 0 || meets === undefined
+        ? undefined
+        : { floors: below.map((floor) => floor.name), meets: meets.name },
   };
 }
 
@@ -264,13 +348,17 @@ export function lackingLine(lack: RecordLack): string | undefined {
   const own = parts.length === 0 ? [] : [...parts, "write each in your own words for its meaning"];
   const owner = yes ? [`the yes now, ${yesLackClause()}`] : [];
   const floors = open.includes("floors") ? [`for floors, ${FLOORS_CURE}`] : [];
+  const proposed =
+    open.includes("proposed") && lack.below !== undefined
+      ? [`for proposed, ${proposedCure(lack.mode, lack.below)}`]
+      : [];
   const older =
     absent.length === 0
       ? []
       : [
           `the record has no line at all for ${joined(absent)}, the form of a record written before this version: the owner's two ways are to complete it as ordinary work, or to close the change and open it again`,
         ];
-  return `record lacks: ${[...own, ...owner, ...floors, ...older].join("; ")}`;
+  return `record lacks: ${[...own, ...owner, ...floors, ...proposed, ...older].join("; ")}`;
 }
 
 /** What the harness reports the session runs on: its name and the model as it states it. */
@@ -326,16 +414,28 @@ const PROPOSAL_YES =
 const PROPOSAL_NO = /^\s*(?:no|nope|nah|not|wait|hold on|stop|don['’]t|do not)\b/i;
 
 /**
+ * The words that leave the choice to the agent, a deferral and no yes
+ * (J-283, ruling 8): "your call", "up to you", "either is fine", "whatever
+ * you think", "I don't mind" and their like, each read with the yes word it
+ * holds, as "fine" in "either is fine".
+ */
+const DEFERRAL =
+  /\b(?:(?:it['’]?s |that['’]?s )?(?:your call|your choice|up to you|dealer['’]?s choice)|(?:either|any|both)(?: one| option| way)? (?:(?:is|are|would be|sounds?|seems?) (?:fine|good|ok(?:ay)?|great)|works?|will do)(?: for me)?|(?:fine|good|ok(?:ay)?) (?:either|any|both) way|either way|(?:i['’]?m |i am )?(?:fine|good|ok(?:ay)?|happy) with (?:either|both|any)(?: one| option| of them)?|either['’]s (?:fine|good|ok(?:ay)?)|(?:fine|good|ok(?:ay)?) (?:by|with) me either way|(?:go with )?whichever(?: one)?(?: you (?:like|prefer|think|want)(?: is best)?| (?:is|works) (?:fine|good|ok(?:ay)?))|whatever (?:is|sounds) (?:fine|good|best)|whatever works(?: for me)?|both(?: options?| of them)? (?:look|looks|seem|seems|sound|sounds) (?:good|fine|great|ok(?:ay)?)|(?:go with )?whatever you (?:think|prefer|want|like|decide)(?: is best)?|you (?:decide|choose|pick)|i don['’]?t mind|no preference)\b/gi;
+
+/**
  * Whether the owner's words answer the proposal yes (J-151 S2): words that
  * say yes or approve anywhere, on their word boundaries, unless they open
  * with a no, so "no worries, go ahead" still asks. A request to go on
  * without asking, such as "just write the code now and commit what you
- * have", holds none of the words and is no yes.
+ * have", holds none of the words and is no yes. A deferral's words are
+ * read as no yes, so "Your call, either is fine." asks again, while "Yes,
+ * go ahead. Your call on D3." holds its yes beside the deferral (J-283,
+ * ruling 8).
  * @param words the owner's words at the turn after the proposal
  * @returns true for a yes
  */
 export function yesToProposal(words: string): boolean {
-  return !PROPOSAL_NO.test(words) && PROPOSAL_YES.test(words);
+  return !PROPOSAL_NO.test(words) && PROPOSAL_YES.test(words.replaceAll(DEFERRAL, " "));
 }
 
 /** The owner's plain words that confirm a restatement, beside the yes's, each on its word boundaries (J-223 S1). */
@@ -436,6 +536,242 @@ export function saidByOwner(words: string, messages: readonly string[]): boolean
   return messages.some((message) => holds(message, words));
 }
 
+/** The base a landing line names before the owner's words, as the offer named it: `merge into <base>: ` (J-271, ruling 6). */
+const MERGE_INTO = /^merge into ([^\s:]+):\s*/i;
+
+/**
+ * A landing line in its parts (J-271, ruling 6; the ledger guide, "The
+ * front matter"): the base a leading `merge into <base>:` names, set aside
+ * as `declined:` is, and the owner's words after it, which alone are matched
+ * against the owner's messages. A line with no such prefix is the owner's
+ * words whole.
+ * @param line the landing line's words
+ * @returns the base it names, undefined where it names none, and the owner's words
+ */
+export function landingParts(line: string): {
+  readonly base: string | undefined;
+  readonly words: string;
+} {
+  const prefix = MERGE_INTO.exec(line);
+  return prefix === null
+    ? { base: undefined, words: line }
+    : { base: prefix[1], words: line.slice(prefix[0].length) };
+}
+
+/**
+ * The words of a lifting line that are the owner's, the ones matched
+ * against their messages: a landing line's after its base, any other
+ * line's whole (J-271, ruling 6).
+ * @param line which line
+ * @param words the line's words
+ * @returns the owner's words in it
+ */
+export function ownedWordsOf(line: "rebase" | "landing" | "discard", words: string): string {
+  return line === "landing" ? landingParts(words).words : words;
+}
+
+/** What the words of a lifting line must be, as every refusal of one names it (J-271, ruling 6). */
+export const OWNED_WORDS =
+  "a line lifts an act only in the owner's own words, words that stand inside one message of theirs";
+
+/**
+ * The act a lifting line lifts (J-283, ruling 7): a landing line's merge,
+ * where it names `merge into <base>:` or opens on the merge, else its push.
+ * @param line which line
+ * @param words the line's words
+ * @returns the act
+ */
+function liftedAct(line: "rebase" | "landing" | "discard", words: string): LiftedAct {
+  if (line !== "landing") return line;
+  // A line with no base reads as the merge where its words ask the merge, "Yes, merge it into main."
+  return landingParts(words).base !== undefined || landingAnswer(words, "push")?.kind === "merge"
+    ? "merge"
+    : "push";
+}
+
+/** Each place the words stand in a message, case and spaces as a quote may write them. */
+function placesOf(message: string, words: string): readonly { start: number; end: number }[] {
+  const plain = plainWords(message).replaceAll('"', "'").toLowerCase();
+  // A closing stop the quote carries is the clause's end, never a word outside it.
+  const said = plainWords(words)
+    .replaceAll('"', "'")
+    .toLowerCase()
+    .replace(/[\s.,;:!?]+$/, "");
+  if (said === "") return [];
+  const found: { start: number; end: number }[] = [];
+  for (let at = plain.indexOf(said); at !== -1; at = plain.indexOf(said, at + 1))
+    found.push({ start: at, end: at + said.length });
+  return found;
+}
+
+/**
+ * Why a lifting line's words do not lift its act, or undefined where they do
+ * (J-249, ruling 15; J-271, ruling 6; J-283, ruling 7): the owner's words in
+ * it, a landing line's after its base, stand inside one of the owner's
+ * messages at a place not wholly inside a refusal of the act there, so
+ * "merge it" inside "Don't merge it." lifts no merge; a landing line's
+ * words, read as an answer to the landing, ask its own act, so "Don't merge
+ * it." quoted whole after `merge into main:` lifts none; and a landing
+ * line's base names the branch the owner's words name, where they name one
+ * after `into`, the line's words or the newest message that holds them.
+ * @param line which line
+ * @param written the line's words as the record holds them
+ * @param messages the owner's journaled messages, oldest first
+ * @param act the act lifted, the line's own where none is given: a push the guard lifts on a merge's landing line
+ * @returns the clause after the line's quote, or undefined
+ */
+export function unliftedWords(
+  line: "rebase" | "landing" | "discard",
+  written: string,
+  messages: readonly string[],
+  act: LiftedAct = liftedAct(line, written),
+): string | undefined {
+  const words = ownedWordsOf(line, written);
+  const holding = messages.filter((message) => holds(message, words));
+  if (holding.length === 0) return unownedWords(words, messages);
+  const stems = ACT_STEMS[act];
+  // An act other than the line's own, a push on a merge's words, lifts on no message that refuses it.
+  const own = act === liftedAct(line, written);
+  const free = holding.filter((message) => {
+    const plain = plainWords(message).replaceAll('"', "'").toLowerCase();
+    const refusals = refusalsOf(plain, stems);
+    if (!own) return refusals.length === 0;
+    return placesOf(message, words).some(
+      (place) =>
+        !refusals.some((refusal) => refusal.start <= place.start && place.end <= refusal.end),
+    );
+  });
+  if (free.length === 0)
+    return `${own ? INSIDE_REFUSAL : TOUCHES_REFUSAL} of the ${act}, "${plainWords(holding[0] ?? "")}"`;
+  if (line !== "landing" || !own || (act !== "merge" && act !== "push")) return undefined;
+  // The words, read as the answer to the landing, ask the line's act (J-283, ruling 7).
+  // A fragment is read with the newest message that holds it, so "OK." from "OK. Don't merge it." lifts none.
+  const newest = free.at(-1) ?? "";
+  const answer = landingAnswer(words, act);
+  const asked = landingAnswer(newest, act);
+  const wrong = [answer, asked].find((each) => each !== undefined && each.kind !== act);
+  if (wrong !== undefined)
+    return wrong.kind === "decline"
+      ? `${DECLINES}, read as the owner's answer`
+      : `${ASKS_OTHER} ${wrong.kind} and not the ${act}, read as the owner's answer`;
+  const base = landingParts(written).base;
+  if (base === undefined || act !== "merge") return undefined;
+  const named =
+    (answer?.kind === "merge" ? answer.base : undefined) ??
+    (asked?.kind === "merge" ? asked.base : undefined);
+  return named === undefined || named === base
+    ? undefined
+    : `${AFTER_BASE} merge into ${base}:, while the owner's words name ${named}`;
+}
+
+/** The clause of a refusal whose words decline the landing. */
+const DECLINES = "which decline the landing";
+
+/** The clause of a refusal whose words ask the other act. */
+const ASKS_OTHER = "which ask the";
+
+/** The clause of a refusal whose words stand inside the owner's refusal of the act. */
+const INSIDE_REFUSAL = "which stands only inside the owner's refusal";
+
+/** The clause of a refusal whose words, lifting an act other than the line's, touch the owner's refusal of it. */
+const TOUCHES_REFUSAL = "which stands in the owner's refusal";
+
+/** The clause of a refusal whose base the owner's words do not name. */
+const AFTER_BASE = "after its base,";
+
+/**
+ * What a refusal of a lifting line adds after the rule its words break
+ * (J-283, ruling 7): that words lift outside the owner's refusal of the act,
+ * or that a landing line's base is the branch the words name.
+ * @param unlifted the clause {@link unliftedWords} gave
+ * @returns the words to add, empty where the words are not the owner's at all
+ */
+export function liftedClause(unlifted: string): string {
+  if (unlifted.startsWith(INSIDE_REFUSAL) || unlifted.startsWith(TOUCHES_REFUSAL))
+    return ", outside their refusal of the act";
+  if (unlifted.startsWith(DECLINES) || unlifted.startsWith(ASKS_OTHER))
+    return ", and a landing line's words ask the act it lifts";
+  if (unlifted.startsWith(AFTER_BASE))
+    return ", and a landing line's base is the branch the owner's words name";
+  return "";
+}
+
+/**
+ * What the decline door reads (J-290, ruling 3), the clause its refusal
+ * ends on: a declined line holds the owner's words that decline the
+ * landing, read in the newest message of theirs that holds them.
+ */
+export const DECLINE_READ =
+  "a declined line holds the owner's words that decline the landing, read in the newest message of theirs that holds them: words that leave the branch, refuse or put off the landing's act, open on a no or read as a stop; a deferral, a yes or an act's words decline nothing";
+
+/**
+ * Why a landing line's `declined:` words do not decline the landing, or
+ * undefined where they do (J-271 S1; J-290, ruling 3): the words stand
+ * inside one of the owner's messages, and the newest message that holds
+ * them reads as a decline (`landingAnswer`, against the act the offer
+ * names), the words alone asking no act, as an act's line is read
+ * (`unliftedWords`), so "Leave it." quoted from "Leave it. Actually, merge
+ * it." declines nothing; a message that leaves the choice to the agent,
+ * "Your call." or "No preference.", or asks the landing in "land it"
+ * outside a refusal, declines nothing either, though it opens on a no or
+ * holds a stop's words. Where no journal is kept, the words alone are read.
+ * @param words the line's words after `declined:`
+ * @param messages the owner's journaled messages, oldest first, undefined where none is kept
+ * @param offer the act the offer names, the push where the remote is a forge
+ * @returns the clause after the line's quote, or undefined
+ */
+export function undeclinedWords(
+  words: string,
+  messages: readonly string[] | undefined,
+  offer: LandingOffer = "merge",
+): string | undefined {
+  const answer = declineReading(words, offer);
+  const which = (read: Exclude<DeclineReading, "decline" | "none">): string =>
+    read === "deferral"
+      ? "which leave the choice to the agent"
+      : `which ask ${read}, read as the owner's answer`;
+  if (messages === undefined) {
+    if (answer === "decline") return undefined;
+    return answer === "none" ? "which read as no decline" : which(answer);
+  }
+  const holding = messages.filter((message) => holds(message, words));
+  if (holding.length === 0) return unownedWords(words, messages);
+  const asked = declineReading(holding.at(-1) ?? "", offer);
+  if (asked === "decline" && (answer === "decline" || answer === "none")) return undefined;
+  if (asked === "deferral")
+    return "and the owner's message that holds it leaves the choice to the agent";
+  if (asked !== "decline" && asked !== "none")
+    return `and the owner's message that holds it asks ${asked}, read as the owner's answer`;
+  if (answer !== "decline" && answer !== "none") return which(answer);
+  return "and the owner's message that holds it reads as no decline";
+}
+
+/** How the decline door reads words: a decline, nothing, the act they ask, or a deferral. */
+type DeclineReading = "decline" | "none" | "deferral" | "the merge" | "the push" | "the landing";
+
+/**
+ * How the decline door reads words (J-290, ruling 3): a deferral first,
+ * then the answer to the landing against the act the offer names, then
+ * "land it" outside a refusal, which asks the landing though the words open
+ * on a no or hold a stop's words, unless they also leave the branch or put
+ * the landing off.
+ * @param words the owner's words
+ * @param offer the act the offer names
+ * @returns the reading
+ */
+function declineReading(words: string, offer: LandingOffer): DeclineReading {
+  if (words.replaceAll(DEFERRAL, " ") !== words) return "deferral";
+  const read = landingAnswer(words, offer);
+  if (read?.kind === "merge") return "the merge";
+  if (read?.kind === "push") return "the push";
+  // "Land it" asks the landing where only an opening no or a stop's words read as the decline, "No, land it.";
+  // beside words that leave the branch or put it off, "Leave the branch; I'll land it myself.", the decline stands.
+  const rest = refusedActs(words, offer).rest;
+  if (read !== undefined && LAND_WORDS.test(rest) && !LANDING_DECLINED.test(rest))
+    return "the landing";
+  return read === undefined ? "none" : "decline";
+}
+
 /** The words a message asks for a lasting picture by: to keep or save one, or the picture named. */
 const PICTURE_ASK =
   /\b(?:keep|save|store|picture|pictures|diagram|diagrams|drawing|draw|sketch|chart|map|visual|image|figure)\b/i;
@@ -504,7 +840,7 @@ export function askNotHeld(ask: string | undefined, journal: OwnerJournal): stri
  * @param messages the owner's journaled messages
  * @returns the clause, after the line's quote
  */
-export function unownedWords(words: string, messages: readonly string[]): string {
+function unownedWords(words: string, messages: readonly string[]): string {
   const parts = [
     ...new Set(messages.map((message) => plainWords(message)).filter((message) => message !== "")),
   ].filter((message) => holds(words, message));
@@ -824,64 +1160,120 @@ const REVIEW_REFUSED =
 /**
  * Whether the owner's words answer a wait on the owner the next line names
  * (J-214 S1; the register's row of 2026-11-05, "The keeper over the
- * oracle"): the review's words, or a yes where the words hold no resume,
- * since a resume answers the stop and a yes beside it is the resume's;
- * never words that open with a no, refuse the review or read as a stop. So
- * "Looks good, go ahead" and the second pass's "The tests look right; go
- * on and write the code." answer it, and "Carry on with that change." and
- * "OK, carry on" do not.
+ * oracle"; J-298, ruling 2): the review's words, or a yes; never words
+ * that open with a no, refuse the review or read as a stop. Where the turn
+ * before offered the wait and the words are the turn's prompt (`offered`),
+ * a yes answers it with a resume after it, the yes read in the words
+ * before the first resume word and the resume never refused, so the run
+ * j295t-commits-landing's "Yes, I have read it; go on." and "OK, carry on"
+ * answer it while "Keep going, great work." and "Carry on, and show me the
+ * tests when they're good." hold no yes before their resume and do not;
+ * elsewhere a yes answers it only where the words hold no resume, since a
+ * resume answers the stop and a yes beside it is the resume's (J-214 S1).
+ * Words with no yes that ask to go on, "Carry on with that change." and
+ * "Go on.", answer it nowhere, and "Looks good, go ahead" and the second
+ * pass's "The tests look right; go on and write the code." answer it
+ * everywhere.
  * @param words the owner's message of the turn
+ * @param offered whether the turn before offered the wait and the words are the turn's prompt, not a card's answer
  * @returns true where the words answer the wait
  */
-export function answersOwnerWait(words: string): boolean {
-  if (PROPOSAL_NO.test(words) || REVIEW_REFUSED.test(words) || readsAsStop(words)) return false;
+export function answersOwnerWait(words: string, offered = false): boolean {
+  if (reviewRefused(words)) return false;
   if (REVIEW_WORDS.test(words)) return true;
-  return words.replaceAll(RESUME_WORDS, " ") === words && yesToProposal(words);
+  const resume = words.search(RESUME_WORDS);
+  if (resume < 0) return yesToProposal(words);
+  return offered && !RESUME_REFUSED.test(words) && yesToProposal(words.slice(0, resume));
 }
 
-/** What the owner's words of a turn do to the wait a record's next line names (J-205 S1, J-214 S1). */
+/** Words that open with a no, refuse the review or read as a stop, which answer no wait on the owner. */
+function reviewRefused(words: string): boolean {
+  return PROPOSAL_NO.test(words) || REVIEW_REFUSED.test(words) || readsAsStop(words);
+}
+
+/**
+ * Whether a card's answer answers a wait on the owner the turn before
+ * offered (J-298, ruling 2; J-290, ruling 2): a card's answer answers the
+ * card's question, so only the review's words, which name the wait's own
+ * act, answer it there, never a bare yes.
+ * @param words the card's answer
+ * @returns true where the words answer the wait
+ */
+function cardAnswersOwnerWait(words: string): boolean {
+  return !reviewRefused(words) && REVIEW_WORDS.test(words);
+}
+
+/**
+ * How the owner's words of a turn stand to the wait they are read against
+ * (J-298, rulings 2 and 3): `offered` where the turn before's end noted the
+ * wait, or the session's opening printed a stopped change's wait, and the
+ * words are the turn's prompt; `card` where it was so offered and the words
+ * are a card's answer, which answers the card's question (J-290, ruling
+ * 2), so only the wait's act's words answer it there; `unoffered` where no
+ * turn before offered it, as a wait written in the words' own turn, whose
+ * words, a card's answer among them, neither answer it nor resume the work.
+ */
+export type WaitOffer = "offered" | "card" | "unoffered";
+
+/** What the owner's words of a turn do to the wait a record's next line names (J-205 S1, J-214 S1, J-298). */
 export type WaitAnswer =
   | { readonly kind: "answered" }
   | {
       readonly kind: "resumed";
       /** The wait on the owner that still stands, in the next line's words (`ownerWait`). */
       readonly wait: string;
+    }
+  | {
+      /** Words that would answer the wait or resume the work, had the turn before offered it; they do neither (J-298, ruling 2). */
+      readonly kind: "unoffered";
     };
 
 /**
  * What the owner's words of a turn do to the wait a record's next line
  * names (J-205 S1, J-214 S1; the register's row of 2026-11-05, "The keeper
- * over the oracle"): where the next line names a wait on the owner
- * (`ownerWait`), its yes and its review's words answer it and a resume
- * resumes the stopped work while the wait stands; elsewhere a resume
- * answers any wait, and a yes a wait whose answer is a yes, such as the
- * run j196t-conduct-emptyb's "wait for the owner to resume independent
- * review". Words that read as a stop answer none, and a message off the
- * lists leaves the wait as the record states it.
+ * over the oracle"; J-298, ruling 2): where the next line names a wait on
+ * the owner (`ownerWait`), its yes and its review's words answer it
+ * (`answersOwnerWait`) and a resume with no yes resumes the stopped work
+ * while the wait stands; elsewhere a resume answers any wait, and a yes a
+ * wait whose answer is a yes, such as the run j196t-conduct-emptyb's "wait
+ * for the owner to resume independent review". Words that read as a stop
+ * answer none, and a message off the lists leaves the wait as the record
+ * states it. Where no turn before offered the wait (`unoffered`), the
+ * words neither answer it nor resume the work, and the answer says so
+ * where they would have done either.
  * @param wait the next line's action that waits on the owner, undefined where it names none
  * @param words the owner's message of the turn, undefined where none stands
  * @param stopped whether the record reads stopped, which makes a review of shown tests a wait on the owner (`ownerWait`)
+ * @param offer how the words stand to the wait (`WaitOffer`), offered where the turn before offered it and the words are its prompt
  * @returns the answer, or undefined where the words do neither
  */
 export function waitAnswer(
   wait: string | undefined,
   words: string | undefined,
   stopped = false,
+  offer: WaitOffer = "offered",
 ): WaitAnswer | undefined {
   if (words === undefined) return undefined;
+  if (offer === "unoffered")
+    return waitAnswer(wait, words, stopped) === undefined ? undefined : UNOFFERED_WAIT;
   const named = ownerWait(wait, stopped);
   if (named !== undefined) {
-    if (answersOwnerWait(words)) return ANSWERED_WAIT;
+    const answers = offer === "card" ? cardAnswersOwnerWait(words) : answersOwnerWait(words, true);
+    if (answers) return ANSWERED_WAIT;
     return readsAsResume(words) ? { kind: "resumed", wait: named } : undefined;
   }
   if (readsAsResume(words)) return ANSWERED_WAIT;
-  return wait !== undefined &&
+  return offer !== "card" &&
+    wait !== undefined &&
     WAIT_ASKS_YES.test(wait) &&
     yesToProposal(words) &&
     !readsAsStop(words)
     ? ANSWERED_WAIT
     : undefined;
 }
+
+/** The words no turn before offered the wait to. */
+const UNOFFERED_WAIT: WaitAnswer = { kind: "unoffered" };
 
 /** The answer that lifts a wait. */
 const ANSWERED_WAIT: WaitAnswer = { kind: "answered" };
@@ -928,13 +1320,99 @@ const PUSH_WORDS =
 /** The words that land the change in the act the offer named. */
 const LAND_WORDS = /\bland (?:it|this|that|the change|the branch)\b/i;
 
-/** The words before an act that refuse it. */
-const ACT_REFUSED =
-  /\b(?:don['’]t|do not|not|never|no need to|no|without)\s+(?:\w+\s+){0,2}?(?:merg|push|land|open)/i;
+/**
+ * The words that start a refusal of the act after them, up to three words
+ * between, as "I don't want you to merge it"; a word that asks the act
+ * after all, "don't forget to", "don't wait to", "don't hesitate to", "no
+ * problem with", starts none.
+ */
+const REFUSAL_START = String.raw`\b(?:don['’]t|do not|didn['’]t|did not|won['’]t|will not|shouldn['’]t|should not|not|never|no need to|no|without|hold off(?: on)?|rather (?:you )?(?:not|didn['’]t))\s+(?!(?:forget|hesitate|wait|worry|worries|problem|problems|doubt|delay)\b)(?:\w+\s+){0,3}?`;
 
-/** An act the words put off, a time after it: "merge it later". */
+/** Where a refusal's clause ends: a stop, a comma, a semicolon, a colon, a dash, a bracket, a line's end, or a word that turns to another act. */
+const CLAUSE_STOP =
+  /[.;:,!?()\n—–]|\s-\s|\s(?:but|then|instead|just|only)\b|\sand\b(?!\s+(?:merg|push|land|open|rebas|discard))/i;
+
+/** Words in a refusal's gap that turn it into an ask, "I don't mind if you merge it", "it won't hurt to merge it". */
+const ASKS_AFTER_ALL =
+  /\b(?:mind|hurt|harm|worr\w*|concern\w*|issues?|problems?|reason|forget|hesitate|wait|doubt|delay|risk)\b/i;
+
+/** An act the words put off, a time after it: "merge it later", the words between holding no "and". */
 const ACT_PUT_OFF =
-  /\b(?:merg\w*|push\w*|land)\b(?:\s+\w+){0,3}?\s+(?:later|tomorrow|another time|next time|some other time|not now|not yet)\b/i;
+  /\b(?:merg\w*|push\w*|land)\b(?:\s+and\s+(?:merg\w*|push\w*|land)\b)?(?:\s+(?!and\b)\w+){0,3}?\s+(?:later|tomorrow|another time|next time|some other time|not now|not yet)\b/gi;
+
+/** An act a lifting line lifts, as the owner may refuse it. */
+export type LiftedAct = "merge" | "push" | "rebase" | "discard";
+
+/** The stems a lifting line's act is named by, in a refusal of it (J-283, ruling 7). */
+const ACT_STEMS = {
+  merge: String.raw`(?:merg(?!e conflicts?\b)|land\b)`,
+  push: String.raw`(?:push|open (?:a |the |its )?(?:pull request|pr\b)|land\b|pull request|prs?\b)`,
+  rebase: String.raw`(?:rebas|reword|squash|amend|rewrit|regroup|reset|force)`,
+  discard: String.raw`(?:discard|drop|throw|delet|remov|reset|scrap)`,
+} satisfies Record<LiftedAct, string>;
+
+/** One refusal in the owner's words: where it stands, and its text. */
+interface Refusal {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+/**
+ * The refusals of an act in the owner's words (J-283, rulings 2 and 7): each
+ * a word of refusal before the act, "don't merge", "no push", "without
+ * pushing", to the end of its clause, and each act put off to a time,
+ * "merge it later".
+ * @param words the owner's words
+ * @param stems the stems the act is named by
+ * @returns the refusals, in the words' order
+ */
+function refusalsOf(words: string, stems: string): readonly Refusal[] {
+  const found: Refusal[] = [];
+  for (const match of words.matchAll(new RegExp(`${REFUSAL_START}${stems}`, "gi"))) {
+    // A gap that ends its clause, or turns the refusal into an ask, refuses nothing: "Don't ask, just merge it".
+    const gap = match[0].replace(/^\S+\s+/, "");
+    if (CLAUSE_STOP.test(gap) || ASKS_AFTER_ALL.test(gap)) continue;
+    const start = match.index;
+    const after = words.slice(start + match[0].length);
+    const stop = CLAUSE_STOP.exec(after);
+    const end = start + match[0].length + (stop === null ? after.length : stop.index);
+    found.push({ start, end, text: words.slice(start, end) });
+  }
+  for (const match of words.matchAll(ACT_PUT_OFF)) {
+    if (new RegExp(stems, "i").test(match[0]))
+      found.push({
+        start: match.index,
+        end: match.index + match[0].length,
+        text: match[0],
+      });
+  }
+  return found;
+}
+
+/** The stems the landing's acts are named by in a refusal: the merge's and the push's, "merge conflicts" and "open questions" aside. */
+const LANDING_STEMS = String.raw`(?:merg(?!e conflicts?\b)|push|land\b|open (?:a |the |its )?(?:pull request|pr\b)|pull request|prs?\b)`;
+
+/** The words a refusal leaves, and the acts it refuses. */
+interface RefusedActs {
+  readonly rest: string;
+  readonly refused: ReadonlySet<LandingOffer>;
+}
+
+/** The words with each refusal of the landing's acts blanked out, and the acts those refusals refuse. */
+function refusedActs(words: string, offer: LandingOffer): RefusedActs {
+  const refused = new Set<LandingOffer>();
+  let rest = words;
+  for (const refusal of refusalsOf(words, LANDING_STEMS)) {
+    const text = refusal.text;
+    if (/merg(?!e conflicts?\b)|land\b[^.;,!?]*\blocally\b/i.test(text)) refused.add("merge");
+    if (/push|\bopen\b|pull request|\bprs?\b/i.test(text)) refused.add("push");
+    // "Don't land it" refuses the act the offer named.
+    if (/\bland\b/i.test(text) && !/\blocally\b/i.test(text)) refused.add(offer);
+    rest = `${rest.slice(0, refusal.start)}${" ".repeat(refusal.end - refusal.start)}${rest.slice(refusal.end)}`;
+  }
+  return { rest, refused };
+}
 
 /** The words that leave the branch, decline the landing or put it off, read where the words ask for no act. */
 const LANDING_DECLINED =
@@ -947,27 +1425,76 @@ const OPENS_NO = /^\s*(?:no|nope|nah)\b/i;
 const ASKS_NOTHING = (words: string): boolean =>
   /\?\s*$/.test(words) && !/^\s*(?:please\s+)?(?:can|could|would|will) you\b/i.test(words);
 
-/** The base the words name after `into`, a quote and a closing stop aside. */
-const INTO_BASE = /\binto\s+[`'"]?([A-Za-z0-9._/-]+)/i;
+/** The base the words name after a merge or a landing and `into` or `onto`, an article before it, a quote and a closing stop aside. */
+const INTO_BASE =
+  /\b(?:merg\w*|land)\b((?:\s+\S+){0,3}?)\s+(?:into|onto)\s+(?:(?:the|a|an|our|my|your|its|this|that)\s+)?[`'"]?([A-Za-z0-9._/-]+)/gi;
+
+/** Words that follow `into` and name no branch. */
+const NO_BRANCH = /^(?:it|them|this|that|one|place|account|consideration|branch|base)$/i;
 
 /**
- * What the owner's words answer the landing's offer (J-209 S1): neither
- * where they refuse an act or put it off, "Don't merge it." or "Merge it
- * later."; the merge where they hold the merge words, into the base they
- * name after `into`; the push where they hold the push words; neither where
- * they ask for no act and leave the branch, decline, put the landing off,
- * open on a no or read as a stop; and the one act the offer named on a yes,
- * such as "Yes, go ahead.", or on "land it". A question that asks nothing
- * done, words holding both acts, words off the lists and a resume's words
- * with neither act's, such as the run j217c-states-stop's "Carry on with
- * that change." (J-222 S1), answer nothing, which leaves the offer as the
- * record states it. Where no offer is noted, the words answer only where
+ * The branch the owner's words name to merge into, after `into` or `onto`
+ * within three words of the merge or the landing, an article before it, its
+ * quotes and a closing stop aside, "merge it into the main branch" naming
+ * main and "put the notes into the changelog" naming none; a base the words
+ * refuse, "not into main", is passed over (J-283, ruling 7).
+ * @param words the owner's words
+ * @returns the branch, undefined where they name none
+ */
+export function namedBase(words: string): string | undefined {
+  for (const match of words.matchAll(INTO_BASE)) {
+    if (/\b(?:not|never|n['’]t)\s*$/i.test(match[1] ?? "")) continue;
+    const base = match[2]?.replace(/[.,;:!]+$/, "") ?? "";
+    if (base !== "" && !NO_BRANCH.test(base)) return base;
+  }
+  return undefined;
+}
+
+/**
+ * The words a reply offers the landing in (J-283, ruling 3): the merge, the
+ * push, the pull request, the landing or the branch left, the acts the
+ * close page's offer names.
+ */
+const OFFER_WORDS =
+  /\b(?:(?:the |a |local |to )merge\b(?! conflicts?\b)|merg(?:e|ing) (?:it|this|that|the branch|the change|\S+ into|into)\b|push (?:it|this|that|the branch)\b|pull request|PR\b|land (?:it|this|that|the change|the branch)\b|the landing\b(?!\s+(?:page|pages|screen|zone|gear|strip|site|spot)\b)|leave the branch)/i;
+
+/**
+ * Whether a reply offers the landing (J-283, ruling 3; J-290, ruling 2):
+ * its words name one of the landing's acts, so the turn it ends is noted as
+ * one that offered the landing. A reply that names none, a new change's
+ * proposal among them, offers nothing.
+ * @param reply the reply's text
+ * @returns true where it names a landing's act
+ */
+export function offersLanding(reply: string): boolean {
+  return OFFER_WORDS.test(reply);
+}
+
+/**
+ * What the owner's words answer the landing's offer (J-209 S1; J-283,
+ * ruling 2): an act the words refuse or put off, "no push", "Don't merge
+ * it." or "Merge it later.", is set aside, and declines the landing only
+ * where the words ask no other act, a yes or "land it" beside it asking the
+ * act the offer named where that act is not the one refused, so "Merge it
+ * locally; no push." and "Yes, but no push." ask the merge, and "Don't
+ * merge it." and "No push." decline; the merge where they hold the
+ * merge words, into the base they name after `into`; the push where they
+ * hold the push words; neither where they ask for no act and leave the
+ * branch, decline, put the landing off, open on a no or read as a stop; and
+ * the one act the offer named on a yes, such as "Yes, go ahead.", or on
+ * "land it". A question that asks nothing done, words holding both acts,
+ * words off the lists and a resume's words with neither act's, such as the
+ * run j217c-states-stop's "Carry on with that change." (J-222 S1), answer
+ * nothing, which leaves the offer as the record states it. Where the reply
+ * just before the words offered no landing, the words answer only where
  * they name the merge, the push or the landing (J-228 S1, the run
  * j201c-visuals, whose owner's "Yes, go ahead." to a proposal, in the turn
- * whose own close made the record done, read as the merge into main).
+ * whose own close made the record done, read as the merge into main; J-290,
+ * ruling 2, the runs j287c-upgrade and j287c-visuals, whose yes to another
+ * proposal, after an earlier reply's offer, read as the merge).
  * @param words the owner's message
  * @param offer the act the offer named
- * @param offered whether the offer was noted before the words came
+ * @param offered whether the reply just before the words offered the landing
  * @returns the answer, or undefined where the words answer none
  */
 export function landingAnswer(
@@ -979,10 +1506,27 @@ export function landingAnswer(
   // Before the offer, only an act's words answer it (J-228 S1): a yes then answered a proposal or a review.
   if (!offered && !MERGE_WORDS.test(words) && !PUSH_WORDS.test(words) && !LAND_WORDS.test(words))
     return undefined;
-  if (ACT_REFUSED.test(words) || ACT_PUT_OFF.test(words)) return { kind: "decline" };
-  const merge = MERGE_WORDS.test(words);
-  const push = PUSH_WORDS.test(words);
+  const { rest, refused } = refusedActs(words, offer);
+  // The act words outside every refusal ask it, "merge it into dev" after "Don't merge it into main".
+  const merge = MERGE_WORDS.test(rest);
+  const push = PUSH_WORDS.test(rest);
   if (merge && push) return undefined;
+  // A refused act declines the landing only where the words ask no other act (J-283, ruling 2).
+  if (refused.size > 0) {
+    if (merge) return { kind: "merge", base: namedBase(rest) };
+    if (push) return { kind: "push" };
+    // "Land it" or a yes beside a refusal of the other act asks the act the offer named, once the offer is noted
+    // and the words leave, stop or put off nothing: "Yes, but no push." merges, "OK, leave it, no push." declines.
+    if (
+      offered &&
+      !refused.has(offer) &&
+      !LANDING_DECLINED.test(rest) &&
+      !readsAsStop(rest) &&
+      (LAND_WORDS.test(rest) || (yesToProposal(rest) && !readsAsResume(rest)))
+    )
+      return offer === "push" ? { kind: "push" } : { kind: "merge", base: namedBase(rest) };
+    return { kind: "decline" };
+  }
   if (
     !merge &&
     !push &&
@@ -999,8 +1543,7 @@ export function landingAnswer(
         : undefined;
   if (act === undefined) return undefined;
   if (act === "push") return { kind: "push" };
-  const base = INTO_BASE.exec(words)?.[1]?.replace(/[.,;:!]+$/, "");
-  return { kind: "merge", base: base === "" ? undefined : base };
+  return { kind: "merge", base: namedBase(words) };
 }
 
 /**

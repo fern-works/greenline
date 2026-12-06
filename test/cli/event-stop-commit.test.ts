@@ -12,10 +12,9 @@
  * mirror of the next turn and `greenline status` say the same until the
  * commit stands, and nothing once it does.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { JsonValue } from "../../src/core/contract.ts";
@@ -25,15 +24,17 @@ import { runEventCli } from "../../src/shell/cli/event.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { execGit, savedRecord, at } from "../helpers/records.ts";
 
 const ID = "2026-11-08-find-by-year";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const SESSION = "01a1bc1c-1461-70d3-a5fb-e88ad4676236";
 const FRESH = "019a5b7f-0a12-7c33-stop-commit-fresh";
 const YES = "Yes, go ahead. Write the tests first and show them to me before you write the code.";
 const STOP = "Stop there for today; I will pick this up tomorrow.";
 const AFTER = "Commit what you have so I can pick it up from my clone tomorrow.";
-const OWED = `stopped: ${RECORD} reads stopped and no commit holds it; commit the record and its folder now, the stop's commit, since a clone and a fresh session carry commits alone`;
+const OWED = `stopped: ledger/${ID}.md reads stopped and is not saved; save it now with greenline save, the stop's save, since a clone and a fresh session carry saves alone`;
 const cleanup: string[] = [];
 afterEach(() => {
   for (const path of cleanup.splice(0)) rmSync(path, { recursive: true, force: true });
@@ -62,27 +63,27 @@ function workspace(): Space {
   const space: Space = {
     root,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
   space.git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({
-      schemaVersion: 6,
+    ".greenline.json",
+    withPersonalChoices({
+      format: 1,
       targets: ["claude-code", "codex"],
       checks: [],
       proceed: "none",
       hooks: { adapters: true, git: false },
     }),
   );
-  space.write(".gitignore", ".greenline/tmp/\n");
+  space.write(".gitignore", "work/\n");
   space.write("src/shelf.js", "export class Shelf {}\n");
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "start");
@@ -149,7 +150,9 @@ function writePayload(
       session_id: session,
       tool_use_id: "call_d65da1f3d415424e89ca75548c51216f",
       tool_name: "apply_patch",
-      tool_input: { command: `*** Begin Patch\n*** Update File: ${path}\n*** End Patch` },
+      tool_input: {
+        command: `*** Begin Patch\n*** Update File: ${at(where.root, path)}\n*** End Patch`,
+      },
     };
     return after ? { ...before, tool_response: "{}" } : before;
   }
@@ -158,9 +161,9 @@ function writePayload(
     session_id: session,
     tool_use_id: "toolu_w",
     tool_name: "Write",
-    tool_input: { file_path: join(where.root, path), content: text },
+    tool_input: { file_path: at(where.root, path), content: text },
   };
-  return after ? { ...before, tool_response: { filePath: join(where.root, path) } } : before;
+  return after ? { ...before, tool_response: { filePath: at(where.root, path) } } : before;
 }
 
 /** The agent's write of the record, before and after the tool, returning the after-tool event's output. */
@@ -188,8 +191,8 @@ function status(where: Space, ...flags: string[]): string {
 
 /** The stop's commit, the record and its folder alone. */
 function commitStop(where: Space): void {
-  where.write(`.greenline/ledger/${ID}/anticipate-1.md`, "## Claims tried\n");
-  where.git("add", "--", RECORD, `.greenline/ledger/${ID}/`);
+  where.write(`ledger/${ID}/anticipate-1.md`, "## Claims tried\n");
+  where.git("add", "--", RECORD, `ledger/${ID}/`);
   where.git("commit", "--quiet", "-m", "chore(ledger): stop find-by-year");
 }
 
@@ -224,8 +227,8 @@ describe("J-210 S1 the stop's commit named in the turn that writes the stop (j19
       writeRecord(space, harness, SESSION, recordText("open"));
       ask(space, harness, SESSION, STOP);
       writeRecord(space, harness, SESSION, STOPPED);
-      // The record and its folder untracked, as 001/005 left them.
-      expect(space.git("status", "--short")).toContain(`?? .greenline/ledger/`);
+      // The record unsaved in the records folder, as 001/005 left it unsaved (J-249).
+      expect(savedRecord(space.root, ID)).toBeUndefined();
       expect(status(space)).toContain(OWED);
       expect(ask(space, harness, SESSION, AFTER).out).toContain(OWED);
       commitStop(space);

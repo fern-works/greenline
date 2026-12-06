@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { parseModes, type ModesDefinition } from "../../src/core/modes.ts";
@@ -45,6 +45,18 @@ function corpusModes(): ModesDefinition {
 
 const definition = corpusModes();
 const LINEAR = join(ROOT, "test", "fixtures", "captures", "records", "j109c-linearb");
+
+/**
+ * A captured record's text, its plan line read as J-250 names a plan: by its
+ * planning change's id (ruling 19). The captures predate the rename, and a
+ * numbered plan such as `001-tracker` is read as `2026-10-01-tracker`.
+ */
+function captured(path: string): string {
+  return readFileSync(path, "utf8").replace(
+    /^plan: \d(\d{2})-([a-z0-9-]+)$/m,
+    "plan: 2026-10-$1-$2",
+  );
+}
 const CAPTURES = join(ROOT, "test", "fixtures", "captures");
 
 /** The skills a change's facts loaded, from its folder's `skills/<date>.jsonl`. */
@@ -88,7 +100,7 @@ function linearBreaches(): readonly {
           id,
           breaches: recordBreaches({
             id,
-            text: readFileSync(join(LINEAR, file), "utf8"),
+            text: captured(join(LINEAR, file)),
             definition,
             loaded: loadedOf(join(LINEAR, id)),
           }),
@@ -146,7 +158,7 @@ describe.skipIf(!CAPTURED_HERE)("J-149 S1 the record lint over the Linear replay
 
   it("reads the skills lines that name skills the facts never loaded as a hint's notice, no breach (J-176 S1)", () => {
     const hinted = (id: string): string | undefined => {
-      const text = readFileSync(join(LINEAR, `${id}.txt`), "utf8");
+      const text = captured(join(LINEAR, `${id}.txt`));
       const form = parseRecordForm(`${id}.md`, text);
       return form._tag === "ok"
         ? skillsHintNotice(form.value.skills, loadedOf(join(LINEAR, id)))
@@ -252,7 +264,7 @@ describe.skipIf(!CAPTURED_HERE)(
           // lines (J-176 S1), so neither rule is read in them here; the lines are read below.
           breaches: recordBreaches({
             id,
-            text: readFileSync(join(folder, file), "utf8"),
+            text: captured(join(folder, file)),
             definition,
           }).filter(
             // The careful frame's reading postdates them too (J-223 S1), read over the run j217t-frame-nodes's frame below.
@@ -261,7 +273,7 @@ describe.skipIf(!CAPTURED_HERE)(
           ),
           lines: recordBreaches({
             id,
-            text: readFileSync(join(folder, file), "utf8"),
+            text: captured(join(folder, file)),
             definition,
           }).filter((breach) => breach.rule === "lines"),
           done: /^state: done$/m.test(readFileSync(join(folder, file), "utf8")),
@@ -521,7 +533,7 @@ describe("J-149 S1 the record lint over planted records", () => {
         "choice: accepted",
         'why: "the tracker"',
         "state: open",
-        "plan: 001-tracker",
+        "plan: 2026-10-01-tracker",
       ],
       [
         "## review",
@@ -635,6 +647,74 @@ describe("J-149 S1 the record lint over planted records", () => {
     expect(refused[0]?.message).toContain(yesLackClause());
   });
 
+  it("J-284 S1 owes the proposed line under the owner's choice below a floor the floors line names: named while open, refused at done, passed with it", () => {
+    const lines = (state: string, more: readonly string[] = []): readonly string[] => [
+      "mode: quick",
+      "choice: owner",
+      ...more,
+      'why: "the share link lasts a day"',
+      "floors: [security]",
+      `state: ${state}`,
+      "ground: branch",
+      'agent: "codex/sol"',
+      "skills: [frame, build, verify, close]",
+      'outcome: "The share link lasts a day."',
+    ];
+    const body = [
+      "## frame",
+      "",
+      "x",
+      "",
+      "## build",
+      "",
+      "x",
+      "",
+      "## verify",
+      "",
+      "x",
+      "",
+      "## close",
+      "",
+      "x",
+    ];
+    const cure =
+      "write the mode you proposed, as proposed: careful, since the owner chose quick below the security floor your floors line names";
+    // While open, the lack names it now, with its cure.
+    const open = recordLack(definition, record(lines("open"), body));
+    expect(open?.open).toEqual(["proposed"]);
+    expect(open?.absent).toEqual([]);
+    expect(open === undefined ? undefined : lackingLine(open)).toBe(
+      `record lacks: proposed now; write each in your own words for its meaning; for proposed, ${cure}`,
+    );
+    // At done, the lint refuses it in the same words.
+    const refused = recordBreaches({
+      id: ID,
+      text: record(lines("done"), body),
+      definition,
+    }).filter((breach) => breach.rule === "lines");
+    expect(refused).toEqual([
+      { rule: "lines", message: `the done record lacks its proposed line: ${cure}` },
+    ]);
+    // With the line, it passes, open and done.
+    const stated = record(lines("done", ["proposed: careful"]), body);
+    expect(
+      recordBreaches({ id: ID, text: stated, definition }).filter(
+        (breach) => breach.rule === "lines",
+      ),
+    ).toEqual([]);
+    const kept = recordLack(definition, record(lines("open", ["proposed: careful"]), body));
+    expect(kept === undefined ? undefined : lackingLine(kept)).toBeUndefined();
+    // A floor the mode meets, a floors line of none, an accepted or standing choice owe none; nor a floor the line never names.
+    for (const [from, to] of [
+      ["mode: quick", "mode: careful"],
+      ["floors: [security]", "floors: none"],
+      ["choice: owner", "choice: standing"],
+    ] as const) {
+      const other = recordLack(definition, record(lines("open"), body).replace(from, to));
+      expect(other?.open, to).not.toContain("proposed");
+    }
+  });
+
   it("reads the skills line beside the loads as no breach, and holds a done change to each skill it owed (J-176 S1)", () => {
     const text = record(regular("done"), []);
     expect(
@@ -746,13 +826,13 @@ describe("J-149 S1 the record lint over planted records", () => {
       id: ID,
       text: record(regular("done"), []),
       definition,
-      planEdits: [".greenline/plans/001-tracker/tickets.md"],
+      planEdits: ["plans/2026-10-01-tracker/tickets.md"],
     });
     expect(breaches).toEqual([
       {
         rule: "plan",
         message:
-          "the plan's files .greenline/plans/001-tracker/tickets.md hold edits left uncommitted: a plan extended during a change is committed at its close, with its planning change's record, on that change's branch",
+          "the plan's files plans/2026-10-01-tracker/tickets.md hold edits left uncommitted: a plan extended during a change is committed at its close, with its planning change's record, on that change's branch",
       },
     ]);
     expect(breachesLine(ID, breaches)).toBe(breaches[0]?.message);
@@ -798,7 +878,7 @@ describe("J-149 S1 the record lint over planted records", () => {
       {
         rule: "frame",
         message:
-          "frame: Q1's decided is 'the owner, after the card', where owner or agent is read: why the owner chose stands in its answer (.greenline/ledger/README.md, \"Discussions\")",
+          "frame: Q1's decided is 'the owner, after the card', where owner or agent is read: why the owner chose stands in its answer (LEDGER.md, \"Discussions\")",
       },
     ]);
   });
@@ -961,7 +1041,7 @@ describe("J-173 S1 a done record's links to its visuals and check runs, and its 
     ).toEqual([
       {
         rule: "visuals",
-        message: `the done record does not link its visuals: its folder's visuals.json lists 2 under .greenline/visuals/${ID}/; link them once, as [visuals](${ID}/visuals.json), in the close section`,
+        message: `the done record does not link its visuals: its folder's visuals.json lists 2 under visuals/${ID}/; link them once, as [visuals](${ID}/visuals.json), in the close section`,
       },
     ]);
     const linked = done([...DESIGN, "## close", "", `[visuals](${ID}/visuals.json)`]);
@@ -1047,7 +1127,7 @@ describe.skipIf(!existsSync(LINEAR_T))(
         .parse(JSON.parse(readFileSync(join(folder, "visuals.json"), "utf8")));
       return recordBreaches({
         id,
-        text: readFileSync(join(LINEAR_T, `${id}.txt`), "utf8"),
+        text: captured(join(LINEAR_T, `${id}.txt`)),
         definition,
         folder: {
           files: [
@@ -1249,7 +1329,7 @@ describe("J-192 S1 the record's doors: done over a stand-in, and the agent line'
       {
         rule: "agent",
         message:
-          "the agent line names codex/GPT-6, a model family alone, where the harness reports the model gpt-6.1-terra: write agent: codex/gpt-6.1-terra, the model as the harness states it, which every commit's trailer carries",
+          "the agent line names codex/GPT-6, a model family alone, where the harness reports the model gpt-6.1-terra: write agent: codex/gpt-6.1-terra, the model as the harness states it, which the agent trailer of each commit of the change carries; a raw commit, which no change's line binds, carries the harness alone",
       },
     ]);
     // A family the Claude harness reports in full reads the same.
@@ -1650,7 +1730,11 @@ describe("J-223 S1 the careful frame's nodes and restatement, read by the lint (
     expect(
       carefulFrameGaps(
         ID,
-        record(carefulFront("open", ["plan: 003-loans", "ticket: T1"]), ["## build", "", "x"]),
+        record(carefulFront("open", ["plan: 2026-10-03-loans", "ticket: T1"]), [
+          "## build",
+          "",
+          "x",
+        ]),
       ),
     ).toEqual([]);
     // A careful record with no frame section is not whole.
@@ -1686,7 +1770,7 @@ describe("J-223 S1 correction: an unparsed careful record, and a ticket's own re
       const gaps = carefulFrameGaps(ID, text);
       expect(gaps?.map((gap) => gap.rule)).toEqual(["careful"]);
       expect(gaps?.[0]?.message).toMatch(
-        /^the careful record does not parse, so its frame cannot be read: .+; correct \.greenline\/ledger\/2026-10-29-overdue-letters\.md$/,
+        /^the careful record does not parse, so its frame cannot be read: .+; correct ledger\/2026-10-29-overdue-letters\.md$/,
       );
     }
     // A record of another mode that does not parse is no careful record's.
@@ -1703,7 +1787,7 @@ describe("J-223 S1 correction: an unparsed careful record, and a ticket's own re
 
   it("C4 owes a ticket's record no coverage, restatement or confirmed line, and names a confirmed line written there", () => {
     const ticket = (state: string, more: readonly string[] = []) =>
-      carefulFront(state, ["plan: 003-loans", "ticket: T1", ...more]);
+      carefulFront(state, ["plan: 2026-10-03-loans", "ticket: T1", ...more]);
     const done = record(ticket("done"), ["## build", "", "x", "", "## close", "", "Landed."]);
     expect(careBreaches(done)).toEqual([]);
     expect(careBreaches(record(ticket("open"), LOANS_FRAME))).toEqual([]);

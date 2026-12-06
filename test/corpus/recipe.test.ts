@@ -678,7 +678,7 @@ describe("S1 the gists of this tree's recipes", () => {
     // J-186 S1 gives frame's front its no-wait sentence under a reason of its own, its scope sentence going.
     // J-195 S1 and S2 add frame's constraints sentence and its offer of the invariants start, anticipate's three
     // questions and build's four lines, each phrase passage with its reason and the sentences that carry it.
-    expect(gisted(STEPS)).toEqual({ count: 2912, reasons: 683 });
+    expect(gisted(STEPS)).toEqual({ count: 2920, reasons: 684 });
   });
 
   it("S2 gives every account of the twelve starts a gist within the rule, without its kind word or a never-word, the same reason always the same gist", () => {
@@ -695,7 +695,7 @@ describe("S1 the gists of this tree's recipes", () => {
     // J-180 S1 splits passages between each front and its method page, and adds the page's title, the pointer and verify-formally's handoff.
     // J-195 S1 adds the starts state-machines and invariants, and architecture-survey's offer of the first;
     // state-machines' path stands in its handoff, so it carries no references page.
-    expect(gisted(STARTS)).toEqual({ count: 1485, reasons: 400 });
+    expect(gisted(STARTS)).toEqual({ count: 1504, reasons: 401 });
   });
 
   it("S3 gives every account of the eighteen habits a gist within the rule, without its kind word or a never-word, the same reason always the same gist", () => {
@@ -712,7 +712,7 @@ describe("S1 the gists of this tree's recipes", () => {
     // J-185 S1 takes 30 of code-simplification's dropped segments back onto ponytail's simplify page, its drops' reasons split by the load test's verdicts.
     // J-195 S2 adds tdd's careful first test, the operator's phrase between two sentences of its own.
     // J-204 S1 adds show-me's decision table and the brief before a diagram, a figure and the map, and amends seven passages' reasons.
-    expect(gisted(HABITS)).toEqual({ count: 2064, reasons: 398 });
+    expect(gisted(HABITS)).toEqual({ count: 2084, reasons: 399 });
   });
 
   it("S3 gives the same reason the same gist across the whole roster, and the roster is every recipe but the modes recipe", () => {
@@ -734,7 +734,7 @@ describe("S1 the gists of this tree's recipes", () => {
     // J-185 S1 takes 30 of code-simplification's dropped segments back onto ponytail's simplify page, its drops' reasons split by the load test's verdicts.
     // J-195 S1 and S2 add the phrasebook's two starts and its passages on frame, anticipate, build, tdd and architecture-survey.
     // J-204 S1 adds show-me's decision table and the brief before a diagram, a figure and the map, and amends seven passages' reasons.
-    expect(gisted(GISTED)).toEqual({ count: 6461, reasons: 1468 });
+    expect(gisted(GISTED)).toEqual({ count: 6508, reasons: 1469 });
     const roster = readdirSync(recipes)
       .filter((file) => file.endsWith(".json") && file !== "modes.json")
       .map((file) => file.slice(0, -".json".length));

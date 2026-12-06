@@ -5,8 +5,8 @@
  * pre-commit hook and the harness hook give, under record-form, its first
  * sentence the parser's own.
  */
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { unreadRecord } from "../../src/core/change.ts";
 import { recordReadVerdict } from "../../src/core/git-hooks.ts";
@@ -68,7 +68,7 @@ const HELPERS = '["diagram-design 1", "diagram-design 2", "review 1"]';
 describe("J-208 S1 a record read as status reads it, and the commit's door on one it cannot read (j196t-conduct-emptyc)", () => {
   it("names the run's two helper starts in the parser's words, and reads the record once the starts name no helper", () => {
     expect(unreadRecord(definition, `${ID}.md`, closed(HELPERS))).toBe(
-      "starts[0]: the start 'diagram-design 1' names 'diagram-design', which is not a step (.greenline/ledger/README.md); starts[1]: the start 'diagram-design 2' names 'diagram-design', which is not a step (.greenline/ledger/README.md)",
+      "starts[0]: the start 'diagram-design 1' names 'diagram-design', which is not a step (LEDGER.md); starts[1]: the start 'diagram-design 2' names 'diagram-design', which is not a step (LEDGER.md)",
     );
     expect(unreadRecord(definition, `${ID}.md`, closed('["review 1"]'))).toBeUndefined();
   });
@@ -92,7 +92,7 @@ describe("J-208 S1 a record read as status reads it, and the commit's door on on
         `the change record '${ID}' does not parse: starts[0]: the start 'diagram-design 1' names 'diagram-design', which is not a step`,
       ),
     ).toBe(true);
-    expect(reason).toContain(`correct .greenline/ledger/${ID}.md and commit again`);
+    expect(reason).toContain(`correct ledger/${ID}.md and save it again`);
     expect(reason.endsWith("; record-form")).toBe(true);
     expect(recordReadVerdict(ID, undefined)).toEqual({ kind: "allow" });
   });

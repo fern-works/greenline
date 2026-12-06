@@ -15,7 +15,8 @@ import {
  * `checks/` folder. It holds what ran and how it ended, never what the
  * command printed: the arguments as given, the step when one was named,
  * when it started, the commit and the tree id of the code outside
- * `.greenline/`, the installation's revision, and, once the run is over,
+ * `.greenline.json` with the key of the practice files that tree left out
+ * (J-292, ruling 3), the installation's revision, and, once the run is over,
  * its outcome and duration. The file is written in the started state
  * before the command starts and rewritten in the finished state after, so
  * a file still in the started state is a run that was killed, or is still
@@ -44,8 +45,14 @@ export interface CheckStart {
   readonly startedAt: string;
   /** The commit checked out when the run started; null when the repository has no commit or git cannot say. */
   readonly commit: string | null;
-  /** The tree id of the working tree outside `.greenline/` when the run started; null when git cannot say. */
+  /** The tree id of the working tree outside `.greenline.json` when the run started; null when git cannot say. */
   readonly tree: string | null;
+  /**
+   * The key of the practice files the tree left out (J-292, ruling 3), the
+   * empty string where `.greenline.json` alone was; absent in a fact written
+   * before, which is read under the practice files as they stand.
+   */
+  readonly practice?: string | undefined;
   /** The installation payload's revision. */
   readonly installation: string;
   /** The newest facts file already in the change's `checks/` folder when the run started; absent for the first. */
@@ -85,6 +92,8 @@ export function isFactsFileName(name: string): boolean {
 }
 
 const GIT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+/** A practice set's key, as the code's tree names it: sixteen hex digits, or empty for `.greenline.json` alone. */
+const PRACTICE_KEY = /^(?:[0-9a-f]{16})?$/;
 const start = {
   schemaVersion: z.literal(1),
   arguments: z.array(z.string()).min(1),
@@ -92,6 +101,7 @@ const start = {
   startedAt: z.iso.datetime(),
   commit: z.string().regex(GIT_ID).nullable(),
   tree: z.string().regex(GIT_ID).nullable(),
+  practice: z.string().regex(PRACTICE_KEY).optional(),
   installation: z.string().regex(/^[0-9a-f]{64}$/),
   previous: z.string().regex(FACTS_FILE).optional(),
   check: z
@@ -221,6 +231,8 @@ export interface HookRun {
   readonly startedAt: string;
   readonly commit: string | null;
   readonly tree: string | null;
+  /** The key of the practice files the tree left out, as `check`'s facts record it (J-292, ruling 3); absent where none was read. */
+  readonly practice?: string | undefined;
   /** When the tree was read: as the run started, from the paired before-tool event, or after it ended. */
   readonly treeAt: "run-start" | "run-end";
   /** The installation's revision the lock names; null when the lock cannot be read. */
@@ -242,6 +254,7 @@ const hookRun: z.ZodType<HookRun> = z
     startedAt: z.iso.datetime(),
     commit: z.string().regex(GIT_ID).nullable(),
     tree: z.string().regex(GIT_ID).nullable(),
+    practice: z.string().regex(PRACTICE_KEY).optional(),
     treeAt: z.enum(["run-start", "run-end"]),
     installation: z
       .string()

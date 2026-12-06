@@ -2,7 +2,7 @@ import { h, type ComponentChild } from "preact";
 import type { DecisionRecord, KnowledgeHome } from "../../../core/inspector/documents.ts";
 import type { RootStatement } from "../../../core/root-statements.ts";
 import { pathOf } from "./addresses.ts";
-import { ArtefactFold, Callout, Prose, StateWord, Tag } from "./ui.ts";
+import { ArtifactFold, Callout, Prose, StateWord, Tag } from "./ui.ts";
 
 /*
  * The knowledge homes' components: a home in the list, a whole document
@@ -68,7 +68,7 @@ export function DecisionRecordView(props: {
   readonly home?: string;
 }): ComponentChild {
   const record = props.record;
-  return h(ArtefactFold, {
+  return h(ArtifactFold, {
     id: record.file,
     kind: "decision record",
     component: "DecisionRecordView",

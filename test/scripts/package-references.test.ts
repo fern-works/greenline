@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { compileInstallation } from "../../src/shell/installation.ts";
+import { BUNDLE_PATH } from "../helpers/cli.ts";
 
 // Real npm packing is the package boundary; these subprocess cases may exceed 100 ms.
 function packageFixture(readme: string, scripts?: { build: string }): string {
   const root = mkdtempSync(join(tmpdir(), "greenline-packed-paths-"));
   mkdirSync(join(root, "dist/bin"), { recursive: true });
   mkdirSync(join(root, "dist/corpus"), { recursive: true });
-  writeFileSync(join(root, "dist/bin/greenline.mjs"), "export {};\n");
+  writeFileSync(join(root, BUNDLE_PATH), "export {};\n");
   writeFileSync(join(root, "dist/corpus/installation.json"), JSON.stringify(fixtureInstallation()));
   for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.md"])
     writeFileSync(join(root, name), "Fixture terms.\n");
@@ -20,7 +21,7 @@ function packageFixture(readme: string, scripts?: { build: string }): string {
     name: "greenline-fixture",
     version: "0.1.0",
     files: ["dist/bin", "dist/corpus", "THIRD_PARTY_NOTICES.md"],
-    bin: { greenline: "dist/bin/greenline.mjs" },
+    bin: { greenline: BUNDLE_PATH },
     dependencies: { commander: "15.0.0", zod: "4.6.7" },
   };
   writeFileSync(

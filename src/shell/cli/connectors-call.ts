@@ -19,6 +19,7 @@ import {
 import type { ContractParseFailed } from "../../core/contract.ts";
 import type { Installation } from "../../core/installation.ts";
 import type { ChangeEntry } from "../../core/status.ts";
+import { typedChange } from "../../core/change.ts";
 import {
   receiptConsultationId,
   requestLimitsSchema,
@@ -32,7 +33,7 @@ import {
 import { rootExclusionSubjects, type RootStatement } from "../../core/root-statements.ts";
 import { callGarden, type GardenCallOutcome } from "../connectors/garden.ts";
 import { createNodeFileIo, type FileIo } from "../fs/io.ts";
-import { findGitRoot } from "../git.ts";
+import { findGitRoot } from "../store.ts";
 import { GuidanceRequests } from "../guidance-requests.ts";
 import { listChangeRecords } from "../changes.ts";
 import { readRepositoryDecisions, readRepositoryManifest } from "../repository-state.ts";
@@ -41,6 +42,7 @@ import {
   type GardenCallCommand,
   type GardenCallRead,
 } from "./connectors-call-args.ts";
+import { RECORDS } from "../../core/store.ts";
 
 /**
  * `greenline connectors call garden <operation>` (contract T2): one garden
@@ -445,14 +447,21 @@ function changeRecords(
 
 /** The change a request may belong to: its record exists, parses and is open or stopped. */
 function owningChange(
-  id: string,
+  given: string,
   changes: () => Result<readonly ChangeEntry[], CallRefused>,
 ): Result<string, CallRefused> {
   const listed = changes();
   if (listed._tag === "err") return listed;
+  // A unique prefix of a change's id names it, as every command that takes one reads it (J-250, ruling 18).
+  const typed = typedChange(
+    listed.value.map((candidate) => candidate.id),
+    given,
+  );
+  if (typed.kind === "refused") return err(new CallRefused("configuration", typed.message));
+  const id = typed.id;
   const entry = listed.value.find((candidate) => candidate.id === id);
   if (entry === undefined)
-    return err(new CallRefused("configuration", `no change record '${id}' in .greenline/ledger/`));
+    return err(new CallRefused("configuration", `no change record '${id}' in ${RECORDS.ledger}/`));
   if (entry.record._tag === "err")
     return err(
       new CallRefused(

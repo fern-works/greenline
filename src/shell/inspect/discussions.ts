@@ -1,5 +1,7 @@
 import { readdirSync } from "node:fs";
+import { originsOf, type Origins } from "./origins.ts";
 import { join, posix } from "node:path";
+import { recordsRoot } from "../store.ts";
 import { discussionRef } from "./refs.ts";
 import { repositoryResolver } from "./links.ts";
 import { renderMarkdown } from "./markdown.ts";
@@ -18,7 +20,7 @@ import type {
   DiscussionView,
   FolderFile,
 } from "../../core/inspector/documents.ts";
-import { readGit } from "../code-tree.ts";
+import { readRecordsGit } from "../code-tree.ts";
 import { listDiscussions } from "../discussions.ts";
 import { readShownFile } from "./repository-read.ts";
 
@@ -29,13 +31,13 @@ import { readShownFile } from "./repository-read.ts";
  * changes it promoted, and as a page with its frame map, J-117's, derived
  * from its frame section live, its research reports, its decisions and its
  * links. A record that does not read is left out here; `greenline status`
- * names it (GL0480). Nothing here writes; git is read for the last commit
- * that touched each record or folder.
+ * names it (GL0480). Nothing here writes; the records folder's git is read
+ * for the last save that touched each record or folder (J-249, ruling 20).
  */
 
-/** The date of the last commit that touched a discussion's record or folder; null while none has or git cannot say. */
+/** The date of the last save that touched a discussion's record or folder on this checkout's twin; null while none has or git cannot say. */
 function touchedOn(root: string, id: string): string | null {
-  const read = readGit(root, [
+  const read = readRecordsGit(root, [
     "log",
     "-1",
     "--format=%cs",
@@ -48,7 +50,8 @@ function touchedOn(root: string, id: string): string | null {
   return date === "" ? null : date;
 }
 
-function summaryOf(root: string, record: DiscussionRecord): DiscussionSummary {
+function summaryOf(root: string, record: DiscussionRecord, origins?: Origins): DiscussionSummary {
+  const read = origins ?? originsOf(root);
   return {
     id: record.id,
     ref: discussionRef(record.id, record.idea),
@@ -59,6 +62,7 @@ function summaryOf(root: string, record: DiscussionRecord): DiscussionSummary {
     touched: touchedOn(root, record.id),
     decisions: decisionLines(record).length,
     promoted: record.changes,
+    origin: read.of([discussionPath(record.id), `${DISCUSSIONS_FOLDER}/${record.id}/`]),
   };
 }
 
@@ -73,8 +77,9 @@ function records(entries: readonly DiscussionEntry[]): readonly DiscussionRecord
  * @returns the rows
  */
 export function discussionSummaries(root: string): readonly DiscussionSummary[] {
+  const origins = originsOf(root);
   return records(listDiscussions(root))
-    .map((record) => summaryOf(root, record))
+    .map((record) => summaryOf(root, record, origins))
     .sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 }
 
@@ -82,7 +87,7 @@ export function discussionSummaries(root: string): readonly DiscussionSummary[] 
 function researchOf(root: string, id: string): readonly string[] {
   try {
     return researchReports(
-      readdirSync(join(root, DISCUSSIONS_FOLDER, id), { withFileTypes: true })
+      readdirSync(join(recordsRoot(root), DISCUSSIONS_FOLDER, id), { withFileTypes: true })
         .filter((entry) => entry.isFile())
         .map((entry) => entry.name),
     );

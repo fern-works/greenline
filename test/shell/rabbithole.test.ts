@@ -1,13 +1,5 @@
-import {
-  appendFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   factsFileName,
@@ -19,6 +11,7 @@ import { RABBITHOLE_PHRASE } from "../../src/core/rabbithole.ts";
 import { cardsNoteLine } from "../../src/shell/cards-note.ts";
 import { rabbitholeNudge } from "../../src/shell/rabbithole.ts";
 import { startTurn } from "../../src/shell/skill-loads.ts";
+import { gitWorkspace, recordsAt, local } from "../helpers/records.ts";
 
 /**
  * The rabbithole nudge in a workspace (J-195 S3): read from the change's raw
@@ -33,21 +26,21 @@ afterEach(() => {
 });
 
 function workspace(): string {
-  const root = mkdtempSync(join(tmpdir(), "greenline-rabbithole-"));
+  const root = gitWorkspace("greenline-rabbithole-");
   roots.push(root);
-  mkdirSync(join(root, ".greenline", "tmp", ID), { recursive: true });
+  mkdirSync(local(root, "work", ID), { recursive: true });
   return root;
 }
 
 function logEdit(root: string, at: string, path: string): void {
   appendFileSync(
-    join(root, ".greenline", "tmp", ID, "events.jsonl"),
-    `${JSON.stringify({ v: 1, at, harness: "claude-code", kind: "after-tool", session: "s1", cwd: root, write: { paths: [join(root, path)] } })}\n`,
+    local(root, "work", ID, "events.jsonl"),
+    `${JSON.stringify({ v: 1, at, harness: "claude-code", kind: "after-tool", session: "s1", cwd: root, write: { paths: [isAbsolute(path) ? path : join(root, path)] } })}\n`,
   );
 }
 
 function recordPass(root: string, at: string): void {
-  const folder = join(root, ".greenline", "ledger", ID, "checks");
+  const folder = recordsAt(root, "ledger", ID, "checks");
   mkdirSync(folder, { recursive: true });
   const started = startedFacts({
     arguments: ["pnpm", "test"],
@@ -72,7 +65,7 @@ describe("J-195 S3 the nudge read from the change's facts", () => {
     const line = rabbitholeNudge(root, ID, null);
     expect(line).toContain(RABBITHOLE_PHRASE);
     expect(line).toContain("src/fees.ts");
-    const log = readFileSync(join(root, ".greenline", "tmp", ID, "events.jsonl"), "utf8");
+    const log = readFileSync(local(root, "work", ID, "events.jsonl"), "utf8");
     expect(log).toMatch(/"kind":"nudge","rule":"rabbithole","files":\["src\/fees\.ts"\]/);
     logEdit(root, "2026-11-07T10:03:00.000Z", "src/fees.ts");
     expect(rabbitholeNudge(root, ID, null)).toBeUndefined();
@@ -87,10 +80,10 @@ describe("J-195 S3 the nudge read from the change's facts", () => {
     expect(rabbitholeNudge(root, ID, null)).toBeUndefined();
   });
 
-  it("leaves greenline's own folder out of the edits it counts", () => {
+  it("J-250 S1 leaves the records folder, outside the project, out of the edits it counts", () => {
     const root = workspace();
     for (const minute of ["00", "01", "02"])
-      logEdit(root, `2026-11-07T10:${minute}:00.000Z`, `.greenline/ledger/${ID}.md`);
+      logEdit(root, `2026-11-07T10:${minute}:00.000Z`, recordsAt(root, "ledger", `${ID}.md`));
     expect(rabbitholeNudge(root, ID, null)).toBeUndefined();
   });
 

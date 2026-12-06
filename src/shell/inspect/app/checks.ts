@@ -7,7 +7,7 @@ import type {
 import type { ReceiptRequestView } from "../../../core/inspect.ts";
 import { pathOf } from "./addresses.ts";
 import {
-  ArtefactFold,
+  ArtifactFold,
   Callout,
   Empty,
   Group,
@@ -267,7 +267,7 @@ export function ReceiptTable(props: {
         )
       : null,
     props.receipts.map((request) =>
-      h(ArtefactFold, {
+      h(ArtifactFold, {
         id: request.id,
         kind: "receipt",
         component: "ReceiptFold",

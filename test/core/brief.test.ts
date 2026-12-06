@@ -1,6 +1,6 @@
 /** The fresh agent's brief written by the command (J-89 S1): its text from a fixture record, its mark, and the reading status gives a brief file. */
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BRIEF_STEPS,
@@ -51,14 +51,20 @@ function parsed(text: string): ChangeRecord {
   return record.value;
 }
 
+/** The records folder and the change's working folder a brief names, by their whole paths. */
+const FOLDER = "/home/.greenline-test/stores/repo-0123456789ab/records/repo-a1b2";
+const WORK = `/home/.greenline-test/stores/repo-0123456789ab/local/work/${ID}`;
+
 function sources(text: string, overrides: Partial<BriefSources> = {}): BriefSources {
   return {
+    records: FOLDER,
+    work: WORK,
     definition,
     record: parsed(text),
     recordText: text,
     tickets: undefined,
     skillPages: [".claude/skills/review/references/brief.md"],
-    scratch: `/repo/.greenline/tmp/${ID}/review-1`,
+    scratch: `${WORK}/review-1`,
     nonce: "0a1b2c3d",
     ...overrides,
   };
@@ -81,11 +87,18 @@ function written(request: BriefRequest, from: BriefSources): { file: string; tex
 describe("J-89 S1 the brief the command writes", () => {
   const text = recordText(HIGH_FRONT, HIGH_BODY);
 
-  it("names its file for the step and the number, in the change's folder", () => {
+  it("J-250 S1 names its file for the step and the number, a local file of the change's working folder", () => {
     expect(briefFileName("review", 2)).toBe("brief-review-2.md");
-    expect(written(REVIEW_ONE, sources(text)).file).toBe(
-      `.greenline/ledger/${ID}/brief-review-1.md`,
+    expect(written(REVIEW_ONE, sources(text)).file).toBe("brief-review-1.md");
+  });
+
+  it("J-250 S1 opens, after its mark, with the records folder's whole path, and names the report by its whole path", () => {
+    const brief = written(REVIEW_ONE, sources(text)).text;
+    const [, first] = brief.split("\n");
+    expect(first).toBe(
+      `The records folder is \`${FOLDER}\`: every record of the change stands there, outside the project.`,
     );
+    expect(brief).toContain(`Write your report to \`${FOLDER}/ledger/${ID}/review-1.md\``);
   });
 
   it("opens with the command's mark, naming the exact command, and carries the record's front matter, the plan section whole, the id, the report and the skill", () => {
@@ -99,7 +112,7 @@ describe("J-89 S1 the brief the command writes", () => {
     expect(brief).toContain(
       "- The retry stops at the deadline.\n- A late reply is dropped.\n\nTasks: one.",
     );
-    expect(brief).toContain(`\`.greenline/ledger/${ID}/review-1.md\``);
+    expect(brief).toContain(`\`${FOLDER}/ledger/${ID}/review-1.md\``);
     expect(brief).toContain("`.claude/skills/review/references/brief.md`");
     expect(brief).toContain("The retry must stop at the deadline.");
     expect(brief).toContain("Standards");
@@ -143,7 +156,7 @@ describe("J-89 S1 the brief the command writes", () => {
 
   it("takes a ticket's acceptance from its entry in the plan's tickets file", () => {
     const ticketed = recordText(
-      [...HIGH_FRONT, "plan: 001-retry", "ticket: T1"],
+      [...HIGH_FRONT, "plan: 2026-10-01-retry-plan", "ticket: T1"],
       ["## frame", "x", "## plan", "The plan of the whole."],
     );
     const tickets = parseTicketsFile(
@@ -165,7 +178,7 @@ describe("J-89 S1 the brief the command writes", () => {
     if (tickets._tag === "err") throw tickets.error;
     const brief = written(REVIEW_ONE, sources(ticketed, { tickets: tickets.value })).text;
     expect(brief).toContain("- the retry stops at the deadline\n- a late reply is dropped");
-    expect(brief).toContain("`.greenline/plans/001-retry/tickets.md`");
+    expect(brief).toContain("`plans/2026-10-01-retry-plan/tickets.md`");
     expect(brief).not.toContain("The plan of the whole.");
   });
 
@@ -184,11 +197,11 @@ describe("J-89 S1 the brief the command writes", () => {
       { change: ID, step: "verify", round: 1, axis: undefined, intent: undefined },
       sources(text, { skillPages: [".agents/skills/verify/SKILL.md"] }),
     );
-    expect(brief.file).toBe(`.greenline/ledger/${ID}/brief-verify-1.md`);
+    expect(brief.file).toBe("brief-verify-1.md");
     expect(brief.text.split("\n")[0]).toMatch(
       /^<!-- greenline brief --change 2026-10-04-fix --step verify --round 1 sha256:[0-9a-f]{64}; /,
     );
-    expect(brief.text).toContain(`\`.greenline/ledger/${ID}/verify-1.md\``);
+    expect(brief.text).toContain(`\`${FOLDER}/ledger/${ID}/verify-1.md\``);
     expect(brief.text).toContain("`.agents/skills/verify/SKILL.md`");
     // J-93 S2: verify's mechanics, its recorder and its paths, stand on its references page beside the front.
     expect(brief.text).toContain(
@@ -200,9 +213,9 @@ describe("J-89 S1 the brief the command writes", () => {
   it("names the agent's own scratch folder by its absolute path, the host's temporary directory never used, and the check that sets TMPDIR to it", () => {
     const review = written(REVIEW_ONE, sources(text)).text;
     expect(review).toContain("## Your scratch folder");
-    expect(review).toContain(`Your scratch folder is \`/repo/.greenline/tmp/${ID}/review-1\`.`);
+    expect(review).toContain(`Your scratch folder is \`${WORK}/review-1\`.`);
     expect(review).toContain(
-      `Every file you write on the way that is not your report, a probe, a scratch script or a before-and-after copy, goes in it, or where the skill you work by names under the change's working folder, \`.greenline/tmp/${ID}/\`.`,
+      `Every file you write on the way that is not your report, a probe, a scratch script or a before-and-after copy, goes in it, or where the skill you work by names under the change's working folder, \`${WORK}/\`.`,
     );
     expect(review).toContain(
       "The host's temporary directory is never used, and a working file there is a finding.",
@@ -216,9 +229,9 @@ describe("J-89 S1 the brief the command writes", () => {
     );
     const verify = written(
       { change: ID, step: "verify", round: 1, axis: undefined, intent: undefined },
-      sources(looped, { scratch: `/repo/.greenline/tmp/${ID}/verify-1` }),
+      sources(looped, { scratch: `${WORK}/verify-1` }),
     ).text;
-    expect(verify).toContain(`Your scratch folder is \`/repo/.greenline/tmp/${ID}/verify-1\`.`);
+    expect(verify).toContain(`Your scratch folder is \`${WORK}/verify-1\`.`);
     expect(verify).toContain(
       `\`greenline check --change ${ID} --step verify --round 1 -- <command>\``,
     );
@@ -316,7 +329,7 @@ describe("J-195 S3 the standard every brief opens on", () => {
   const STANDARD =
     "You are responsible for maintaining a high standard of excellence and demanding the same of any subagents";
 
-  it("opens the brief of every step it writes on the operator's phrase, the first line after its mark", () => {
+  it("J-250 S1 opens the brief of every step it writes on the records folder's whole path, then the operator's phrase", () => {
     const briefed = BRIEF_STEPS.map((step) => {
       const brief = written(
         {
@@ -334,7 +347,8 @@ describe("J-195 S3 the standard every brief opens on", () => {
     });
     for (const [step, brief] of briefed) {
       const lines = brief.split("\n");
-      expect(lines.slice(1, 5), step).toEqual([
+      expect(lines.slice(1, 6), step).toEqual([
+        `The records folder is \`${FOLDER}\`: every record of the change stands there, outside the project.`,
         "",
         STANDARD,
         "",
@@ -380,17 +394,17 @@ describe("J-192 S1 the brief of every step that starts a fresh agent, anticipate
       ANTICIPATE,
       sources(text, {
         skillPages: [".claude/skills/anticipate/SKILL.md"],
-        scratch: `/repo/.greenline/tmp/${ID}/anticipate-1`,
+        scratch: `${WORK}/anticipate-1`,
       }),
     );
-    expect(brief.file).toBe(`.greenline/ledger/${ID}/brief-anticipate-1.md`);
+    expect(brief.file).toBe("brief-anticipate-1.md");
     expect(brief.text.split("\n")[0]).toMatch(
       new RegExp(
         `^<!-- greenline brief --change ${ID} --step anticipate --round 1 --artifact <the artifact> --contract <the contract> sha256:[0-9a-f]{64}; `,
       ),
     );
     expect(brief.text).toContain(
-      `Write your report to \`.greenline/ledger/${ID}/anticipate-1.md\`, and only there. Its first line is \`<!-- brief nonce 0a1b2c3d -->\``,
+      `Write your report to \`${FOLDER}/ledger/${ID}/anticipate-1.md\`, and only there. Its first line is \`<!-- brief nonce 0a1b2c3d -->\``,
     );
     expect(brief.text).toContain(
       "### The artifact\n\nsrc/export.js, the CSV export of the open loans",
@@ -445,7 +459,7 @@ describe("J-192 S1 the brief of every step that starts a fresh agent, anticipate
       },
       sources(framed, { skillPages: [".claude/skills/design/SKILL.md"] }),
     );
-    expect(brief.file).toBe(`.greenline/ledger/${ID}/brief-design-1.md`);
+    expect(brief.file).toBe("brief-design-1.md");
     expect(brief.text).toContain("The owner wants the members page.");
     expect(brief.text).toContain("The ask's answers: a table.");
     expect(readBrief(ID, "brief-design-1.md", brief.text).kind).toBe("written");

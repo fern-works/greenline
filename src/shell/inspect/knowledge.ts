@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { ContractParseFailed } from "../../core/contract.ts";
 import { parseDecisionDocument } from "../../core/root-statements.ts";
 import type {
@@ -10,14 +9,16 @@ import type {
   KnowledgeList,
   RenderedText,
 } from "../../core/inspector/documents.ts";
-import { readGit } from "../code-tree.ts";
+import { readGit, readRecordsGit } from "../code-tree.ts";
 import { repositoryResolver } from "./links.ts";
 import { renderDocument, type FenceComponents } from "./markdown.ts";
 import { listMarkdownFiles, readShownFile } from "./repository-read.ts";
+import { guidePlace, RECORDS } from "../../core/store.ts";
+import { guidePath, placeOf } from "../store.ts";
 
 /*
  * The knowledge view's data: the homes the work guide names for what
- * outlives a change (`.greenline/WORK.md`, "Repository memory"), read as
+ * outlives a change (`WORK.md`, "Repository memory"), read as
  * they stand: the work guide, the decisions book with its root statements,
  * the ADR home and the glossary. A home the repository does not keep is
  * named and never created. Nothing here writes; the decisions book is
@@ -32,18 +33,23 @@ interface HomeDefinition {
   readonly role: string;
 }
 
+/** A home's path from the root: the work guide's in the harness tree that holds it (J-250, ruling 21). */
+function pathOf(root: string, home: HomeDefinition): string {
+  return home.id === "work" ? guidePath(root, "work") : home.path;
+}
+
 /** The homes in the work guide's order: the guide first, then the decisions, the reasoning and the terms. */
 const HOMES: readonly HomeDefinition[] = [
   {
     id: "work",
     title: "Work guide",
-    path: ".greenline/WORK.md",
+    path: guidePlace("claude-code", "work"),
     role: "Where the work's files live and how long each lives, and the settings that shape the loop.",
   },
   {
     id: "decisions",
     title: "Decisions book",
-    path: ".greenline/DECISIONS.md",
+    path: RECORDS.decisions,
     role: "Settled product and engineering choices, the root statements, and references to their reasons.",
   },
   {
@@ -139,7 +145,11 @@ function definition(id: string): HomeDefinition | undefined {
 
 /** When a home was last written, the time of the last commit that touched it; null while none has or git cannot say (J-166 S1). */
 function writtenAt(root: string, path: string): string | null {
-  const read = readGit(root, ["log", "-1", "--format=%cI", "--", path]);
+  // The decisions book is the records folder's, its history the twin's (J-249, ruling 20).
+  const read =
+    path === RECORDS.decisions
+      ? readRecordsGit(root, ["log", "-1", "--format=%cI", "--", path])
+      : readGit(root, ["log", "-1", "--format=%cI", "--", path]);
   if (read._tag === "err") return null;
   const at = read.value.trim();
   return at === "" ? null : at;
@@ -166,23 +176,24 @@ function documentHolds(id: HomeId, text: string | null): string | null {
 
 function summaryOf(root: string, home: HomeDefinition): HomeSummary {
   if (home.id === "adr") {
-    const listed = listMarkdownFiles(root, home.path);
+    const listed = listMarkdownFiles(root, pathOf(root, home));
     const count = listed.files.length;
     const present = count > 0 || listed.problem !== null;
     return {
       ...home,
       present,
       holds: counted(count, "record"),
-      written: present ? writtenAt(root, home.path) : null,
+      written: present ? writtenAt(root, pathOf(root, home)) : null,
     };
   }
-  const present = existsSync(join(root, home.path));
+  const present = existsSync(placeOf(root, pathOf(root, home)));
   if (!present) return { ...home, present, holds: null, written: null };
-  const written = writtenAt(root, home.path);
-  const shown = readShownFile(root, home.path);
+  const written = writtenAt(root, pathOf(root, home));
+  const shown = readShownFile(root, pathOf(root, home));
   if (home.id !== "decisions")
     return { ...home, present, holds: documentHolds(home.id, shown.text), written };
-  const parsed = shown.text === null ? undefined : parseDecisionDocument(shown.text, home.path);
+  const parsed =
+    shown.text === null ? undefined : parseDecisionDocument(shown.text, pathOf(root, home));
   const count = parsed?._tag === "ok" ? parsed.value.roots.length : 0;
   const sections =
     shown.text === null ? 0 : shown.text.split("\n").filter((line) => /^##\s+\S/.test(line)).length;
@@ -213,21 +224,22 @@ export function knowledgeHome(root: string, id: string): KnowledgeHome | undefin
   const summary = summaryOf(root, home);
   if (!summary.present) return undefined;
   if (summary.id === "adr") {
-    const listed = listMarkdownFiles(root, home.path);
+    const listed = listMarkdownFiles(root, pathOf(root, home));
     return {
       ...summary,
       kind: "records",
       id: "adr",
       records: listed.files.map((file) => {
-        const shown = readShownFile(root, `${home.path}${file}`);
+        const shown = readShownFile(root, `${pathOf(root, home)}${file}`);
         return recordOf(file, shown.text, shown.problem);
       }),
       problem: listed.problem,
     };
   }
-  const shown = readShownFile(root, home.path);
+  const shown = readShownFile(root, pathOf(root, home));
   if (summary.id === "decisions") {
-    const parsed = shown.text === null ? undefined : parseDecisionDocument(shown.text, home.path);
+    const parsed =
+      shown.text === null ? undefined : parseDecisionDocument(shown.text, pathOf(root, home));
     return {
       ...summary,
       kind: "decisions",
@@ -235,7 +247,7 @@ export function knowledgeHome(root: string, id: string): KnowledgeHome | undefin
       text: shown.text,
       rendered: renderedHome(
         "decisions",
-        home.path,
+        pathOf(root, home),
         shown.text,
         parsed?._tag === "ok"
           ? {
@@ -257,7 +269,7 @@ export function knowledgeHome(root: string, id: string): KnowledgeHome | undefin
     kind: "document",
     id: summary.id === "work" ? "work" : "glossary",
     text: shown.text,
-    rendered: renderedHome(summary.id, home.path, shown.text, {}),
+    rendered: renderedHome(summary.id, pathOf(root, home), shown.text, {}),
     problem: shown.problem,
   };
 }

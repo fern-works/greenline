@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { originsOf } from "./origins.ts";
 import { z } from "zod";
 import { parseJson } from "../../core/contract.ts";
 import { BOXES_SUFFIX, parseCaptureBoxes } from "../../core/interface-boxes.ts";
@@ -26,6 +26,7 @@ import {
 } from "../marks.ts";
 import { driftFacts, readVisualsHome } from "../visuals.ts";
 import { noteRef } from "./refs.ts";
+import { placeOf } from "../store.ts";
 
 /**
  * The capture view's documents (J-124 S1; `workshop/components/inspector.md`,
@@ -38,7 +39,7 @@ import { noteRef } from "./refs.ts";
 /** A file's text, or undefined. */
 function textAt(root: string, path: string): string | undefined {
   try {
-    return readFileSync(join(root, path), "utf8");
+    return readFileSync(placeOf(root, path), "utf8");
   } catch {
     return undefined;
   }
@@ -138,6 +139,7 @@ export function captureView(root: string, id: string): CaptureView | undefined {
 export function notesReading(root: string): NotesReading {
   const files = readMarksFiles(root);
   const visuals = readVisualsHome(root);
+  const origins = originsOf(root);
   const marks: MarkView[] = files.flatMap((file) =>
     file.marks.map((mark): MarkView => {
       const later = visuals
@@ -168,6 +170,7 @@ export function notesReading(root: string): NotesReading {
           afterId === undefined
             ? null
             : { capture: afterId, box: found === undefined ? null : found.box },
+        origin: origins.of([file.path]),
       };
     }),
   );

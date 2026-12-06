@@ -2,6 +2,13 @@ import { posix } from "node:path";
 import { MANIFEST_SUFFIX, placeOfManifest, visualId, VISUALS_HOME } from "../../core/visuals.ts";
 import { pathOf } from "./app/addresses.ts";
 import type { LinkResolver, LinkTarget } from "./markdown.ts";
+import {
+  CHANGE_ID_SOURCE,
+  GUIDES,
+  SKILL_ROOTS,
+  RECORDS,
+  recordsPattern,
+} from "../../core/store.ts";
 
 /*
  * Where a link in a repository document leads. A path the page renders, a
@@ -11,22 +18,25 @@ import type { LinkResolver, LinkTarget } from "./markdown.ts";
  * page load a file or reach a service.
  */
 
-const CHANGE_ID = "\\d{4}-\\d{2}-\\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*";
-const CHANGE_RECORD = new RegExp(`^\\.greenline/ledger/(${CHANGE_ID})\\.md$`);
-const CHANGE_FILE = new RegExp(`^\\.greenline/ledger/(${CHANGE_ID})/(.+)$`);
-const PLAN = /^\.greenline\/plans\/([^/]+)\/?(?:([^/]+\.md))?$/;
+const LEDGER_PATTERN = recordsPattern("ledger");
+const VISUALS = recordsPattern("visuals");
+const CHANGE_RECORD = new RegExp(String.raw`^${LEDGER_PATTERN}/(${CHANGE_ID_SOURCE})\.md$`);
+const CHANGE_FILE = new RegExp(`^${LEDGER_PATTERN}/(${CHANGE_ID_SOURCE})/(.+)$`);
+const PLAN = new RegExp(String.raw`^${recordsPattern("plans")}/([^/]+)/?(?:([^/]+\.md))?$`);
 const ADR = /^docs\/adr\/?(?:([^/]+\.md))?$/;
 /** A visual's file, or its manifest, in the visual home: its path under the home without the extension. */
-const VISUAL_FILE = /^\.greenline\/visuals\/(.+?)(?:\.visual\.json|\.svg|\.html|\.md)$/;
+const VISUAL_FILE = new RegExp(String.raw`^${VISUALS}/(.+?)(?:\.visual\.json|\.svg|\.html|\.md)$`);
 /** A subsystem's page in the atlas. */
-const SUBSYSTEM_PAGE = /^\.greenline\/visuals\/subsystems\/([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
+const SUBSYSTEM_PAGE = new RegExp(
+  String.raw`^${VISUALS}/subsystems/([a-z0-9]+(?:-[a-z0-9]+)*)\.md$`,
+);
 /** A heading's anchor as the document renderer writes it. */
 const ANCHOR = /^[a-z0-9-]+$/;
 
 /** The page addresses of the knowledge homes, by their repository path. */
 const HOMES = new Map([
-  [".greenline/WORK.md", "work"],
-  [".greenline/DECISIONS.md", "decisions"],
+  ...Object.values(SKILL_ROOTS).map((folder) => [`${folder}/${GUIDES.work}`, "work"] as const),
+  [RECORDS.decisions, "decisions"],
   ["GLOSSARY.md", "glossary"],
 ]);
 
@@ -126,7 +136,7 @@ export function repositoryResolver(directory: string): LinkResolver {
   };
 }
 
-const LEDGER = ".greenline/ledger";
+const LEDGER = RECORDS.ledger;
 
 /**
  * Where a link in a change's documents leads: a file of its folder or

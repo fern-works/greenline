@@ -3,13 +3,14 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { BUNDLE_PATH } from "../helpers/cli.ts";
 
 it("G3 rejects an unexpected packed directory without requiring its name in a denylist", () => {
   const root = mkdtempSync(join(tmpdir(), "greenline-package-"));
   try {
     mkdirSync(join(root, "dist/bin"), { recursive: true });
     mkdirSync(join(root, "unexpected"));
-    writeFileSync(join(root, "dist/bin/greenline.mjs"), "export {};\n");
+    writeFileSync(join(root, BUNDLE_PATH), "export {};\n");
     writeFileSync(join(root, "unexpected/private.txt"), "Maintainer-only bytes.\n");
     writeFileSync(
       join(root, "package.json"),
@@ -36,7 +37,7 @@ it("R6 lets a root file name the workspace glossary homes GLOSSARY.md and GLOSSA
   const root = mkdtempSync(join(tmpdir(), "greenline-package-"));
   try {
     mkdirSync(join(root, "dist/bin"), { recursive: true });
-    writeFileSync(join(root, "dist/bin/greenline.mjs"), "export {};\n");
+    writeFileSync(join(root, BUNDLE_PATH), "export {};\n");
     writeFileSync(
       join(root, "README.md"),
       "The agent keeps `GLOSSARY.md` and `GLOSSARY-MAP.md` in the workspace; `docs/absent.md` is not shipped.\n",
@@ -69,7 +70,7 @@ it("J-150 S2 refuses a package whose exports name a file the tarball lacks", () 
   const root = mkdtempSync(join(tmpdir(), "greenline-package-"));
   try {
     mkdirSync(join(root, "dist/bin"), { recursive: true });
-    writeFileSync(join(root, "dist/bin/greenline.mjs"), "export {};\n");
+    writeFileSync(join(root, BUNDLE_PATH), "export {};\n");
     writeFileSync(
       join(root, "package.json"),
       JSON.stringify({

@@ -1,6 +1,6 @@
 /**
  * The discussion record (J-118 S1 and S3): an idea explored with frame's
- * engine before it is work, kept at `.greenline/ledger/discussions/<id>.md`
+ * engine before it is work, kept at `ledger/discussions/<id>.md`
  * with its folder beside it. Its front matter holds the idea and the state
  * the owner's word set, its body the frame in the question list form, the
  * research and the open questions; a commit whose paths lie only under the
@@ -9,7 +9,6 @@
 import { describe, expect, it } from "vitest";
 import {
   decisionLines,
-  discussionCommit,
   discussionOfPath,
   discussionPath,
   discussionsLine,
@@ -100,13 +99,13 @@ describe("J-118 S1 the discussion record", () => {
 
   it("refuses text that stands before the first section", () => {
     expect(issues(record(["state: open"], "a stray line\n\n## frame\n\nx\n"))).toEqual([
-      'body: line 6: text stands before the first section; the body holds frame, research and open questions and nothing else (.greenline/ledger/README.md, "Discussions")',
+      'body: line 6: text stands before the first section; the body holds frame, research and open questions and nothing else (LEDGER.md, "Discussions")',
     ]);
   });
 
   it("refuses a heading that is no section of a discussion, and a repeated one", () => {
     expect(issues(record(["state: open"], "## build\n\nx\n"))).toEqual([
-      "line 6: the heading 'build' is not a section of a discussion; its sections are frame, research and open questions (.greenline/ledger/README.md, \"Discussions\")",
+      "line 6: the heading 'build' is not a section of a discussion; its sections are frame, research and open questions (LEDGER.md, \"Discussions\")",
     ]);
     expect(issues(record(["state: open"], "## frame\n\nx\n\n## frame\n\ny\n"))).toEqual([
       "line 10: the heading 'frame' has a section already",
@@ -194,51 +193,31 @@ describe("J-118 S3 the states, each set on the owner's word", () => {
     ]);
     expect(discussionRecordVerdict(ID, declined, parked)).toEqual({
       kind: "refuse",
-      reason: `the discussion's move from parked to declined needs the owner's word: .greenline/ledger/discussions/${ID}.md keeps the words line it held before, "park it"; quote the owner's words that set declined in its words line; discussion-words`,
+      reason: `the discussion's move from parked to declined needs the owner's word: ledger/discussions/${ID}.md keeps the words line it held before, "park it"; quote the owner's words that set declined in its words line; discussion-words`,
     });
     expect(discussionRecordVerdict(ID, open, parked)).toEqual({
       kind: "refuse",
-      reason: `the discussion's move from parked to open needs the owner's word: .greenline/ledger/discussions/${ID}.md keeps the words line it held before, "park it"; quote the owner's words that set open in its words line; discussion-words`,
+      reason: `the discussion's move from parked to open needs the owner's word: ledger/discussions/${ID}.md keeps the words line it held before, "park it"; quote the owner's words that set open in its words line; discussion-words`,
     });
     const reopened = record(["state: open", 'words: "pick it up again"']);
     expect(discussionRecordVerdict(ID, reopened, parked)).toEqual({ kind: "allow" });
     expect(discussionRecordVerdict(ID, "---\nidea: x\n---\n", open)).toEqual({
       kind: "refuse",
-      reason: `the discussion cannot be committed as it stands: .greenline/ledger/discussions/${ID}.md does not read as a discussion record (state: Invalid option: expected one of "open"|"parked"|"declined"|"promoted"|"merged"); correct it as .greenline/ledger/README.md, "Discussions", gives its form; discussion-form`,
+      reason: `the discussion cannot be committed as it stands: ledger/discussions/${ID}.md does not read as a discussion record (state: Invalid option: expected one of "open"|"parked"|"declined"|"promoted"|"merged"); correct it as LEDGER.md, "Discussions", gives its form; discussion-form`,
     });
     // A record the commit removes is no state moved.
     expect(discussionRecordVerdict(ID, undefined, parked)).toEqual({ kind: "allow" });
   });
 });
 
-describe("J-118 S1 the discussion's paths and its commit", () => {
+describe("J-118 S1 the discussion's paths", () => {
   it("places the record and its folder under the ledger's discussions folder", () => {
-    expect(discussionPath(ID)).toBe(`.greenline/ledger/discussions/${ID}.md`);
-    expect(discussionOfPath(`.greenline/ledger/discussions/${ID}.md`)).toBe(ID);
-    expect(discussionOfPath(`.greenline/ledger/discussions/${ID}/frame-research-1.md`)).toBe(ID);
-    expect(discussionOfPath(".greenline/ledger/discussions/README.md")).toBeUndefined();
-    expect(discussionOfPath(`.greenline/ledger/${ID}.md`)).toBeUndefined();
+    expect(discussionPath(ID)).toBe(`ledger/discussions/${ID}.md`);
+    expect(discussionOfPath(`ledger/discussions/${ID}.md`)).toBe(ID);
+    expect(discussionOfPath(`ledger/discussions/${ID}/frame-research-1.md`)).toBe(ID);
+    expect(discussionOfPath("ledger/discussions/README.md")).toBeUndefined();
+    expect(discussionOfPath(`ledger/${ID}.md`)).toBeUndefined();
     expect(discussionOfPath("src/discussions/a.ts")).toBeUndefined();
-  });
-
-  it("reads a commit as a discussion's when every path lies under the folder, and names the discussions it touches", () => {
-    expect(
-      discussionCommit([
-        `.greenline/ledger/discussions/${ID}.md`,
-        `.greenline/ledger/discussions/${ID}/frame-research-1.md`,
-        ".greenline/ledger/discussions/2026-10-23-plugins.md",
-      ]),
-    ).toEqual([ID, "2026-10-23-plugins"]);
-    expect(
-      discussionCommit([`.greenline/ledger/discussions/${ID}.md`, "src/a.ts"]),
-    ).toBeUndefined();
-    expect(
-      discussionCommit([
-        `.greenline/ledger/discussions/${ID}.md`,
-        ".greenline/ledger/2026-10-24-cache-headers.md",
-      ]),
-    ).toBeUndefined();
-    expect(discussionCommit([])).toBeUndefined();
   });
 });
 
@@ -276,7 +255,7 @@ describe("J-118 S3 a promoted change copies its discussion's research", () => {
       },
     ]);
     expect(copiedResearchFolder("2026-10-25-service-worker", ID)).toBe(
-      `.greenline/ledger/2026-10-25-service-worker/discussions/${ID}`,
+      `ledger/2026-10-25-service-worker/discussions/${ID}`,
     );
     expect(researchReports(["frame-research-10.md", "a.md", "frame-research-9.md"])).toEqual([
       "frame-research-9.md",
@@ -315,13 +294,13 @@ describe("J-118 S2 the discussions beside the changes: status's block and the mi
     expect(report.unreadable).toEqual([
       {
         id: "2026-10-20-broken",
-        path: ".greenline/ledger/discussions/2026-10-20-broken.md",
+        path: "ledger/discussions/2026-10-20-broken.md",
         problem: expect.stringContaining("state:"),
       },
     ]);
     expect(readDiscussionEntry(`${ID}.md`, undefined)).toEqual({
       id: ID,
-      path: `.greenline/ledger/discussions/${ID}.md`,
+      path: `ledger/discussions/${ID}.md`,
       problem: "it cannot be read",
     });
   });

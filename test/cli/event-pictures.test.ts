@@ -14,19 +14,19 @@
  *   first kept, a second named, and an offer of a picture its change's
  *   home lost named as a remake, the owner's ask alone.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
 import { parseModes, type ModesDefinition } from "../../src/core/modes.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, at } from "../helpers/records.ts";
 
 const ID = "2026-11-08-greeting-module";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const SESSION = "01a1b87d-cf02-7683-b19d-f4c2be4f6102";
 const cleanup: string[] = [];
 afterEach(() => {
@@ -53,22 +53,22 @@ function changeOpen(): Space {
   const space: Space = {
     root,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
   space.git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({ schemaVersion: 6, targets: ["claude-code", "codex"], checks: [] }),
+    ".greenline.json",
+    JSON.stringify({ format: 1, targets: ["claude-code", "codex"], checks: [] }),
   );
   space.write("README.md", "# greeting\n");
-  space.write(".gitignore", ".greenline/tmp/\n");
+  space.write(".gitignore", "work/\n");
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "start");
   space.git("checkout", "--quiet", "-b", `greenline/${ID}`);
@@ -188,7 +188,7 @@ describe("J-227 S1 the turn's end reads every worktree (j201t-linear-visuals fin
   /** The session in the main checkout, the change's code in a linked worktree under .worktrees/<id>, as the run kept it. */
   function inWorktree(): InWorktree {
     const space = changeOpen();
-    space.write(".gitignore", ".greenline/tmp/\n.worktrees/\n");
+    space.write(".gitignore", "work/\n.worktrees/\n");
     space.git("add", ".gitignore");
     space.git("commit", "--quiet", "-m", "ignore the worktrees");
     space.git("checkout", "--quiet", "main");
@@ -197,7 +197,7 @@ describe("J-227 S1 the turn's end reads every worktree (j201t-linear-visuals fin
   }
 
   const inTree = (tree: string, ...args: string[]): void => {
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: tree,
       stdio: "ignore",
     });
@@ -261,7 +261,7 @@ describe("J-204 S1 one offer of a kept picture per change, counted by the turn's
   it("names an offer that remakes a picture the change's home lost, the owner's ask alone (j196t-pictures-offer F3)", () => {
     const space = changeOpen();
     space.write(
-      `.greenline/ledger/${ID}/visuals.json`,
+      `ledger/${ID}/visuals.json`,
       `${JSON.stringify(
         {
           generatedBy: "greenline event",
@@ -270,8 +270,8 @@ describe("J-204 S1 one offer of a kept picture per change, counted by the turn's
             {
               id: `${ID}/shelf-methods`,
               title: "Shelf methods",
-              file: `.greenline/visuals/${ID}/shelf-methods.html`,
-              manifest: `.greenline/visuals/${ID}/shelf-methods.visual.json`,
+              file: `visuals/${ID}/shelf-methods.html`,
+              manifest: `visuals/${ID}/shelf-methods.visual.json`,
             },
           ],
         },

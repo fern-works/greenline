@@ -17,7 +17,7 @@ import {
   whereCell,
   type FactsInput,
 } from "../../src/core/facts-table.ts";
-import { mirrorLines, mirrorText } from "../../src/core/mirror.ts";
+import { mirrorLines, mirrorText, noRecordLine, openingLines } from "../../src/core/mirror.ts";
 import { parseModes, type ModesDefinition } from "../../src/core/modes.ts";
 
 const ID = "2026-10-26-find-by-year";
@@ -177,5 +177,56 @@ describe("J-144 S1 the mirror prints the facts block in the table's own form", (
     expect(text).not.toContain("facts:");
     expect(text).not.toContain("| Fact | Now |");
     expect(factsBlock([])).toEqual([]);
+  });
+});
+
+describe("J-250 S1 the status opens with the records folder's whole path", () => {
+  const FOLDER = "/home/me/.greenline/stores/shelf-0123456789ab/records/shelf-ab12";
+  const WORK = "/home/me/.greenline/stores/shelf-0123456789ab/local/work";
+
+  it("opens with the records folder's whole path, then the open change's working folder", () => {
+    expect(openingLines({ folder: FOLDER, work: WORK, change: "2026-11-23-limit-k3x9" })).toEqual([
+      `greenline: the records folder is ${FOLDER}; every record is written there by its path in it, such as ledger/<id>.md, and greenline save saves it.`,
+      `working files: ${WORK}/2026-11-23-limit-k3x9/, the change's own, never committed.`,
+    ]);
+    expect(openingLines({ folder: FOLDER, work: WORK })[1]).toBe(
+      `working files: ${WORK}/<id>/, one folder for each change by its id, never committed.`,
+    );
+  });
+
+  it("counts a folder that differs from its last save, a changed, an added and a deleted file each, three named and the save that settles it", () => {
+    const one = openingLines({
+      folder: FOLDER,
+      work: WORK,
+      unsaved: { changed: ["ledger/a.md"], added: [], deleted: [] },
+    });
+    expect(one[2]).toBe(
+      "unsaved: the records folder differs from its last save in 1 file, ledger/a.md changed; run greenline save to save them.",
+    );
+    const many = openingLines({
+      folder: FOLDER,
+      work: WORK,
+      unsaved: {
+        changed: ["ledger/a.md"],
+        added: ["ledger/b.md", "plans/x/spec.md"],
+        deleted: ["visuals/a/flow.svg"],
+      },
+    });
+    expect(many[2]).toBe(
+      "unsaved: the records folder differs from its last save in 4 files, ledger/a.md changed, ledger/b.md added, plans/x/spec.md added and 1 more file; run greenline save to save them.",
+    );
+    expect(
+      openingLines({
+        folder: FOLDER,
+        work: WORK,
+        unsaved: { changed: [], added: [], deleted: [] },
+      }),
+    ).toHaveLength(2);
+  });
+
+  it("names a change open with no record, for the mirror and greenline status alike", () => {
+    expect(noRecordLine("2026-11-23-limit-k3x9")).toBe(
+      "greenline: change 2026-11-23-limit-k3x9 has no record yet: no write outside the records folder and the change's working folder, and no commit, before the owner's yes.",
+    );
   });
 });

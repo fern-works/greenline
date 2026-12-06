@@ -4,4 +4,4 @@ This page holds where wayfinder's work lands in the workspace and the commands i
 
 ## Where its work lands
 
-The map is `.greenline/plans/<NNN-name>/map.md`, its front matter `status: draft` while it is written and `status: complete` once the way is clear.
+The map is `plans/<id>/map.md`, its front matter `status: draft` while it is written and `status: complete` once the way is clear.

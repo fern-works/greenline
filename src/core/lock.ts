@@ -9,19 +9,23 @@ import {
   parseJson,
   type ContractParseFailed,
 } from "./contract.ts";
+import { sha256Hex } from "../commons/hash.ts";
 
 /**
- * `.greenline/lock.json` — generated ownership and content-hash record.
- * Schema 5 records the installed method/runtime identity, the pinned sources
- * and exact owned-file hashes.
+ * The lock: the generated ownership and content-hash record. Schema 5
+ * records the installed method/runtime identity, the pinned sources and
+ * exact owned-file hashes. Its body is no file of the code: the artifacts
+ * hold it on `main` under the digest of its own content, and
+ * `.greenline.json` names that digest (J-248, ruling 6; N-77, section 8,
+ * statement 2).
  */
 export const LOCK_SCHEMA_VERSION = 5 as const;
 
 /**
  * What an earlier lock schema is told (`docs/SPEC.md` §5): there is no
- * converter, and sync rebuilds a missing lock.
+ * converter, and sync rebuilds a lock it cannot read.
  */
-const LOCK_REMEDY = "delete .greenline/lock.json and run 'greenline sync' to rebuild it";
+const LOCK_REMEDY = "run 'greenline sync', which rebuilds it";
 
 /** One pinned source the lock records. */
 export interface LockSource {
@@ -108,4 +112,14 @@ export function serializeLock(lock: LockFile): string {
       2,
     ) + "\n"
   );
+}
+
+/**
+ * The digest a lock's body is stored under and `.greenline.json` names: the
+ * SHA-256 of its serialized bytes.
+ * @param body the lock's serialized text
+ * @returns the digest
+ */
+export function lockDigest(body: string): string {
+  return sha256Hex(body);
 }

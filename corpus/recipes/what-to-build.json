@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# What To Build\n\nYou propose product work. You do not shape it, spec it, or build it, and you never propose a refactor: how the code is shaped belongs to `architecture-survey`, which reads different evidence and produces a different list. Your output is a short ranked set of candidate ideas the user can take, kill, or ignore, each carrying the evidence it came from.\n\nThe pass is read-only until the user picks something. It edits no file, so it needs no mode and no record.",
           "kind": "method",
           "reason": "The title and opening: propose product work, never shape, spec, build or refactor it; re-cut at S17: an idea taken up is a change proposed and run on the line, the work in flight read from greenline status and the change records, and no retired skill, ticket lifecycle or old guide section named.",
@@ -120,7 +127,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe decisions book is `.greenline/DECISIONS.md`; `greenline status` lists the open changes, their findings and the last finished ones; the finished plans' specs are the `spec.md` files under `.greenline/plans/`.",
+          "text": "## Where its work lands\n\nThe decisions book is `DECISIONS.md` in the records folder; `greenline status` lists the open changes, their findings and the last finished ones; the finished plans' specs are the `spec.md` files under `plans/`.",
           "kind": "home",
           "reason": "what-to-build's mechanics: the decisions book, the status command and the plan directories it reads, held apart since J-93 S2.",
           "gist": "The decisions book, the status and the plan directories"

@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { z } from "zod";
 import { parseJson } from "../core/contract.ts";
-import { INSPECT_ADDRESS_FILE, parseInspectAddress } from "../core/inspect-address.ts";
+import { parseInspectAddress } from "../core/inspect-address.ts";
+import { addressFilePath } from "./inspect/address-file.ts";
 import {
   ancestryOf,
   descendantsOf,
@@ -15,18 +16,18 @@ import {
 } from "../core/processes.ts";
 import { atomicWriteFile } from "./fs/io.ts";
 import { sessionFileName } from "./skill-loads.ts";
+import { localPath } from "./store.ts";
 
 /*
  * The processes a session started, on the disk (J-148 S1;
  * `src/core/processes.ts`): the process table read with `ps`, and each
- * session's file under `.greenline/tmp/sessions/`, a working file no commit
+ * session's file under `the store's local sessions/`, a working file no commit
  * holds, naming each process the after-command hook found started with
  * the command line the table printed, so a pid the system reused later is
  * never taken for it. Where `ps` cannot run, as on Windows, nothing is
  * found and nothing is stopped.
  */
 
-const SESSIONS = [".greenline", "tmp", "sessions"] as const;
 const SUFFIX = ".processes.json";
 
 const startedSchema = z.object({
@@ -41,7 +42,7 @@ const fileSchema = z.object({ v: z.literal(1), processes: z.array(startedSchema)
 /** A session's file, or undefined where the id names no file. */
 function sessionFile(root: string, session: string): string | undefined {
   const safe = sessionFileName(session);
-  return safe === undefined ? undefined : join(root, ...SESSIONS, `${safe}${SUFFIX}`);
+  return safe === undefined ? undefined : localPath(root, "sessions", `${safe}${SUFFIX}`);
 }
 
 /** A file's processes, none where it is absent or does not read. */
@@ -71,6 +72,34 @@ export function processTable():
     });
     const at = Date.now();
     return { rows: parseProcessTable(text, at), at };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * One process's parent and its command line, as `ps` prints them for that
+ * process alone (J-252): what tells the binder an amend from a commit made
+ * in the same second as HEAD's, git naming neither in a hook's arguments.
+ * @param pid the process
+ * @param timeout how long `ps` may take, in milliseconds
+ * @returns its parent's pid and its command line, or undefined where `ps` cannot say
+ */
+export function processLine(
+  pid: number,
+  timeout = 2000,
+): { readonly parent: number; readonly command: string } | undefined {
+  if (process.platform === "win32" || !Number.isInteger(pid) || pid < 2) return undefined;
+  try {
+    const text = execFileSync("ps", ["-o", "ppid=,args=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout,
+    }).trim();
+    const match = /^(\d+)\s+(.*)$/s.exec(text);
+    return match?.[1] === undefined || match[2] === undefined
+      ? undefined
+      : { parent: Number(match[1]), command: match[2] };
   } catch {
     return undefined;
   }
@@ -119,11 +148,11 @@ export function noteStarted(root: string, session: string, found: readonly Start
 export function allStarted(root: string): readonly StartedProcess[] {
   let names: readonly string[];
   try {
-    names = readdirSync(join(root, ...SESSIONS)).filter((name) => name.endsWith(SUFFIX));
+    names = readdirSync(localPath(root, "sessions")).filter((name) => name.endsWith(SUFFIX));
   } catch {
     return [];
   }
-  return [...names].sort().flatMap((name) => readFile(join(root, ...SESSIONS, name)));
+  return [...names].sort().flatMap((name) => readFile(localPath(root, "sessions", name)));
 }
 
 /**
@@ -170,7 +199,7 @@ export function inspectorRow(
 /** The inspector's pid its address file names, or undefined where none serves. */
 function inspectorPid(root: string): number | undefined {
   try {
-    return parseInspectAddress(readFileSync(join(root, INSPECT_ADDRESS_FILE), "utf8"))?.pid;
+    return parseInspectAddress(readFileSync(addressFilePath(root), "utf8"))?.pid;
   } catch {
     return undefined;
   }
@@ -253,7 +282,7 @@ export function noteServedInspector(
   change: string | null,
   since: number,
 ): void {
-  if (!existsSync(join(root, INSPECT_ADDRESS_FILE))) return;
+  if (!existsSync(addressFilePath(root))) return;
   const table = processTable();
   if (table === undefined) return;
   const row = inspectorRow(root, table.rows, since);

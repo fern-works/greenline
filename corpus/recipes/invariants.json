@@ -41,6 +41,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Invariants",
           "kind": "name",
           "reason": "The skill's title, its name.",
@@ -131,7 +138,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe list is `.greenline/ledger/<id>/invariants.md`, under the id the change's proposal will name, written before the proposal so the proposal can name its floors; the record cites it as `[invariants](<id>/invariants.md)` and its `## start` section names `invariants`. Asked for in a question with no change to come, the list stands in the reply alone. The file holds one table with these four columns, in this order:\n\n```markdown\n| Invariant | Relied on at | Door | Boundary |\n| --- | --- | --- | --- |\n| An overdue fee is charged once per day | `src/fees.ts` chargeOverdue | a unique key on the account and the day | public contract |\n```\n\nThe `Boundary` cell is `public contract`, `security` or `none`.",
+          "text": "## Where its work lands\n\nThe list is `ledger/<id>/invariants.md`, under the id the change's proposal will name, its date, a slug and the status's four characters, written before the proposal so the proposal can name its floors; the record cites it as `[invariants](<id>/invariants.md)` and its `## start` section names `invariants`. Asked for in a question with no change to come, the list stands in the reply alone. The file holds one table with these four columns, in this order:\n\n```markdown\n| Invariant | Relied on at | Door | Boundary |\n| --- | --- | --- | --- |\n| An overdue fee is charged once per day | `src/fees.ts` chargeOverdue | a unique key on the account and the day | public contract |\n```\n\nThe `Boundary` cell is `public contract`, `security` or `none`.",
           "kind": "home",
           "reason": "Where the list lands, the change's folder under the proposal's id, and the table's four columns.",
           "gist": "Where the list lands and its four columns"

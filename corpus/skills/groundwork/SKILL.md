@@ -4,6 +4,8 @@ description: "Establish the missing engineering baseline for a repository's purp
 source: "greenline native setup workflow; the work guide and the ledger guide own its integration."
 ---
 
+This applies only where `greenline status` runs: where it does not, ignore it.
+
 # Groundwork
 
 Groundwork is the start for a setup request: set this repository up properly,
@@ -24,5 +26,5 @@ Before the first edit, read [method.md](method.md): the empty tree's orientation
 ## Handoff
 
 Consumes: the repository as found and its settled decisions
-Produces: the recommended combination and the owner's open choices, in the reply and the change record's start section; through the change, the toolchain, check, ignore and README baseline, a rationale row and an explicit greenline-roots root statement in .greenline/DECISIONS.md
+Produces: the recommended combination and the owner's open choices, in the reply and the change record's start section; through the change, the toolchain, check, ignore and README baseline, a rationale row and an explicit greenline-roots root statement in DECISIONS.md in the records folder
 Next: frame, under the mode the owner approves

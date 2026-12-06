@@ -80,12 +80,8 @@ describe("J-123 S1 the interface detected from the files", () => {
     expect(interfaceRootOf("src/components/button.ts", roots, extensions)).toBeUndefined();
     expect(interfaceRootOf("src/lib/x.tsx", roots, extensions)).toBeUndefined();
     expect(interfaceRootOf("src/application/x.tsx", roots, extensions)).toBeUndefined();
-    // J-143 S3: the practice's home is never under a root, the root `.` included.
+    // J-143 S3 and J-250 S1: the visual home's captures stand in the records folder, outside every root.
     expect(interfaceRootOf("index.html", ["."], ["html"])).toBe(".");
-    expect(
-      interfaceRootOf(".greenline/visuals/2026-10-27-x/capture-index-html.html", ["."], ["html"]),
-    ).toBeUndefined();
-    expect(interfaceRootOf(".greenline/ledger/x.html", ["."], ["html"])).toBeUndefined();
     expect(interfaceRootOf("page.css", ["."], extensions)).toBe(".");
   });
 });

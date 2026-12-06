@@ -11,7 +11,7 @@ import type {
 } from "../../../core/inspector/documents.ts";
 import { pathOf } from "./addresses.ts";
 import {
-  ArtefactFold,
+  ArtifactFold,
   Empty,
   FilterBar,
   Group,
@@ -179,7 +179,7 @@ export function RosterTable(props: {
 }
 
 /**
- * One skill of the roster as a row (J-166 S1), a fold of one artefact:
+ * One skill of the roster as a row (J-166 S1), a fold of one artifact:
  * its name, its sentence, its loads on the neutral meter with the count
  * aligned, its loads over the line as eight cells, off its step as a count
  * for a step skill, and when it last loaded; opened, its loads by step,
@@ -192,7 +192,7 @@ export function RosterRow(props: {
   readonly at: Date;
 }): ComponentChild {
   const { skill, use, at } = props;
-  return h(ArtefactFold, {
+  return h(ArtifactFold, {
     id: `skill:${skill.name}`,
     kind: "roster skill",
     component: "RosterRow",

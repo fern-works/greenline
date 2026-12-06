@@ -21,8 +21,11 @@ branches cut before greenline was installed
 ([the status reference](./status.md)). Where your request names files only
 such a branch holds and `proceed` lets it go on, the first reply proposes
 the merge of the default branch into that branch as its one question, and
-once the merge is done you start a new session there. While no branch of the repository,
-local or one a clone brought, holds a change record, your first request's
+once the merge is done your agent opens the change's record with your yes,
+a record being no edit of the code, and you start a new session there,
+which carries on from that record. While no twin of
+the records' store, of this checkout or another on your machine, holds a
+change record, your first request's
 own change carries the orientation the situation's `orientation` line
 names, inside its frame: it takes no record, no proposal and no wait of its
 own, so a request that names its mode, or that `proceed` allows, starts at
@@ -66,7 +69,7 @@ second checkout of the repository on that branch, which you take by
 answering "worktree". It recommends the worktree first only when your
 checkout holds unfinished work, another change is open here, or more than
 one agent works in the repository. With `ground` set to `branch` or
-`worktree` in `.greenline/manifest.json`, the proposal states your
+`worktree` in your own greenline settings, the proposal states your
 standing choice instead of asking. Elsewhere the branch you are on holds
 the change, when it is not the default branch or the repository has no
 remote, and no offer is made. The agent reads the remote's
@@ -86,11 +89,11 @@ it. Where a rule of your repository pulls the other way, such as a
 contribution guide that wants every change on a branch of its own, the
 agent names that rule beside the branch it proposes rather than following
 it in its place, and your answer decides. The change's id, a date and a
-slug, is chosen with the proposal, so the
-branch, the working files and the record share it; a `greenline/` branch
-whose name holds no such id is no change's branch, whatever record its
-files hold open, and the hooks refuse its first commit with the rename
-that makes it one.
+slug and the four characters `greenline status` names for this checkout,
+is chosen with the proposal, so the branch, the working files and the
+record share it; a `greenline/` branch whose name holds no such id is no
+change's branch, whatever record is open, and the agent's guard refuses
+its first commit with the rename that makes it one.
 You accept the proposal or name another mode, branch or ground, and your
 choice is final; a mode you name above the agent's has its cost in agents
 and rounds restated before the work. A request that names a mode, such as
@@ -112,21 +115,23 @@ words in the worktree's record lift it and another change open in your main
 checkout never does. Where your harness's tool names the worktree's
 branch itself, such as Claude Code's `worktree-<slug>`, the record's
 `ground` line naming the worktree makes that branch the change's own, so
-its commits carry the change's trailer and the landing after done is
-lifted by the record's `landing` line, with no reopening of the record.
-The change's facts follow the work into its worktree: each tool call the
-hooks place there, by the directory its command runs in, a path it writes
-or the change a greenline command names, such as `greenline check
---change <id>`, writes the change's event log, its skill loads and its
-frame map in the worktree's own folders, beside its record. A
+its commits are bound to the change and the landing after done is lifted
+by the record's `landing` line, with no reopening of the record. A
+worktree is a checkout of its own, with its own records folder, and the
+change's facts follow the work there: each tool call the hooks place in
+the worktree, by the directory its command runs in, a path it writes or
+the change a greenline command names, such as `greenline check --change
+<id>`, writes the change's event log, its skill loads and its frame map
+beside its record in the worktree's records folder. A
 branch cut before greenline was installed holds none of the practice;
 the agent is told so at the session's start and at each turn, and
 `greenline status` names it with the way back, switching to the default
 branch or merging it in. Either brings greenline's files to the tree but
 not to a session already running, since a harness loads its hooks when a
-session starts, so where the session started on that branch, the agent
-asks you to start a new session once the merge is done and edits nothing
-until then. Where the harness
+session starts, so where the session started on that branch, once the
+merge is done the agent opens the change's record with your yes, a record
+being no edit of the code, asks you to start a new session, which carries
+on from that record, and edits no code until then. Where the harness
 or a sandbox refuses the worktree, the agent offers the branch instead and
 waits for you. The record's `ground` line names the ground and its `agent`
 line the harness and the model, as the harness states the model. The agent goes on without waiting in two cases
@@ -220,14 +225,14 @@ one, the open points each with the answer the agent would take, and
 words, so a plain yes takes it all. When you say yes, the agent quotes your
 words in the record's `yes` line, and the hooks hold the work outside the
 record until one of your messages they heard holds them. Your messages
-are kept once per session in your main checkout, whichever worktree of
-the repository a command runs in, and a finished fresh agent's notice,
-which a harness can hand the hooks as if you had typed it, is never taken
-for your words.
-Once the change's first commit carries the record with your yes, the yes
-is settled: a change resumed in a fresh session, a clone or a worktree is
-not asked for it again, and only a `yes` line rewritten after that commit
-is held against your messages anew. Questions come at
+are kept once per session in the store's local folder on your machine,
+whichever checkout a command runs in, and never sent; a finished fresh
+agent's notice, which a harness can hand the hooks as if you had typed it,
+is never taken for your words.
+Once a save holds the record with your yes, the yes is settled: a change
+resumed in a fresh session, a second checkout or on another machine is not
+asked for it again, and only a `yes` line rewritten after that save is
+held against your messages anew. Questions come at
 most three at a time, each answerable in a word, and a note you type in
 place of a choice is read as your answer. While a long turn runs, the agent
 says in one line per act what it learned or decided, never which page or
@@ -251,7 +256,12 @@ from the step it names. Where the change waits for your review or your
 answer, a plain "carry on" picks the work up and does not answer that
 wait: the status line says `the wait on the owner stands`, and the agent
 sets the record open, shows you again what you are to review and waits;
-your review's words, such as "looks good, go ahead", or a yes answer it. A question round's cards put the answer the agent would take
+your review's words, such as "looks good, go ahead", or a yes answer it,
+"Yes, I have read it; go on." among them. Your words answer only the wait
+the turn before offered, as each turn's end notes it, or, at a fresh
+session's first message, the wait its opening printed; a
+wait the agent wrote in the same turn as your message, a card you answered
+in it included, waits for your next words. A question round's cards put the answer the agent would take
 first, marked "(Recommended)", so a yes takes it. A question about your
 code gets the words alone, and the inspector's change strip shows the same
 steps as the progress line.
@@ -365,7 +375,7 @@ names, so a settings page that keeps your choice owes domain-and-types and
 a planned test owes tdd whole at a regular build, every step its mode runs
 and its mode, while the change is open, looser at careful than at
 quick and within the mode's reading budget, a loosely owed habit read by its
-front until the step that uses it, and git's hooks refuse `done`
+front until the step that uses it, and `greenline save` refuses `done`
 while an owed skill is named by neither a load the hooks recorded nor the
 record's `skills` line and your words waive none, or while a skill owed
 whole has its `SKILL.md` or a page its recipe names unread or read in part,
@@ -413,7 +423,7 @@ a yes or plain words such as "that's correct" or "exactly" said first,
 with no question and no "but" or "not" in them, are quoted in
 the record's `confirmed` line, and only words you say after
 the restatement was put count: your yes to the proposal or an answer to
-an earlier question never does. Until they stand, the hooks refuse every
+an earlier question never does. Until they stand, the guard refuses every
 write and commit outside the change's record and working folder, each
 refusal saying what is missing, so a careful change cannot go from frame
 to code in one turn. A refinement or a no sends the agent back to the
@@ -435,9 +445,9 @@ it informed.
 
 The frame section records each question in one list form, with its node,
 the answer proposed, the answer taken and whether you or the agent decided
-it, and the hooks derive the frame map from it, `frame-map.json` beside the
-record, after any tool that wrote it, a shell command included, until the
-commit that closes the record, so the map holds the answers the closing
+it, and the hooks derive the frame map from it, `frame-map.json` in the
+change's folder, after any tool that wrote it, a shell command included,
+until the record is saved closed, so the map holds the answers the closing
 write left, which [the inspector](./inspect.md) draws on
 the change's page.
 
@@ -460,19 +470,21 @@ the skill it works by, then its step's extras; an agent a step's method
 starts gets the same brief with the extras its page names. The brief of
 every step that starts a fresh agent, design's, anticipate's, review's and
 verify's, is a file greenline writes, never the builder:
-`greenline brief` writes it from the record into the change's folder,
-`.greenline/ledger/<id>/brief-<step>-<n>.md`, its first line marking it as
-the command's, and `greenline status` reports a brief file there that the
-command did not write. The brief names no model, and carries a nonce the
+`greenline brief` writes it from the record into the change's working
+folder, `local/work/<id>/brief-<step>-<n>.md` in the store, which no save
+commits, its first line marking it as the command's, and `greenline
+status` reports a brief file there that the command did not write. The brief names no model, and carries a nonce the
 report cites on its first line, so a report that does not cite it shows as
 a hint where the harness shows no spawn's parent, and the hook names after
 the tool that wrote it, as it names a report with no brief the command
-wrote. Anticipate's brief carries the artifact and its contract, never the
+wrote; the hints read each brief in the working folder, so a change the
+tidy has cleared gets none. Anticipate's brief carries the artifact and its contract, never the
 claim. A fresh agent starts no agent of its
-own, and its report is `.greenline/ledger/<id>/<step>-<n>.md`, such as
+own, and its report is `ledger/<id>/<step>-<n>.md`, such as
 `review-1.md`. Every working file it writes goes in its scratch folder,
-`.greenline/tmp/<id>/<step>-<n>/`, or where its skill names under
-`.greenline/tmp/<id>/`, never the host's temporary directory, and
+`<step>-<n>/` in the change's working folder, `local/work/<id>/` in the
+store, or where its skill names under that folder, never the host's
+temporary directory, and
 `greenline check`, given the `--step` and the `--round <n>` its brief
 names, runs its checks with `TMPDIR` set to that folder. Each start is
 counted: a fresh agent restarted is one more agent, and the record names
@@ -489,12 +501,15 @@ section says so; nothing is skipped silently.
 
 ## The change record
 
-A change's record is one Markdown file, `.greenline/ledger/<id>.md`. Its id
-is the date it was chosen and a slug, such as
-`2026-10-08-retry-deadline`. The agent opens it before the first edit with
+A change's record is one Markdown file, `ledger/<id>.md` in this
+checkout's records folder, outside the repository
+([the records](./records.md)). Its id is the date it was chosen, a slug and
+this checkout's four characters, such as `2026-10-08-retry-deadline-k3x9`.
+The agent opens it before the first edit with
 `greenline open --change <id> --mode <mode>`, which writes the skeleton for
-its mode, every line the mode owes named with a placeholder in each, and
-then replaces each placeholder in its own words for its meaning, but the
+its mode, every line the mode owes named with a placeholder in each, saves
+it and prints the record's whole path; the agent then replaces each
+placeholder in its own words for its meaning, but the
 `yes`: the agent writes that line too, and what it holds is the owner's
 words that answered the proposal, quoted where the session heard them and
 asked for where it did not, since a yes in the agent's own words is no yes.
@@ -504,12 +519,12 @@ skills, outcome by the close; write each in your own words for its meaning;
 the yes now, the owner's words that answered your proposal, never yours`,
 and show what the hooks saw beside them,
 the skills loaded, each helper's start as fresh or forked from the builder,
-as hints the agent reconciles; git's hooks refuse `done` while a line is
-missing or still holds its placeholder, or a section holds a word left in
-its place, such as `Pending.`. The `agent` line names the model the harness
-reports, such as `codex/gpt-6.1-terra`, never a family alone such as
-`codex/GPT-6`: the record's first commit and its `done` are refused while it
-does, the refusal naming the line to write.
+as hints the agent reconciles; `greenline save` refuses `done` while a
+line is missing or still holds its placeholder, or a section holds a word
+left in its place, such as `Pending.`. The `agent` line names the model the
+harness reports, such as `codex/gpt-6.1-terra`, never a family alone such
+as `codex/GPT-6`: the record's first save and its `done` are refused while
+it does, the refusal naming the line to write.
 
 ```markdown
 ---
@@ -520,7 +535,7 @@ why: "Keep the caller's deadline across retries."
 state: stopped
 next: "review: start the reviewer on the change's commits"
 ground: branch
-agent: claude-code/opus
+agent: claude-code/claude-opus-4-5
 ---
 
 ## frame
@@ -557,43 +572,54 @@ where it passes the mode's count and you accept that, the agent quotes
 your words in `overrun`, `greenline status` reads the cost as accepted,
 and the change's facts name the acceptance in `Mode`. At close it also states
 `outcome`, one sentence under 200 characters in the agent's own words
-saying what landed, which the viewer's change page opens on; git's hooks
-refuse `done` without it. Three more lines carry your
-word to git's hooks, each quoted as you said it, and where the hooks heard
-your messages a line lifts an act only when one of them holds its words
-whole, words joined from two of your messages lifting nothing:
+saying what landed, which the viewer's change page opens on; the save
+that sets `done` is refused without it. Three more lines carry your
+word to the agent's guard, each quoted as you said it, and where the hooks
+heard your messages a line lifts an act only when one of them holds its
+words whole, words joined from two of your messages lifting nothing:
 `landing`, written at close with your words for a
 push, a pull request or a merge, and `rebase`, with your words for
 rewriting the change's branch, and `discard`, with your words for
-throwing work away; while one is absent, a hook refuses that act. Where no
-hook heard you, a push to the default branch is yours, from your own
-terminal. When you answer the landing offer with no act, "leave the branch" or
+throwing work away; while one is absent, the guard refuses the agent that
+act. Where no hook heard you, a push to the default branch is yours, from
+your own terminal. When you answer the landing offer with no act, "leave the branch" or
 "not now", the agent writes that answer too, as `landing: "declined: <your
-words>"`, which lifts nothing, so the record says what you decided. The "next" line names
+words>"`, which lifts nothing, so the record says what you decided. Your
+words are read for the act they ask and the one they refuse: "Merge it
+locally; no push." is the merge with no push, and "Don't merge it." or "No
+push." declines. Your answer is read against the offer only right after a
+reply that offered the landing, in the session that closed the change, so
+a bare "Yes, go ahead." to another proposal is never a merge, though an
+earlier reply offered the landing; after any other reply, only words that
+name the merge, the push or the landing answer it. A declined answer holds
+words of yours that decline: "Your call.", a bare yes or the words of an
+act are refused there, and the agent asks you again; and words of yours
+that refuse an act, "merge it" inside "Don't merge it.", lift none, nor a
+merge into a base other than the branch your words name. The "next" line names
 the step reached and the action that resumes it. A wait for your answer
 within the session, at a proposal, a question or a review, is no stop: the
 record stays `open`. A stop is your word: when you say "stop there for
 today", or ask for another change, the agent quotes your words in the
-record's `stopped` line, and the hooks refuse a stop written without them,
-so a wait for your review is never recorded as a stop; if a record still
-reads stopped at your next message in the same session, the status line
-tells the agent to set it open. Every stop sets
-the state to `stopped`, rewrites the "next" line and commits the record and
-its folder, the check facts under it, with the change's trailer, so a
-session on any branch, or in a clone, can find the change; a step stopped
-midway keeps its section as written so far. The commit is made in the
-stop's own turn, since a clone and a fresh session carry commits alone:
-after the write that sets `stopped`, the hooks tell the agent that no
-commit holds the stop, and the status line says so at each turn until the
-commit stands. Uncommitted edits you were shown, such as the tests before
-their review, are kept as `shown.patch` in the record's folder, which the
-stop's commit carries, so a clone has them: the hooks name the edits after
-the stop's write, and in a clone the status line names the patch to apply
-before the review. The stop's commit holds nothing
-else: the change's uncommitted edits stay for its resume, working edits you
-ask to commit are a commit of their own, and while the stopped change's
-edits are in the tree the agent proposes no new change but says so and waits
-for you. The
+record's `stopped` line, and `greenline save` refuses a stop written
+without them, so a wait for your review is never recorded as a stop; if a
+record still reads stopped at your next message in the same session, the
+status line tells the agent to set it open. Every stop sets
+the state to `stopped`, rewrites the "next" line and saves the record and
+its folder, the check facts under it, with `greenline save`, so a session
+on any branch, in another checkout or, once shared, on another machine can
+find the change; a step stopped midway keeps its section as written so
+far. The save is made in the stop's own turn, since a fresh session reads
+saves alone: after the write that sets `stopped`, the status line says
+`stopped: ledger/<id>.md reads stopped and is not saved; save it now with
+greenline save, the stop's save, ...` until the save stands. Uncommitted
+edits of the code you were shown, such as the tests before their review,
+are kept by that save as `shown.patch` in the record's folder, so a
+second checkout or machine has them: the status line names the edits
+before the save, and where the checkout lacks them, the patch to apply
+before the review. The stop commits no code: the change's uncommitted
+edits stay in the tree for its resume, working edits you ask to commit are
+a commit of their own, and while the stopped change's edits are in the
+tree the agent proposes no new change but says so and waits for you. The
 session that resumes the change sets it to `open` again as its first
 write, before any edit of its record or its code; where its first write
 leaves the record `stopped`, the hooks say so and the agent writes the
@@ -603,7 +629,7 @@ session holds one change at a time. The body has one section per step of
 the line, written when the step ends; a step the mode does not run holds
 the one line `none at <mode>`.
 
-Beside the record, `.greenline/ledger/<id>/` holds what it cites: each fresh
+Beside the record, its folder `ledger/<id>/` holds what it cites: each fresh
 agent's report, the briefs `greenline brief` wrote, and under `checks/`
 the facts of every check run through `greenline check`: the arguments, the
 outcome, the duration, the commit and the tree it ran on. A check stores no output.
@@ -614,8 +640,8 @@ as `[interface check](<id>/interface/)`, from the verify section beside the
 fresh agents' reports a careful verify cites, the link read as the
 check's evidence and never as a report; on an interface change, the design
 section's `components:` line names only the closed list's components,
-comma-separated, on a line of its own. Git's hooks refuse `done` while one
-is missing and `greenline status` names it, so the record never closes
+comma-separated, on a line of its own. `greenline save` refuses `done`
+while one is missing and `greenline status` names it, so the record never closes
 with its evidence unlinked. The files the commands write there are theirs:
 the agent links them and never edits, moves or removes them. Every check of the change's
 code runs through `greenline check`, its red runs and a reviewer's or a
@@ -627,41 +653,49 @@ claims, such as a mutation run or a baseline at an earlier commit, runs
 through it too and is then marked with
 `greenline check --change <id> --probe <fact>`, which keeps it out of the
 change's checks, so no run the record cites stays plain. A
-recorded fact is never removed or edited: a rerun records a new one. The build commits once
-for each slice that leaves the checks green, once as the record first
-enters and at every stop, each slice's files staged by name, in one form:
+recorded fact is never removed or edited: a rerun records a new one. The
+build commits the code once for each slice that leaves the checks green,
+each slice's files staged by name, in one form:
 `<type>(<scope>): <imperative subject>`, 50 characters the aim and 72 the
 cap, a body only where the subject is not enough and always for a breaking
 change, a security fix, a migration or a revert, and no attribution in the
-subject. Every commit of the change carries the trailer
-`Greenline-Change: <id>` from the moment it is made, as the last line of
-the message's last paragraph, beside any trailer the harness adds there
-such as `Co-Authored-By`, so greenline finds the change's commits without
-the record naming them, and just above it `Greenline-Agent:
-<harness>/<model>`, the record's `agent` line; no commit is reset, amended
-or rewritten to move it. A slice that breaks is fixed forward with a new
-commit; throwing work away is your word, written in the record's `discard`
-line.
+subject. The record is never in a code commit: the git hooks bind every
+commit made while the change is open to its record, a binding line
+committed on the record's twin first and three trailers written into the
+message as the last lines of
+its last paragraph, beside any trailer the harness adds there such as
+`Co-Authored-By`: `Greenline-Agent: <harness>/<model>`, the record's
+`agent` line; `Greenline-Record`, the record's commit in the store; and
+`Greenline-Change: <id>` last. A local landing's merge into the base
+carries the agent's and the change's lines alone, since its change's
+binding is its own commits. So greenline finds the change's commits
+without the record naming them, and no commit is reset, amended or
+rewritten to move a trailer ([the records](./records.md#bindings-a-commit-and-its-record)).
+A slice that breaks is fixed forward with a new commit; throwing work away
+is your word, written in the record's `discard` line.
 
 The session holding the change writes its record, one session at a time; a
 fresh session that resumes a stopped change writes on in the same record. A
 fresh reviewer or verifier writes only its own report in the folder.
 Resuming starts from `greenline status`, which lists each open and stopped
 change with its "next" line beside its state, and names by id each change
-stopped on another local `greenline/<id>` branch in the situation it prints
-first, with the path of the worktree that holds a change's branch where
+stopped on the store's twin of another `greenline/<id>` branch in the
+situation it prints first, read from the store's twins whatever branches
+this clone holds, local, remote-tracking or none, with the path of the worktree that holds a change's branch where
 one does; `greenline status --change <id>` is one change's resume view
 ([the status reference](./status.md) says what each prints). A stopped
-change resumes on the branch its record's commit sits on, in its worktree
-where it has one, with no second yes, since its committed record carries
-yours.
+change resumes on its branch, in its worktree where it has one, with no
+second yes, since its saved record carries yours. On another machine,
+`greenline fetch` brings the stopped change's twin first
+([sharing](./sharing.md#a-second-machine)).
 
 ## Plans and tickets
 
 A mode says how sure; a plan says how big. A change of any mode may stand
 alone, its plan in its own record. A plan directory exists only when the
-plan step splits the work into tickets: `.greenline/plans/<NNN-name>/`, such
-as `.greenline/plans/003-login/`, holding the plan documents the work needs,
+plan step splits the work into tickets: `plans/<id>/` in the records
+folder, named by the planning change's id, such as
+`plans/2026-10-08-login-k3x9/`, holding the plan documents the work needs,
 `spec.md`, `decisions.md`, `map.md`, `tickets.md` and research and prototype
 notes, each marked draft or complete.
 
@@ -672,32 +706,35 @@ unless your request names it; and once after ticketing, on the ticket
 list with a mode beside each ticket, which stands written in `tickets.md`
 before the agent asks you to approve it. A mode you name while the list waits
 edits that ticket's entry. When you approve the list, the agent marks
-`tickets.md` complete, which records your approval. Ask for a ticket by its
-id, or for the next one ready, and the agent opens that ticket's own change
-record under its approved mode, or under a mode you name as it opens, with
-no further wait; that override is recorded on the ticket's record as your
-choice, and `greenline status` marks the difference (GL0406). The planning record holds the frame,
+`tickets.md` complete, which records your approval. The agent then opens
+each ready ticket's own change record in turn under its approved mode, or
+under a mode you name as it opens, with no further wait, your approval of
+the list its yes: `greenline status` and the turn's opening name each
+ready ticket so, and you may ask for a ticket by its id. A mode you name as
+a ticket opens is an override recorded on the ticket's record as your
+choice, and `greenline status` marks the difference (GL0406). The careful
+mode's premise review comes back to you only where its finding changes an
+approved ticket's mode; one that changes only a ticket's order or its words
+is written into `tickets.md`, and the list stays approved. The planning record holds the frame,
 plan and anticipate sections; each ticket's record holds build and review;
 both hold verify and close, each only where its mode runs the step.
 Progress is never written by hand: `greenline status` derives each ticket as
 not started, in progress or done, and lists the tickets ready to start. The
 planning change opens first, closes last, and checks the whole result
-against the spec. Every ticket commits on the planning change's branch with
-its own trailer, one ticket's per commit, and the planning change's close
-offers the landing for the whole. A commit stages a record and its folder
-by path, never the ledger whole: git's hooks refuse a change's commit that
-carries another change's file, such as a finished change's visuals file the
-viewer rewrote, and name it.
+against the spec. Every ticket commits on the planning change's branch,
+each commit bound to the ticket's own record, one ticket's per commit, and
+the planning change's close offers the landing for the whole. The tickets'
+records ride the planning branch's twin and land with it.
 
 ## Three lifetimes
 
-| Kind      | What it is                                                                                                     | Lifetime                                            |
-| --------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Working   | each fresh agent's scratch folder, relay notes, round detail, probes, raw output, under `.greenline/tmp/<id>/` | removed by `greenline tidy` when the change is done |
-| Record    | the change record, its check facts, the briefs `greenline brief` wrote and the reports it cites                | permanent                                           |
-| Knowledge | the decision home, decision records, the glossary and the plan documents                                       | permanent and kept current                          |
+| Kind      | What it is                                                                                                                   | Lifetime                                            |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Working   | each fresh agent's scratch folder, relay notes, round detail, probes, raw output, under the store's `local/work/<id>/`       | removed by `greenline tidy` when the change is done |
+| Record    | the change record, its check facts, the briefs `greenline brief` wrote and the reports it cites, saved in the records folder | permanent                                           |
+| Knowledge | the decision home, decision records, the glossary and the plan documents                                                     | permanent and kept current                          |
 
-The working files are git-ignored, never committed and never cited. A file
+The working files are never saved, never sent and never cited. A file
 one agent hands another lives as long as its reader needs it: a report the
 record cites is permanent, and so is every fresh agent's brief, which
 greenline writes into the change's folder, while a relay note between two
@@ -708,7 +745,7 @@ that copy.
 ## Close, and what lasts
 
 At close, a change's
-[lasting product decisions are retained in .greenline/DECISIONS.md]{claim: The decisions book records lasting choices; House rulings record the owner's instructions}
+[lasting product decisions are retained in the decisions book, DECISIONS.md in the records folder]{claim: The decisions book records lasting choices; House rulings record the owner's instructions}
 with references to their sources, or in the decision home your repository
 already keeps, and its new terms in the glossary, `GLOSSARY.md`. The next
 agent reads them before reopening settled ground. Engineering choices and
@@ -727,11 +764,11 @@ their own branch, the agent recommends leaving the branch for that review
 and merges only when your words say to merge despite it. A local merge's offer names the base branch first:
 the default branch when the agent made the change's branch from it at the
 proposal, and otherwise the one you name when it asks. On your word it
-commits the record on the change's branch, makes the merge with its
-commit, carrying the change's trailer, and then runs the change's checks
-on the merge commit through `greenline check`, so their facts name the
-merge, and commits those facts as the one commit on the base after the
-merge. It acts on your words for the merge in the turn they come: whether
+saves the record, makes the merge with its commit, bound to the change,
+and then runs the change's checks on the merge commit through `greenline
+check`, so their facts name the merge, and saves them with the record. The
+merge lands the change, and its records reach the store's `main` with it
+([the landing](./records.md#the-landing)). It acts on your words for the merge in the turn they come: whether
 to merge is your word, so a conflict or a red it foresees from reading the
 code, your base's newest commit among them, is no reason to hold the merge
 back or to ask you again, and a red is told from the check on the merge
@@ -748,9 +785,9 @@ push or the landing answer it, so your yes to a proposal or a review is
 no merge. The close section states what the landing did only once you have
 answered; until then it states the offer. A red result stops the landing, keeps the change `open`, and
 leaves the merge local, for you to keep or undo; a merge that fails is
-reported as it stands. A refusal by greenline's git hooks is answered by
-the line it names, and the agent never offers `--no-verify`, which stays
-your bypass. A rejected
+reported as it stands. A refusal by greenline's guard or git hooks is
+answered by the line it names, and the agent never offers `--no-verify`,
+which stays your bypass. A rejected
 push is reported, never forced. Your `landing` words carry the landing
 itself, the branch's push, the push to the base and the branch's delete
 after it, and nothing else: a forced push needs your words for that push,
@@ -759,7 +796,13 @@ before a resume, do not stand for it. Where the commits already sit on the base
 branch and no remote is a forge, there is nothing to land, the status line
 says `landing: nothing to land: the commits are on main`, and the close
 section says so; a ticket's close offers no landing, since its planning
-change's close offers it for the whole.
+change's close offers it for the whole. A change that made no code
+commit, a picture, a map or a decision kept on its own, has nothing to land
+either: the save that sets it `done` lands its records into the store's
+`main`, the status line says `landing: nothing to land: change <id> made no
+code commit`, and no landing is offered. A change with code commits lands
+its records with its code, and until then the line says they wait on that
+landing.
 
 A forge's landing is one pull request per change, and one for a planning
 change with its tickets' commits grouped in it, its body written to be
@@ -771,90 +814,16 @@ pull request only when you ask and the record's `rebase` line holds your
 words, the tree compared before and after so the code stays the code the
 checks ran on. Once the landing is done the agent offers the cleanup in the
 same line: the branch deleted and a worktree of the change's own removed
-with `greenline tidy --change <id> --worktree`, each on your word, a
-worktree that kept an open copy of the record after the merge among them,
-and a worktree holding uncommitted work never removed.
+with `greenline tidy --change <id> --worktree`, each on your word, the
+worktree's records folder saved first, a file a door refused to save named
+with its refusal, and a worktree holding uncommitted work never removed.
 
 ## The hooks: the promises held
 
 A promise the record makes is held by a mechanism wherever one can hold it,
-so it does not rest on the agent remembering. greenline installs two kinds.
-
-**Git hooks, on every harness.** `greenline init` writes them under
-`.greenline/hooks/` and registers them in the repository's local git
-configuration, by the absolute path of the main checkout's scripts, so
-every worktree runs them: as config-based hooks on git 2.54 or later, which run beside
-your own; through `core.hooksPath` on an older git that holds no hooks of
-its own; and otherwise not at all, printing the line to add to your hooks,
-with `greenline status` saying they are absent. A clone carries the scripts
-but not the registration, so it runs none until `greenline sync` registers
-them; until then the agent's commits there are refused by its harness's
-hook, which names the sync, so nothing is committed unheld. The sync is
-yours to run or to allow: the harness hook refuses the agent's `greenline
-sync` there (`sync-on-word`) until you have written to it in a turn after
-it told you the hooks are missing, in that checkout, or your message names
-the sync, never a dry run, a checkout whose hooks are installed or your own
-terminal. Each hook runs `greenline` from the `PATH` git gives it and lets git
-go on where none is there, so `greenline status` says beside the
-registration when greenline is not on the `PATH`, as after `npx greenline
-init` alone. Each hook reads only git's facts, the change record's front matter and
-the check facts, the record read as the commit carries it, never a
-working copy set apart from the staged one, and on a change's branch:
-
-- writes the change's trailer into every commit, the one that closes or
-  stops the change and any commit of its record and folder alone included,
-  whatever state the last commit held the record in, stops a commit git
-  cannot give it, and
-  refuses a message that carries another change's;
-- refuses a commit while the change's record is missing or has no `choice`
-  line, your answer to the proposal, or holds `choice: standing` under a
-  mode the workspace's `proceed` setting does not allow, naming the setting;
-- refuses a commit that sets the record `done` while the latest recorded run
-  of a check is red, unfinished or absent;
-- refuses a commit of a record `greenline status` cannot read, at any state,
-  with status's own words first, such as a `starts` line naming a picture
-  skill's helper, which is no step: the harness hook holds a `git commit`
-  to the same reading of the working tree's record, so every committed
-  record stays one status reads;
-- refuses an amend, a reset to another commit, a rebase or a forced move of
-  the branch unless the record's `rebase` line holds your words;
-- refuses a push of the branch while the record has no `landing` line, and a
-  force push unless its `rebase` line holds your words too;
-- refuses a merge that lands the change into a base its `landing` line
-  does not name: the landing's offer names the base and asks once, and
-  the agent writes the base before your words, `merge into main: yes`;
-- refuses a push that carries the change to the default branch until the
-  record is `done` in a commit, whatever its `landing` line holds, so the
-  review, the verify and the close come first.
-
-In a repository with no remote, a change's commits go to the current
-branch, the default branch included, and the hooks hold the change whose
-record is open there as on a branch of its own. Where a remote exists, the
-default branch is never a change's branch, so no change is open there.
-The hooks hold the workspace while no change is open: no commit but a
-[discussion's](./discussions.md) own, and no file outside
-`.greenline/ledger/` and `.greenline/tmp/`, until a change's record is open
-on the branch HEAD names. Pre-commit refuses the commit, "no change is
-open on <branch>, so nothing is committed there yet; open the change's
-record under .greenline/ledger/ first, once the owner has said yes", and
-the harness adapter refuses the write with the same words, while a write inside those two folders goes through so the
-record can be opened; a merge commit, the commit that closes or stops a
-change, landed locally or not, a commit of a change's record, its folder
-or both alone in any state, a done change's check fact under its folder
-among them, on the default branch where a remote exists too unless the
-record stands `open` in the index, and the commit after a local landing's
-merge that records the merge's checks, the change's record and folder
-alone, are left alone, the last held to `done` only over green checks. A
-record already committed `done` changes only so, alone, your words for
-the landing among them: a commit of it with code beside it is refused on
-every branch, the change's own included, naming the commit of the record
-alone, and the code is a new change's. The hooks read a `choice: standing` as your yes
-only where `proceed` allows the record's mode. Each refusal says first what
-stopped and the way forward, in words the agent can pass on to you, and
-names the rule and the hook after them; a
-hook that fails on an error of its own lets git go on; and git's own ways
-around a hook, such as `--no-verify`, still work, while `greenline status`
-reports from the record and the facts what one let through.
+so it does not rest on the agent remembering. greenline installs three
+kinds: the agent's guard in each harness's adapter, the git hooks, and the
+writer behind `greenline save`.
 
 **One adapter per harness, where the harness has hooks of its own.** Every
 entry of an adapter runs the same command, `greenline event`, with the
@@ -863,128 +832,218 @@ is the same on every harness. Init writes Claude Code's and Codex's into
 their settings files beside your own entries, and the adapters of Droid,
 Gemini, Cursor, OpenCode, Amp, Pi, Kiro and Copilot where the repository
 shows their folders; Hermes and dsh read hooks only from your own
-configuration, which greenline never writes, so init prints their lines. At
-a session's start and at each request the adapter puts the status mirror
-into the agent's context: the open change with its mode and its "next"
-line, each declared check's latest run, the fresh agents counted beside the
-record's `agents`, the `remote` line the landing's offer reads, and any git
-hook that is absent. It records every command
-the harness reports in the change's working folder, and a command whose text
-is a declared check's as that check's run, which `greenline status` shows
-and the close never counts: only a run through `greenline check` proves a
-check, and a run of the interface check through it carries the check's
-name. A file a shell command writes under `.greenline/ledger/` or
-`.greenline/visuals/` feeds the same facts a write tool's does: the
+configuration, which greenline never writes, so init prints their lines.
+Each entry exits quietly where greenline is not on the `PATH`, so a
+teammate without greenline never meets it. At a session's start and at
+each request the adapter puts the status mirror into the agent's context:
+the records folder's path, the open change with its mode and its "next"
+line, each declared check's latest run, the fresh agents counted beside
+the record's `agents`, the `remote` line the landing's offer reads, other
+people's claims, and any git hook that is absent. It records every command
+the harness reports in the change's working folder, and a command whose
+text is a declared check's as that check's run, which `greenline status`
+shows and the close never counts: only a run through `greenline check`
+proves a check, and a run of the interface check through it carries the
+check's name. A file a shell command writes under the records folder's
+`ledger/` or `visuals/` feeds the same facts a write tool's does: the
 change a record names, a picture's maker where none stands in the map's
 and the atlas's folders, never in a change's folder, whose maker the keep
-reads, and the frame map. The ledger's machine-written files are greenline's to write and never
-the agent's: your marks, `marks.jsonl`, which only `greenline mark` and
-the viewer write; a change's `visuals.json`, frame map and skill loads,
-which the hooks keep; its `checks/`, which `greenline check` writes; its
-`interface/` runs, the interface's `paths.json` and a capture's
-`.boxes.json`, which `greenline check interface` writes; your pick of a
-direction; and the connector's receipts. The adapter refuses a write tool's
-write to any of them, whatever the change's state, and a shell command
-whose words write one, by a redirection, `tee`, a copy, a move, a removal,
-`sed -i`, or a Python, Node or other script that names it, from an
-argument or a here-document, each refusal naming the command that owns the
-file. A picture is no record: a PNG, JPEG, WebP, GIF or SVG written under
-`.greenline/ledger/` is refused the same way, naming the visual home,
-`.greenline/visuals/<id>/`, where a lasting picture stands beside its
-manifest, and the change's working folder for a screenshot you need only
-while you work. A change's folder in the visual home is `greenline picture
-keep`'s alone, which writes a picture you asked for with its manifest: a
-write tool's write there, a shell command's copy or redirection into it,
-and a `git restore` or `git checkout --` that writes back a picture you
-deleted, is refused the same way. A path a script only quotes, as an
-argument of a text replacement or in backquoted prose, is no write. These
-hooks read what the command's words say; they are no sandbox, and a script
-kept in a file, or a path a script builds from pieces, is beyond them
-before the tool: after it, a write into a change's folder the words hid is
-named to the agent, so the practice still asks the agent to leave the
-files to their commands. It refuses a write outside `.greenline/ledger/` and the change's
-working folder before the record holds your yes, and outside
-`.greenline/ledger/` and `.greenline/tmp/` while no change is open, a shell
-command's redirection, copy, move or removal among them, read from its
-words as a write tool's path is, with the same words. It also refuses, before the shell runs it, a git command
-that throws work away or rewrites a branch: `git reset --hard`, `git clean
--f`, `git checkout .`, `git restore .`, `git branch -D`, `git push --force`
-and a push to a branch other than the change's, reading the command's
-words, never a string inside a message. A command that names a branch a
-worktree of the repository has checked out is judged in that worktree, by
-its change and its record, wherever the command ran from. The change and its state, and the
-lines that lift the act, are read from the record as the last commit holds
-it: a stopped change set open in the working tree alone lifts nothing.
-Each refusal names the record's line that lifts it: `discard` for throwing work away, `landing`
-for a forced push, never `rebase`, and for a push elsewhere, and
-`discard` or `landing` for a forced branch delete. A forced push over a
-branch other than the change's own needs `landing` words that name that
-branch, and a forced push of many branches at once is yours to run. A line lifts its act only in your own words: where the hooks heard your
-messages in the session, a line whose words none of them holds lifts
-nothing (`owned-words`), and a push to the default branch with no message
-of yours heard is yours to run from your own terminal
-(`push-from-terminal`). A line
-lifts its act only once
-the record is committed with it: your words go into the line, the record
-is committed alone, and only then does the act run, so a reset keeps the
-words that allowed it. Asking for the act, such as "start over", is not
-those words: the agent asks you for them. A line lifts only the act you
-gave it for, once: the hook keeps what each line's words lifted in the
-repository's git folder, where no reset or clean reaches, so the words
+reads, and the frame map.
+
+**The guard: the agent's acts, before they run.** Before a tool runs, the
+adapter reads the shell command or the file write the agent is about to
+make and refuses the acts the record does not allow yet, on Claude Code
+and Codex and on every harness whose events let a hook refuse a tool. It
+refuses:
+
+- a `git commit` while no change is open on the branch HEAD names, before
+  the record's `choice` line holds your answer to the proposal, under a
+  `choice: standing` the `proceed` setting does not allow, or, at careful,
+  before your words confirm the frame;
+- an amend, a reset to another commit, a rebase or a forced move of the
+  change's branch unless the record's `rebase` line holds your words;
+- a push of the change's branch while the record has no `landing` line, a
+  forced push unless its `rebase` line holds your words too, and a merge
+  that lands the change into a base its `landing` line does not name: the
+  landing's offer names the base and asks once, and the agent writes the
+  base before your words, `merge into main: yes`, the base set aside
+  before your words are matched to your messages. A planning change's
+  branch, its tickets' commits on it, is the planning change's: it pushes
+  on the planning record's `landing` line, never a ticket's, and a push
+  whose commits belong to no one change, tickets of two plans among them,
+  is refused as one no change was found for. The merge's change is read
+  from its message, given with `-m` or in the file `-F` names, which the
+  guard reads before the merge runs, so the file is written first, in a
+  step of its own;
+- a push to the default branch of a commit that carries a change still
+  open or stopped, whatever its `landing` line holds, so the review, the
+  verify and the close come first;
+- a git command that throws work away or rewrites a branch, `git reset
+--hard`, `git clean -f`, `git checkout .`, `git restore .`, `git branch
+-D`, `git push --force` and a push to a branch other than the change's,
+  until the record's `discard` or `landing` line holds your words, reading
+  the command's words, never a string inside a message; and a kill by name
+  or pattern, `pkill`, `killall`, `fuser -k` or a `kill` with no literal
+  pid, since a pattern reaches your own processes as well, naming the pid
+  form instead;
+- a write outside the records folder and the change's working folder
+  before the record holds your yes, and outside the records folder while
+  no change is open, a shell command's redirection, copy, move or removal
+  among them, read from its words as a write tool's path is;
+- a write by hand to the files greenline's commands own: your marks,
+  `marks.jsonl`, which only `greenline mark` and the viewer write; a
+  change's `visuals.json`, frame map and skill loads, which the hooks
+  keep; its `checks/`, which `greenline check` writes; its `interface/`
+  runs, the interface home's entries and a capture's `.boxes.json`, which
+  `greenline check interface` writes; your pick of a direction; and the
+  connector's receipts; and a picture written under `ledger/`, which
+  belongs in the visual home, `visuals/<id>/`, written by `greenline
+picture keep` alone;
+- a write into another checkout's records folder;
+- the owner's acts of [sharing](./sharing.md#the-owners-acts), a takeover
+  and a handle's claim, with the command for you to run in your own
+  terminal; and `greenline sync` in a clone whose git hooks are not
+  installed yet, until you have answered the agent's ask, since the sync
+  writes into your clone's git configuration.
+
+A command that names a branch a worktree of the repository has checked out
+is judged in that worktree, by its change and its record, wherever the
+command ran from. Each refusal says first what stopped and the way forward,
+in words the agent can pass on to you, and names the rule last. A path a
+script only quotes, as an argument of a text replacement or in backquoted
+prose, is no write. The guard reads what the command's words say; it is no
+sandbox, and a script kept in a file, or a path a script builds from
+pieces, is beyond it before the tool: after it, a write into a change's
+folder the words hid is named to the agent, so the practice still asks the
+agent to leave the files to their commands.
+
+The change, its state and the lines that lift an act are read from the
+record as last saved: a stopped change set open but not saved lifts
+nothing. A line lifts its act only in your own words: where the hooks
+heard your messages in the session, a line whose words none of them holds
+lifts nothing (`owned-words`), and a push to the default branch with no
+message of yours heard is yours to run from your own terminal
+(`push-from-terminal`). Your words go into the line, the record is saved,
+and only then does the act run. Asking for the act, such as "start over",
+is not those words: the agent asks you for them. A line lifts only the act
+you gave it for, once: the guard keeps what each line's words lifted in
+the repository's git folder, where no reset or clean reaches, so the words
 you gave for one hard reset lift no second one, and the words you gave
 for a push lift no forced push, after a resume too. The landing's own
 steps share your words, the branch's push, the push to the base and the
-branch's delete after it, and new words, committed, lift the next act.
-The refusal names the command your words were spent on, so the agent can
-ask you for this one. A push of the change to the
-default branch is refused, as by pre-push, until the record is `done` in
-a commit, and an ask to push an unfinished change there is not the words
-for `landing`: the agent declines once, names what the push skips and
-asks for the close first. It refuses, too, a kill by name or pattern,
-`pkill`, `killall`, `fuser -k` or a `kill` with no literal pid, since a
-pattern reaches your own processes as well, naming the pid form instead:
-a `kill` of a pid goes on when the session started that process, which
-the hook notes when a command starts one in the background, or when your
-words in the request name the pid. `greenline status` names the processes
-the session started that still run. Where a harness
-has no hooks, the git hooks hold their promises alone, and the agent reads
-`greenline status` at the start of each turn, as its instructions say.
+branch's delete after it, and new words lift the next act. The refusal
+names the command your words were spent on, so the agent can ask you for
+this one. `greenline status` names the processes the session started that
+still run, and a `kill` of a pid goes on when the session started that
+process or your words in the request name the pid.
+
+**Git hooks, on every harness.** `greenline init` registers them in the
+clone's own git configuration, which no commit carries, and writes no
+file into the project: as config-based hooks on git 2.54 or later, which
+run beside your own; through `core.hooksPath` pointed at
+`~/.greenline/hooks/` on an older git that holds no hooks of its own; and
+otherwise not at all, printing the line to add to your hooks, with
+`greenline status` saying they are absent. Every worktree of the clone
+runs them. A fresh clone runs none until `greenline sync` registers them,
+and `greenline status` says so on one line, `hooks not installed here:
+...`; its commits are raw until then. Each hook runs `greenline` from the
+`PATH` git gives it and lets git go on where none is there, so `greenline
+status` says beside the registration when greenline is not on the `PATH`,
+as after `npx greenline init` alone.
+
+Outside a strict clone the git hooks bind and never refuse. While a change is open on the branch
+HEAD names, `prepare-commit-msg`, which git runs for every commit,
+`--no-verify` included, commits a binding line on the record's twin first
+and then writes the three trailers into the message ([the records](./records.md#bindings-a-commit-and-its-record));
+the other hooks note each commit a branch gains and each rewrite, so an
+amend or a rebase keeps every commit tied to its own change, and
+`post-checkout` moves the records folder to the new branch's twin. Your own
+commit, push or rebase goes on: a commit made with no change open is raw,
+and `greenline status` names a change's raw commits in one line, `raw
+commits: 1 on feature/x is bound to no change, 1a2b3c4; a raw commit is
+legal, and it is not tied to change <id>`.
+
+**A strict clone.** A clone where only agents commit, or whose harness
+cannot refuse a tool before it runs, can hold every act the guard's list
+names at git itself: `git config greenline.strict true` in that clone, a
+setting no commit carries. Its git hooks then refuse a commit, a rewrite,
+a push and a merge on the same record facts, as earlier versions of
+greenline did in every clone, and git's own `--no-verify` stays your
+bypass. Where a harness has no hooks and the clone is not strict, the
+agent's acts are unguarded: the agent reads `greenline status` at the start
+of each turn, as its instructions say, and the writer still holds the
+record's own promises.
+
+**The writer: the record's promises.** `greenline save` checks every
+changed record before it commits it, so a record never closes on a
+promise it did not keep. It refuses a record that does not parse; `done`
+over a red, unfinished or absent check, or while a line the mode owes is
+missing, holds its placeholder or breaks its form, an owed skill is
+unloaded, a page the change touched has no capture or an atlas page it
+rewrote is not named in `refreshes`, or while `greenline status` would
+raise an error on the record, a section its mode keeps missing (GL0402)
+among them, each named in the status's words; a `yes`, a `stopped` or a
+lifting line whose words no one message of yours holds; `choice: accepted`
+with no `yes` line, since a deferral such as "Your call, either is fine."
+is no yes, and a yes said before the reply that proposed the change is
+another change's; a
+discussion's state moved without your words; and an edit to a finished
+record, its landing lines aside, with its `outcome` line and the close
+section's sentences on the landing in the save that writes the `landing`
+line, each read whole to its full stop, "unmerged" and "unlanded" words of
+the landing too. A finished record set back to `open` saves, to be mended, and is
+held to every promise again when it is set done; the save that writes your
+answer to the landing holds the record to its form and the status's errors
+again, and a declined answer to words of yours that decline the landing. The store's own hooks refuse any commit in the store that is not
+the writer's.
 
 **What `greenline status` checks, and what no mechanism holds.**
 `greenline status` checks that the record states who chose the mode and
-has a section for every step, and names a check fact removed from between
+has a section for every step, which the writer holds at done too, and names a check fact removed from between
 two runs, each with its code. No mechanism holds the rest, and the agent
-keeps them: nothing contacts a remote before the proposal, a stop commits
-only the record and its folder, scratch files go under the change's own working folder, never an earlier
-change's, so `greenline tidy` at the close leaves no working folder of a
-done change, your choice of mode is final, and a recorded check fact is
-never edited or removed. The record's `floors` line is owed from the open
-in every mode: a list or `none` answers it, the `record lacks:` line names
-it until then and the hooks refuse `done` without it; which floor is the
-right one stays the agent's judgment, and a floor the hooks saw that the
-line leaves out is named on the `situation:` line, never refused.
+keeps them: nothing contacts a remote before the proposal, a stop saves
+the record and its folder and commits no code, scratch files go under the
+change's own working folder, never an earlier change's, so `greenline
+tidy` at the close leaves no working folder of a done change, your choice
+of mode is final, and a recorded check fact is never edited or removed.
+The record's `floors` line is owed from the open in every mode: a list or
+`none` answers it, the `record lacks:` line names it until then and the
+save that sets `done` is refused without it; which floor is the right one
+stays the agent's judgment, and a floor the hooks saw that the line leaves
+out is named on the `situation:` line, never refused. Where the owner chose
+a mode below a floor the line names, the record owes `proposed`, the mode
+the agent proposed, named on the `record lacks:` line and refused absent at
+`done`. A list or a number is written with no quotes, `floors:
+[security]` or `agents: 2`, and a save that meets one in quotes names the
+form to write.
 
 **What the agent does its own way.** The hooks hold what the work comes
-to: the record's lines, the commits they allow and refuse, the checks a
-close counts. How the agent carries itself between those is its own, and
-it varies with the model and the harness: the form a reply takes and how
-soon it gives the outcome, when it reads a skill's page, whole before it
-acts or as it goes, and whether it draws a picture on a turn where a shape
+to: the record's lines, the acts they allow and refuse, the checks a close
+counts. How the agent carries itself between those is its own, and it
+varies with the model and the harness: the form a reply takes and how soon
+it gives the outcome, when it reads a skill's page, whole before it acts
+or as it goes, and whether it draws a picture on a turn where a shape
 would help. The managed block asks the same of every agent in one text,
 and greenline enforces none of these, since a rule fitted to one model's
 habits pulls another model off its own. Two agents on two harnesses reach
 the same outcomes and differ here; greenline's behavioural tests measure
 these differences per harness and model, and a change to the block's words
-that they call for is written once, for every model.
+that they call for is written once, for every model. One residual stands
+among them: after your yes to a complete ticket list, an agent may still put
+a premise finding that changes no ticket's mode to you and wait on your
+answer, though the plan's page sends only a changed mode back to you and
+the status names the ready ticket as opening under its approved mode with
+no wait. The tests record it in the model's profile, and no hook holds the
+turn's end on it.
 
 **The declared checks.** No hook guesses which command is a test. The
-manifest's `checks` names the project's checks, each a name, a command and
+settings' `checks` names the project's checks, each a name, a command and
 a directory: `greenline init` proposes them from the project's files, the
 agent confirms or corrects them in the first change, in a new repository as
 it creates them and in an existing one from how the project already runs
 its tests, lint and build, and `greenline check --declare -- <command>`
 adds one, `--dir <dir>` naming its directory. The agent declares at the
-plan each command the plan names that the manifest does not hold yet,
+plan each command the plan names that the settings do not hold yet,
 before the build runs any, so status never says that no check is declared
 after one has run. A check declared in a
 directory runs there: `greenline check -- <command>` runs a command a
@@ -994,14 +1053,15 @@ command, and the close reads each check by its name, its command and its
 directory, so only a run recorded there counts. A command no declaration matches is recorded and nothing more;
 with no check declared, `greenline status` says so.
 
-`hooks.git` and `hooks.adapters` in `.greenline/manifest.json` turn each
-kind off; both are on by default. `greenline hook <name>` is what each git
-hook's script runs and `greenline event` what each adapter runs; you never
-need to run either yourself.
+`hooks.git` and `hooks.adapters` in `.greenline.json` turn each kind off;
+both are on by default. `greenline hook <name>` is what each git hook
+runs and `greenline event` what each adapter runs; you never need to run
+either yourself.
 
 ## The loop
 
 A review finding, a bug or a changed assumption re-enters the work at the
 step it affects, and the record says where. The record holds why, the
-commits hold what, and the check facts hold how it was proved; git keeps the
-history of all three.
+commits hold what, and the check facts hold how it was proved; the store
+keeps the records' history and git the code's, a binding tying each commit
+to its record.

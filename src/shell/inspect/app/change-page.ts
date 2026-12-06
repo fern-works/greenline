@@ -5,6 +5,8 @@ import {
   type ComponentChildren,
   type Context,
 } from "preact";
+import { OriginLine } from "./origin.ts";
+import { BindingsLink } from "./bindings.ts";
 import { useContext, useState } from "preact/hooks";
 import type { FrameMap, FrameQuestion } from "../../../core/frame-map.ts";
 import type {
@@ -34,6 +36,7 @@ import type {
   StepSummary,
 } from "../../../core/inspector/documents.ts";
 import { pathOf } from "./addresses.ts";
+import { isStatic } from "./location.ts";
 import { ChangeVisuals } from "./atlas.ts";
 import {
   checkCounts,
@@ -49,7 +52,7 @@ import { stateWords } from "./desk.ts";
 import { FrameMapView } from "./frame.ts";
 import { LoadRow } from "./roster.ts";
 import {
-  ArtefactFold,
+  ArtifactFold,
   Callout,
   ChoiceTiles,
   drawReading,
@@ -75,7 +78,7 @@ import {
 } from "./ui.ts";
 
 /*
- * The change page, cut by artefact (J-166 S1, on J-165's documents): a
+ * The change page, cut by artifact (J-166 S1, on J-165's documents): a
  * short head, the crumbs, the name, a line of its facts as chips, a line of
  * its times and the one sentence it opens on, the record's outcome where
  * it holds one, else the why asked; a waiting banner only while something
@@ -145,7 +148,7 @@ function partShown<K extends DocumentKind>(
   return given === undefined ? h(ChangePart<K>, drawing) : drawing.draw(given);
 }
 
-/** The four tabs, each an artefact of the change. */
+/** The four tabs, each an artifact of the change. */
 export type ChangeTab = "overview" | "steps" | "code" | "record";
 
 const TABS: readonly {
@@ -196,7 +199,7 @@ function ChangeTabs(props: {
     "nav",
     {
       class: "tabs change-tabs",
-      "aria-label": "The change's artefacts",
+      "aria-label": "The change's artifacts",
       "data-component": "ChangeTabs",
     },
     TABS.map((entry) => {
@@ -248,7 +251,7 @@ function depthChip(step: StepSummary): ComponentChild {
 }
 
 /**
- * One step folded (J-164 S1, an artefact fold; J-166 S1): its glyph, its
+ * One step folded (J-164 S1, an artifact fold; J-166 S1): its glyph, its
  * name, its state, a depth chip and its count in the head; opened, its
  * words read from the step document and what the page gives the step, its
  * evidence, its loads and its frame map, with its Markdown as Source and
@@ -275,7 +278,7 @@ export function StepFold(props: {
           : "not written yet");
   const words = step.written && step.state !== "skipped";
   const more = props.more ?? null;
-  return h(ArtefactFold<"step">, {
+  return h(ArtifactFold<"step">, {
     id: step.heading,
     kind: "step",
     component: "StepFold",
@@ -380,7 +383,7 @@ export function FolderFileView(props: {
         ? null
         : h(Tag, null, "not written by greenline brief")
       : null;
-  return h(ArtefactFold<"file">, {
+  return h(ArtifactFold<"file">, {
     id: file.file,
     kind: "file",
     component: "FolderFileView",
@@ -461,7 +464,14 @@ function ChangedFileFold(props: {
   readonly open: boolean;
 }): ComponentChild {
   const { file } = props;
-  return h(ArtefactFold<"diff">, {
+  // A static export holds no file's lines (J-256, ruling 9): the file is its row alone.
+  if (isStatic())
+    return h(
+      "div",
+      { class: "file-line", "data-component": "ChangedFile", "data-changed": file.path },
+      h(FileRow, { path: file.path, added: file.added, removed: file.removed }),
+    );
+  return h(ArtifactFold<"diff">, {
     id: file.path,
     kind: "diff",
     component: "ChangedFile",
@@ -868,6 +878,20 @@ export function ChangeHead(props: {
       { class: "change-times meta" },
       timesOf(change.opened, props.commits ?? null, page.state === "done"),
     ),
+    // Its four fields, read with its commits since its head reads no git (J-256, ruling 11).
+    props.commits === null || props.commits === undefined
+      ? null
+      : // Its tally stands once, as the link to its Bindings below.
+        h(OriginLine, { origin: { ...props.commits.origin, binding: null } }),
+    props.commits === null ||
+      props.commits === undefined ||
+      props.commits.origin.binding?.kind !== "change"
+      ? null
+      : h(BindingsLink, {
+          change: change.id,
+          counts: props.commits.origin.binding.counts,
+          landed: props.commits.origin.binding.landed,
+        }),
     summary === null
       ? null
       : h(
@@ -1468,7 +1492,24 @@ function CodePanel(props: {
           ? null
           : h("p", { class: "note", "data-anchor": "landing" }, document.landing),
         h(ChecksByCommand, { checks: document.checks, sinceCheck: document.sinceCheck }),
-        h(CommitList, { checks: document.checks }),
+        // Each commit with its binding state, from the commits part the page reads once (J-256, ruling 11).
+        partShown(props.parts.commits, {
+          change: id,
+          aspect: "commits",
+          kind: "commits",
+          reads: "its commits' bindings",
+          draw: (commits) =>
+            h(CommitList, {
+              checks: document.checks,
+              states: new Map(
+                commits.commits.flatMap((commit) =>
+                  commit.origin.binding === null ? [] : [[commit.hash, commit.origin.binding]],
+                ),
+              ),
+            }),
+          waiting: h(CommitList, { checks: document.checks }),
+          failed: h(CommitList, { checks: document.checks }),
+        }),
       ],
     }),
   );

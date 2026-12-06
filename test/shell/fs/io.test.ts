@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isOk } from "../../../src/commons/result.ts";
-import { atomicWriteFile } from "../../../src/shell/fs/io.ts";
+import { atomicWriteFile, replaceFile } from "../../../src/shell/fs/io.ts";
 
 /** Run a test against a fresh temp directory that is removed on exit. */
 function inTempDir(run: (dir: string) => void): void {
@@ -40,6 +40,18 @@ describe("atomicWriteFile", () => {
       const path = join(dir, "clean.txt");
       atomicWriteFile(path, "content");
       expect(readdirSync(dir)).toEqual(["clean.txt"]);
+    });
+  });
+});
+
+describe("replaceFile, the binder's write of a derived file or a note (J-252, ruling 10)", () => {
+  it("replaces a file's content through a rename with its parents made, leaving no temporary file", () => {
+    inTempDir((dir) => {
+      const path = join(dir, "derived", "bindings.json");
+      expect(isOk(replaceFile(path, "first"))).toBe(true);
+      expect(isOk(replaceFile(path, "second"))).toBe(true);
+      expect(readFileSync(path, "utf8")).toBe("second");
+      expect(readdirSync(join(dir, "derived"))).toEqual(["bindings.json"]);
     });
   });
 });

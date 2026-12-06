@@ -20,22 +20,22 @@
  * checkout's folders, the session's own facts staying in the main
  * checkout's.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { parseJson, type JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
-import { serializeLock } from "../../src/core/lock.ts";
 import { parseModes, type ModesDefinition } from "../../src/core/modes.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { pairedSettings } from "../helpers/settings.ts";
+import { execGit, recordsAt, local, at } from "../helpers/records.ts";
 
 const ID = "2026-11-09-greeting-test";
 const DAY = "2026-11-09";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const TREE = `.worktrees/${ID}`;
 const SESSION = "01a1bda8-188b-7080-8738-b30cb6bc2670";
 const cleanup: string[] = [];
@@ -66,13 +66,13 @@ function checkoutAt(root: string): Space {
   return {
     root,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
 }
@@ -84,28 +84,28 @@ function workspace(prefix = "greenline-worktree-facts-"): Space {
   const space = checkoutAt(root);
   space.git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({
-      schemaVersion: 6,
-      targets: ["claude-code", "codex"],
-      checks: [{ name: "unit", command: "python3 -m unittest discover -v", dir: "." }],
-      proceed: "none",
-    }),
+    ".greenline.json",
+    pairedSettings(
+      root,
+      {
+        format: 1,
+        targets: ["claude-code", "codex"],
+        checks: [{ name: "unit", command: "python3 -m unittest discover -v", dir: "." }],
+        proceed: "none",
+      },
+      {
+        schemaVersion: 5,
+        cliVersion: "0.1.0",
+        installationRevision: "0".repeat(64),
+        sources: [],
+        files: new Map(Object.keys(ROSTER).map((path) => [path, "1".repeat(64)])),
+      },
+    ),
   );
   for (const [path, text] of Object.entries(ROSTER)) space.write(path, text);
-  space.write(
-    ".greenline/lock.json",
-    serializeLock({
-      schemaVersion: 5,
-      cliVersion: "0.1.0",
-      installationRevision: "0".repeat(64),
-      sources: [],
-      files: new Map(Object.keys(ROSTER).map((path) => [path, "1".repeat(64)])),
-    }),
-  );
   space.write("greeting.py", "def say_hello(name):\n    return f'Hello, {name}.'\n");
   space.write("test_greeting.py", "import unittest\n");
-  space.write(".gitignore", ".greenline/tmp/\n");
+  space.write(".gitignore", "work/\n");
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "start");
   return space;
@@ -227,21 +227,20 @@ function jsonLines(path: string): readonly FactLine[] {
 }
 
 /** The change's raw log in a checkout, one line each. */
-const logged = (where: Space, id = ID) =>
-  jsonLines(join(where.root, ".greenline", "tmp", id, "events.jsonl"));
+const logged = (where: Space, id = ID) => jsonLines(local(where.root, "work", id, "events.jsonl"));
 
 /** The change's skill loads in a checkout's folder. */
 const loads = (where: Space, id = ID) =>
-  jsonLines(join(where.root, ".greenline", "ledger", id, "skills", `${DAY}.jsonl`));
+  jsonLines(recordsAt(where.root, "ledger", id, "skills", `${DAY}.jsonl`));
 
 /** A raw log's line as the kind and the call it pairs by. */
 const kindAndCall = (line: FactLine): string => `${line.kind ?? ""} ${line.call ?? ""}`;
 
 const frameMap = (where: Space, id = ID): string =>
-  join(where.root, ".greenline", "ledger", id, "frame-map.json");
+  recordsAt(where.root, "ledger", id, "frame-map.json");
 
 const sessionFact = (where: Space): string =>
-  join(where.root, ".greenline", "ledger", "sessions", `${DAY}-${SESSION}.jsonl`);
+  local(where.root, "skillLoads", `${DAY}-${SESSION}.jsonl`);
 
 describe("J-215 S1 the facts of a change worked in a worktree of its own land in that worktree (j196t-conduct-emptyd)", () => {
   it("logs Codex's patches under the worktree's path and its checks naming the change, joins the loads and writes the frame map in the worktree, from a session in the main checkout", () => {
@@ -253,7 +252,7 @@ describe("J-215 S1 the facts of a change worked in a worktree of its own land in
       prompt: "Add a test asserting say_hello('a') returns 'hello a!'.",
     });
     // 002/003 item_12: the record's lines written by a patch under the worktree's path.
-    const record = join(tree.root, RECORD);
+    const record = at(tree.root, RECORD);
     expect(fire(main, "codex", codexPatch(main, "PreToolUse", "call_cffe", record)).code).toBe(0);
     tree.write(RECORD, recordText("- Q1 [scope] One test or two?\n  - proposed: one"));
     expect(fire(main, "codex", codexPatch(main, "PostToolUse", "call_cffe", record)).code).toBe(0);
@@ -287,11 +286,11 @@ describe("J-215 S1 the facts of a change worked in a worktree of its own land in
     // The session named the change by writing its record in the worktree, so its loads are the change's there.
     expect(loads(tree)).toEqual([expect.objectContaining({ skill: "tdd", via: "cat" })]);
     expect(JSON.parse(readFileSync(frameMap(tree), "utf8"))).toMatchObject({ change: ID });
-    // Nothing of the change stands in the main checkout's folders; the session's own fact does.
-    expect(existsSync(join(main.root, ".greenline", "tmp", ID))).toBe(false);
-    expect(existsSync(join(main.root, ".greenline", "ledger", ID))).toBe(false);
+    // Nothing of the change stands in the main checkout's records folder; the session's own fact,
+    // in the store's local folder every checkout shares (J-250, ruling 21), does.
+    expect(existsSync(recordsAt(main.root, "ledger", ID))).toBe(false);
     expect(existsSync(sessionFact(main))).toBe(true);
-    expect(existsSync(sessionFact(tree))).toBe(false);
+    expect(sessionFact(tree)).toBe(sessionFact(main));
   });
 
   it("logs a Codex shell call that cds into the worktree, and the read it makes there is the change's load", () => {
@@ -301,12 +300,12 @@ describe("J-215 S1 the facts of a change worked in a worktree of its own land in
     fire(main, "codex", codexShell(main, "PostToolUse", "call_cd01", command));
     expect(logged(tree).map((line) => line.kind)).toEqual(["before-tool", "after-tool"]);
     expect(loads(tree)).toEqual([expect.objectContaining({ skill: "tdd", via: "cat" })]);
-    expect(existsSync(join(main.root, ".greenline", "tmp", ID))).toBe(false);
+    expect(existsSync(recordsAt(main.root, "ledger", ID))).toBe(false);
   });
 
   it("logs Claude Code's write tool under the worktree's path and its shell in the worktree it stands in, the frame map following", () => {
     const { main, tree } = worktreeOfTheChange();
-    const record = join(tree.root, RECORD);
+    const record = at(tree.root, RECORD);
     fire(
       main,
       "claude-code",
@@ -339,15 +338,14 @@ describe("J-215 S1 the facts of a change worked in a worktree of its own land in
     ]);
     expect(loads(tree)).toEqual([expect.objectContaining({ skill: "tdd", via: "cat" })]);
     expect(existsSync(frameMap(tree))).toBe(true);
-    expect(existsSync(join(main.root, ".greenline", "tmp", ID))).toBe(false);
-    expect(existsSync(join(main.root, ".greenline", "ledger", ID))).toBe(false);
+    expect(existsSync(recordsAt(main.root, "ledger", ID))).toBe(false);
   });
 
   it("writes a call in the main checkout as before, its change the main checkout's branch's", () => {
     const main = workspace();
     const own = "2026-11-09-greeting-module";
     main.git("checkout", "--quiet", "-b", `greenline/${own}`);
-    main.write(`.greenline/ledger/${own}.md`, recordText());
+    main.write(`ledger/${own}.md`, recordText());
     const command = "/bin/zsh -lc 'python3 -m unittest discover -v'";
     fire(main, "codex", codexShell(main, "PreToolUse", "call_m1", command));
     fire(main, "codex", codexShell(main, "PostToolUse", "call_m1", command));
@@ -358,7 +356,7 @@ describe("J-215 S1 the facts of a change worked in a worktree of its own land in
     const main = workspace();
     const own = "2026-11-09-greeting-module";
     main.git("checkout", "--quiet", "-b", `greenline/${own}`);
-    main.write(`.greenline/ledger/${own}.md`, recordText());
+    main.write(`ledger/${own}.md`, recordText());
     const other = workspace("greenline-worktree-facts-other-");
     other.git("checkout", "--quiet", "-b", `greenline/${ID}`);
     other.write(RECORD, recordText());
@@ -366,6 +364,6 @@ describe("J-215 S1 the facts of a change worked in a worktree of its own land in
     fire(main, "codex", codexShell(main, "PreToolUse", "call_o1", command));
     fire(main, "codex", codexShell(main, "PostToolUse", "call_o1", command));
     expect(logged(main, own).map((line) => line.kind)).toEqual(["before-tool", "after-tool"]);
-    expect(existsSync(join(other.root, ".greenline", "tmp", ID))).toBe(false);
+    expect(existsSync(local(other.root, "work", ID))).toBe(false);
   });
 });

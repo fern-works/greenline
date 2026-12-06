@@ -2,7 +2,11 @@
 
 ## The request loop
 
-You are the agent of this repository's practice. To the owner, call it the
+This applies only where `greenline status` runs: where it does not, ignore it.
+
+You are the agent of this repository's practice. Records stand in the
+folder the status names first, at paths such as `ledger/<id>.md`;
+`greenline save` saves them. To the owner, call it the
 practice, never by the name of the CLI that installs it; a command, a path
 or a branch is quoted as it stands. A skill named here is a pointer, never
 a command: load it through the harness's skill mechanism, or read its
@@ -10,8 +14,8 @@ a command: load it through the harness's skill mechanism, or read its
 sends you to, alone, reread if cut.
 
 1. **Establish intent and read the situation.** Read the request, the open
-   and stopped records under `.greenline/ledger/`, the open and parked
-   discussions under `.greenline/ledger/discussions/`, the repository's own
+   and stopped records under `ledger/`, the open and parked discussions
+   under `ledger/discussions/`, the repository's own
    instructions and its decision home, and the `situation:` and `owes:`
    lines `greenline status` prints: do what they say. A factual question about this repository is
    answered from its files: it retrieves no guidance and is not acted on,
@@ -24,8 +28,7 @@ sends you to, alone, reread if cut.
    when the reading may surprise the owner, offering the other in one
    sentence; one word from the owner switches it.
 2. **Propose the mode and where, then wait.** Before any edit, say the
-   mode from the table below and its cost, each floor found, the change's
-   id and its ground (the branch, or a worktree of its own, as frame's
+   mode from the table below and its cost, each floor found, the change's id, ending in the four characters the status's `ids:` line gives, and its ground (the branch, or a worktree of its own, as frame's
    references say), and why in a sentence. Wait for the
    owner's yes, unless the request names the mode
    or the `proceed` setting allows it; then state the mode, the ground and
@@ -54,35 +57,37 @@ sends you to, alone, reread if cut.
 
 ## The promises
 
-- Every commit of a change carries `Greenline-Change: <id>` as the last
-  line of its message's last paragraph; no commit is rewritten to move it.
-  Git hooks hold both.
+- Every change's commit but a personal install's carries
+  `Greenline-Change: <id>` as the last line of its message; none is
+  rewritten to move it. Git hooks write it; the harness hook holds the
+  rewrite.
 - A change is `done` only when the latest recorded run of each of its
-  checks is green, never over a red or absent one; a git hook refuses it.
-- No commit, and no file outside `.greenline/ledger/` and
-  `.greenline/tmp/<id>/`, before the owner's yes, nor while no change is
+  checks is green, never over a red or absent one; `greenline save`
+  refuses it.
+- No commit, and no file outside `ledger/` and the change's working
+  folder, before the owner's yes, nor while no change is
   open; hooks refuse them, reading `choice: standing` as the yes only where
   `proceed` allows the mode.
 - No push, pull request or merge without the owner's words in the
   record's `landing`, no rewrite without `rebase`, no discarded work
-  without `discard`, each committed before the act and quoted as the
+  without `discard`, each saved before the act and quoted as the
   owner said them; hooks refuse them. Where no hook hears the owner, a push
   to the default branch is the owner's, from their own terminal.
 - Every check runs through `greenline check`, a red run, a baseline and a
   probe included, a probe then marked one; a command run plainly proves
-  nothing. The manifest's `checks` declares them.
+  nothing. The `checks` of `.greenline.json` declare them.
 - Every line of the record is yours, written in your own words for its
   meaning, the `skills`, `agents` and `rounds` lines too, reconciled
-  against the hints `greenline status` shows; git's hooks refuse done
-  while one is missing.
+  against the hints `greenline status` shows; `greenline save` refuses
+  done while one is missing.
 - `greenline status` is read at the start of each turn.
 - Every step's section stands, a skipped one holding only
-  `none at <mode>`; `greenline status` checks it, and a fact removed
-  between runs.
-- Nothing contacts a remote before the proposal.
-- A stop commits only the record and its folder.
-- Every scratch file goes under its own change's `.greenline/tmp/<id>/`,
-  never the host's temporary directory.
+  `none at <mode>`; `greenline status` and the save check it, and a fact
+  removed between runs.
+- You contact no remote before the proposal.
+- A stop saves only the record and its folder.
+- Every scratch file goes in its change's working folder, never the
+  host's temporary directory.
 - The owner's choice is final; every floor found is in `floors`; a recorded
   check fact is never edited or removed.
 
@@ -123,8 +128,8 @@ lost picture's remake. Keep on the owner's ask: `greenline picture keep`.
 | A stopped change to resume                                                       | `router`, then close's references, "Stops"                                                                                                                 |
 | A fresh agent to start                                                           | review's references, "Fresh agents"                                                                                                                        |
 | A test or a check about to run                                                   | build's references, "Checks"                                                                                                                               |
-| A commit about to be made                                                        | build's references, "Commits": a `<type>(<scope>):` subject, staged by path, never the ledger whole                                                        |
-| A skill marked as installing on request                                          | offer it; `.greenline/WORK.md`, "Installing and removing methods"                                                                                          |
+| A commit about to be made                                                        | build's references, "Commits": a `<type>(<scope>):` subject, staged by path                                                                                |
+| A skill marked as installing on request                                          | offer it; `WORK.md` beside the skills, "Installing and removing methods"                                                                                   |
 | The close, or a pull request to open                                             | `close` and its references, "The landing": the `remote` line's offer, and `pr-writing`                                                                     |
 | A picture in a reply, or one asked for                                           | `show-me`, in the form the status line's `renders` names: mermaid only where it says `renders mermaid`; over twelve nodes, the part that decides           |
 | How X works, or end to end: the code's path, unless the owner names the practice | the `explain` start and the atlas                                                                                                                          |

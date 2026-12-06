@@ -1,12 +1,23 @@
-import { readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
 import {
-  INSPECT_ADDRESS_FILE,
   inspectAddressText,
   parseInspectAddress,
   type InspectAddress,
 } from "../../core/inspect-address.ts";
 import { atomicWriteFile } from "../fs/io.ts";
+import { checkoutNameOf, localPath } from "../store.ts";
+
+/**
+ * The address file of a checkout's viewer, in the store's local folder by
+ * the checkout's name, so two checkouts of one codebase each name their own
+ * viewer (J-250, ruling 21).
+ * @param root the repository root
+ * @returns the file's whole path
+ */
+export function addressFilePath(root: string): string {
+  return localPath(root, "inspectAddress", `${checkoutNameOf(root) ?? "checkout"}.json`);
+}
 
 /*
  * The inspector's address file on disk (J-142 S1): written by `greenline
@@ -44,10 +55,13 @@ export function writeAddressFile(
   pid: number = process.pid,
   started: string = new Date().toISOString(),
 ): boolean {
-  return (
-    atomicWriteFile(join(root, INSPECT_ADDRESS_FILE), inspectAddressText(port, pid, started))
-      ._tag === "ok"
-  );
+  const path = addressFilePath(root);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+  } catch {
+    return false;
+  }
+  return atomicWriteFile(path, inspectAddressText(port, pid, started))._tag === "ok";
 }
 
 /**
@@ -57,7 +71,7 @@ export function writeAddressFile(
  * @param pid the process that wrote it
  */
 export function removeAddressFile(root: string, pid: number = process.pid): void {
-  const path = join(root, INSPECT_ADDRESS_FILE);
+  const path = addressFilePath(root);
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -82,7 +96,7 @@ export function readServing(
 ): InspectAddress | undefined {
   let text: string;
   try {
-    text = readFileSync(join(root, INSPECT_ADDRESS_FILE), "utf8");
+    text = readFileSync(addressFilePath(root), "utf8");
   } catch {
     return undefined;
   }

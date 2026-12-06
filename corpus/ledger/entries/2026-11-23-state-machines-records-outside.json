@@ -1,0 +1,34 @@
+{
+  "schema": "greenline.entry/v2",
+  "id": "2026-11-23-state-machines-records-outside",
+  "kind": "change",
+  "previous": {
+    "id": "2026-11-23-show-me-records-outside",
+    "sha256": "bc9d0980b60554659d1f7d80f0ff32609631f7e3455052b197356ecca505399c"
+  },
+  "subject": "skill:state-machines",
+  "recipe": "fdcc444e62b60b892002bf14f08a09647aa89bb4f22b8108e9b565f6f9df2a2f",
+  "result": "39a0fe8eb19aa18fdaac58e9fff9317e09cb1c15d8e60e33e399cdaa68269483",
+  "pages": [],
+  "gist": "The text names the records folder by its printed path",
+  "reason": "J-250 moved the last greenline files out of the project: the skill names no greenline folder there, names each place by its path in the records folder, says a record is saved, and opens with the inert sentence.",
+  "authorisedBy": {
+    "date": "2026-11-23",
+    "words": "J-250 S1, on the operator's words of 2026-11-22, \"now start the promotion\" and \"we want super fast implementation for the jobs like implementer + one reviewer + one fix loop per job\": the last greenline files leave the project, so the shipped text names no greenline folder there, names a record's place by its path in the records folder the status prints, and each skill opens with the sentence that makes it inert where greenline is not installed, an edit of the kind home"
+  },
+  "ruling": [
+    {
+      "date": "2026-11-07",
+      "words": "the operator's words of 2026-11-07 on the phrasebook, \"there are more such high quality phrases which i believe unlock quality of an llm\" and \"we should lift phrases as they are with minimal changes\": each phrase placed by its type through the phrase mode, a start for an artefact and a sentence on a step's method page for a stance, every change to a phrase an edit recorded with its reason"
+    },
+    {
+      "date": "2026-11-23",
+      "words": "J-250 S1, on the operator's words of 2026-11-22, \"now start the promotion\" and \"we want super fast implementation for the jobs like implementer + one reviewer + one fix loop per job\": the last greenline files leave the project, so the shipped text names no greenline folder there, names a record's place by its path in the records folder the status prints, and each skill opens with the sentence that makes it inert where greenline is not installed, an edit of the kind home"
+    }
+  ],
+  "measure": {
+    "stub": false,
+    "sources": [],
+    "growth": 590
+  }
+}

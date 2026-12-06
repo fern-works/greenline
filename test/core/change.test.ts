@@ -9,6 +9,8 @@ import {
   renderRecordSkeleton,
   requiredSections,
   stepReached,
+  idTailOf,
+  typedChange,
   type ChangeRecord,
   type RecordContext,
 } from "../../src/core/change.ts";
@@ -18,6 +20,7 @@ import {
   type ModesDefinition,
   type StepName,
 } from "../../src/core/modes.ts";
+import { CHANGE_ID } from "../../src/core/store.ts";
 
 const modesPath = join(import.meta.dirname, "..", "..", "corpus", "runtime", "modes.json");
 
@@ -121,7 +124,7 @@ describe("the change record parses", () => {
         "raises:",
         '  - { from: regular, reason: "a data migration surfaced" }',
         "reviewed: independent",
-        "plan: 004-row-migration",
+        "plan: 2026-10-01-row-migration",
         "agents: 5",
         "rounds: 4",
       ],
@@ -146,7 +149,7 @@ describe("the change record parses", () => {
       ],
     );
     expect(careful.choice).toEqual({ by: "owner", proposed: "regular" });
-    expect(careful.belongs).toEqual({ plan: "004-row-migration" });
+    expect(careful.belongs).toEqual({ plan: "2026-10-01-row-migration" });
     expect(careful.cost).toEqual({ agents: 5, rounds: 4 });
     expect(careful.raises).toEqual([{ from: "regular", reason: "a data migration surfaced" }]);
     expect(careful.sections.map((section) => [section.step, section.rounds])).toEqual([
@@ -166,14 +169,14 @@ describe("the change record parses", () => {
       ...regularFront,
       "state: stopped",
       'next: "review: rerun the reviewer on the fixed range"',
-      "plan: 003-login",
+      "plan: 2026-10-01-login",
       "ticket: T2",
     ]);
     expect(stopped.position).toEqual({
       state: "stopped",
       next: "review: rerun the reviewer on the fixed range",
     });
-    expect(stopped.belongs).toEqual({ plan: "003-login", ticket: "T2" });
+    expect(stopped.belongs).toEqual({ plan: "2026-10-01-login", ticket: "T2" });
   });
 });
 
@@ -208,7 +211,7 @@ describe("the change record refuses", () => {
     [
       "plan",
       "plan: login",
-      "Invalid string: must match pattern /^\\d{3}-[a-z0-9]+(?:-[a-z0-9]+)*$/",
+      "Invalid string: must match pattern /^(\\d{4})-(\\d{2})-(\\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$/",
     ],
     ["ticket", "ticket: 2nd", "Invalid string: must match pattern /^[A-Za-z][A-Za-z0-9-]*$/"],
     ["agents", "agents: 0", "Too small: expected number to be >=1"],
@@ -220,7 +223,7 @@ describe("the change record refuses", () => {
       "choice: accepted",
       'why: "w"',
       "state: done",
-      "plan: 001-a",
+      "plan: 2026-10-01-a",
       "agents: 1",
       "rounds: 0",
     ];
@@ -418,6 +421,69 @@ describe("the change record refuses", () => {
   });
 });
 
+describe("J-284 S1 a typed line written as a string is refused with its unquoted form (ruling 3)", () => {
+  const list = "a quoted value is read as one piece of text";
+  it("names the list's form for a quoted floors, skills or starts line, the line's own text in brackets", () => {
+    expect(parse([...quickFront, 'floors: "[security]"'])).toMatchObject(
+      refused(
+        "floors",
+        `the line is a list, written in brackets with no quotes, as floors: [security], or floors: none where you found none; ${list}`,
+      ),
+    );
+    expect(parse([...quickFront, 'skills: "[frame, build]"'])).toMatchObject(
+      refused(
+        "skills",
+        `the line is a list, written in brackets with no quotes, as skills: [frame, build]; ${list}`,
+      ),
+    );
+    // A list line written as the word none names an example list, never an item called none.
+    expect(parse([...quickFront, "skills: none"])).toMatchObject(
+      refused(
+        "skills",
+        `the line is a list, written in brackets with no quotes, as skills: [frame, tdd]; ${list}`,
+      ),
+    );
+    // A line written bare as one name is read as text too, and named in brackets.
+    expect(parse([...quickFront, "starts: review"])).toMatchObject(
+      refused(
+        "starts",
+        `the line is a list, written in brackets with no quotes, as starts: [review]; ${list}`,
+      ),
+    );
+  });
+
+  it("names the number's form for a quoted agents or rounds line, once per line", () => {
+    expect(parse([...quickFront, 'agents: "2"', "rounds: 0"])).toMatchObject(
+      refused(
+        "agents",
+        "the line is a number, written bare with no quotes, as agents: 2; a quoted value is read as text",
+      ),
+    );
+    // A word or a count below the line's least gives the least: no round, and the builder alone.
+    expect(parse([...quickFront, "agents: 1", 'rounds: "none"'])).toMatchObject(
+      refused(
+        "rounds",
+        "the line is a number, written bare with no quotes, as rounds: 0; a quoted value is read as text",
+      ),
+    );
+    expect(parse([...quickFront, 'agents: "0"', "rounds: 0"])).toMatchObject(
+      refused(
+        "agents",
+        "the line is a number, written bare with no quotes, as agents: 1; a quoted value is read as text",
+      ),
+    );
+  });
+
+  it("reads the unquoted forms, and leaves another line's refusal in the schema's words", () => {
+    expect(
+      parse([...quickFront, "floors: [security]", "skills: [frame, build]"], quickBody)._tag,
+    ).toBe("ok");
+    expect(parse([...quickFront, "floors: none"], quickBody)._tag).toBe("ok");
+    const other = parse([...quickFront, "reviewed: 3"]);
+    expect(other._tag === "err" ? other.error.issues[0]?.message : "").not.toContain("brackets");
+  });
+});
+
 describe("what a record derives", () => {
   const regular = (state: string, body: readonly string[]): ChangeRecord =>
     record(
@@ -454,7 +520,7 @@ describe("what a record derives", () => {
     record(["mode: careful", "choice: accepted", 'why: "w"', "state: open", ...lines]);
 
   it("S3 a ticket's record omits the steps the definition gives the plan's record when the work is split", () => {
-    const ticket = carefulIn("plan: 003-login", "ticket: T1");
+    const ticket = carefulIn("plan: 2026-10-01-login", "ticket: T1");
     expect(steps(requiredSections(definition, ticket, plain))).toEqual([
       "build",
       "review",
@@ -464,7 +530,7 @@ describe("what a record derives", () => {
   });
 
   it("S3 the planning record holds frame, plan, anticipate, verify and close, leaving build and review to the tickets", () => {
-    const planning = carefulIn("plan: 003-login");
+    const planning = carefulIn("plan: 2026-10-01-login");
     expect(steps(requiredSections(definition, planning, { ticketsFile: "present" }))).toEqual([
       "frame",
       "plan",
@@ -476,7 +542,9 @@ describe("what a record derives", () => {
 
   it("S3 a record outside a split holds every step, a plan without a tickets file included", () => {
     expect(steps(requiredSections(definition, carefulIn(), plain))).toEqual(every);
-    expect(steps(requiredSections(definition, carefulIn("plan: 003-login"), plain))).toEqual(every);
+    expect(steps(requiredSections(definition, carefulIn("plan: 2026-10-01-login"), plain))).toEqual(
+      every,
+    );
     expect(steps(requiredSections(definition, record(quickFront, quickBody), plain))).toEqual(
       every,
     );
@@ -542,18 +610,20 @@ describe("the mismatches a record derives", () => {
       );
     const open = ["choice: accepted", 'why: "w"', "state: open"];
     const inPlan: RecordContext = { ticketsFile: "present" };
-    expect(held(["mode: quick", ...open, "plan: 001-a", "ticket: T1"], "frame", inPlan)).toEqual({
+    expect(
+      held(["mode: quick", ...open, "plan: 2026-10-01-a", "ticket: T1"], "frame", inPlan),
+    ).toEqual({
       kind: "unrequired-section",
       step: "frame",
       holder: "plan",
     });
-    expect(held(["mode: careful", ...open, "plan: 001-a"], "build", inPlan)).toEqual({
+    expect(held(["mode: careful", ...open, "plan: 2026-10-01-a"], "build", inPlan)).toEqual({
       kind: "unrequired-section",
       step: "build",
       holder: "ticket",
     });
     expect(
-      held(["mode: careful", ...open, "plan: 001-a", "ticket: T1"], "anticipate", inPlan),
+      held(["mode: careful", ...open, "plan: 2026-10-01-a", "ticket: T1"], "anticipate", inPlan),
     ).toEqual({ kind: "unrequired-section", step: "anticipate", holder: "plan" });
     expect(held(["mode: careful", ...open], "anticipate", plain)).toBeUndefined();
   });
@@ -757,7 +827,7 @@ describe("a record read for its form alone", () => {
           "raises:",
           '  - { from: idle, reason: "r" }',
           "reviewed: inline",
-          "plan: 001-a",
+          "plan: 2026-10-01-a",
           "ticket: T1",
           "agents: 1",
           "rounds: 0",
@@ -775,7 +845,7 @@ describe("a record read for its form alone", () => {
         floors: ["haste"],
         raises: [{ from: "idle", reason: "r" }],
         reviewed: "inline",
-        belongs: { plan: "001-a", ticket: "T1" },
+        belongs: { plan: "2026-10-01-a", ticket: "T1" },
         cost: { agents: 1, rounds: 0 },
         sections: [
           { heading: "sketch", text: "first\n### Round 1", rounds: 1 },
@@ -836,7 +906,7 @@ describe("a record read for its form alone", () => {
 });
 
 /** The ledger guide every refusal about the record's skeleton names. */
-const GUIDE = ".greenline/ledger/README.md";
+const GUIDE = "LEDGER.md";
 
 /** The corpus definition with modes added after its own, written as the file would be. */
 function withModes(...added: readonly object[]): ModesDefinition {
@@ -1038,7 +1108,7 @@ describe("S16b the next line names the step reached (ruling Q3)", () => {
       "choice: accepted",
       'why: "w"',
       "state: open",
-      "plan: 001-a",
+      "plan: 2026-10-01-a",
       "ticket: T1",
       'next: "anticipate: attack the plan"',
     ]);
@@ -1068,6 +1138,7 @@ describe("S16b the record skeleton reads every kind's contract from the definiti
     `mode: ${mode}`,
     'choice: "<owner, accepted or standing>"',
     'yes: "<the owner\'s words that answered the proposal, as they said them; leave the line out unless the choice is accepted>"',
+    'proposed: "<the mode you proposed, where the owner chose a mode below a floor you found; leave the line out otherwise>"',
     'why: "<why the change exists, in one line>"',
     'floors: "<each floor you found, as [security], or none>"',
     "state: open",
@@ -1173,7 +1244,7 @@ describe("S16b the record skeleton reads every kind's contract from the definiti
   it("S16b on a fixture whose fourth kind has a line contract, the skeleton holds its line and no section", () => {
     const gated = withKinds(GATE, ASIDE);
     const quick = renderRecordSkeleton(gated, modeOf(gated, "quick"));
-    expect(quick.split("\n").slice(0, 16)).toEqual([
+    expect(quick.split("\n").slice(0, 17)).toEqual([
       ...head(
         "quick",
         ['gate: "<one line by the gate skill that ran; leave the line out when none did>"'],
@@ -1320,7 +1391,7 @@ describe("J-118 S3 the from line names the discussions a change was promoted fro
     expect(parse([...quickFront, "from: offline"])).toEqual(
       refused(
         "from[0]",
-        "the from line names each discussion the change was promoted from by its id, a real date and a slug, and 'offline' is none (.greenline/ledger/README.md)",
+        "the from line names each discussion the change was promoted from by its id, a real date and a slug, and 'offline' is none (LEDGER.md)",
       ),
     );
   });
@@ -1368,5 +1439,44 @@ describe("J-223 S1 the confirmed line: the careful skeleton's placeholder, and t
     expect(record(front).confirmed).toBe("Yes, that is what I want.");
     const form = parseRecordForm("2026-11-10-open-loans-csv.md", text(front, []));
     expect(form._tag === "ok" ? form.value.confirmed : undefined).toBe("Yes, that is what I want.");
+  });
+});
+
+describe("J-250 S1 a change's id: its tail, and the prefix a person types", () => {
+  const IDS = ["2026-11-23-limit-k3x9", "2026-11-23-limit-p0q2", "2026-11-22-login-ab12"];
+
+  it("gives the four characters an id ends in here, the last four of the checkout's name", () => {
+    expect(idTailOf("shop-k3x9")).toBe("k3x9");
+    expect(CHANGE_ID.test(`2026-11-23-limit-${idTailOf("shop-k3x9")}`)).toBe(true);
+  });
+
+  it("names the one change a whole id or a unique prefix begins", () => {
+    expect(typedChange(IDS, "2026-11-23-limit-k3x9")).toEqual({ kind: "id", id: IDS[0] });
+    expect(typedChange(IDS, "2026-11-23-limit-p")).toEqual({ kind: "id", id: IDS[1] });
+    expect(typedChange(IDS, "2026-11-22")).toEqual({ kind: "id", id: IDS[2] });
+  });
+
+  it("refuses a prefix of several, naming every match, so a prefix never names two changes", () => {
+    expect(typedChange(IDS, "2026-11-23-limit")).toEqual({
+      kind: "refused",
+      message:
+        "'2026-11-23-limit' begins 2 changes' ids, 2026-11-23-limit-k3x9, 2026-11-23-limit-p0q2: type more of the one you mean",
+    });
+  });
+
+  it("passes a whole id of none on, for the command to refuse as an id it does not hold, and refuses a prefix of none", () => {
+    expect(typedChange(IDS, "2026-10-01-other")).toEqual({ kind: "id", id: "2026-10-01-other" });
+    expect(typedChange(IDS, "2026-12-")).toEqual({
+      kind: "refused",
+      message:
+        "'2026-12-' begins no change's id in the records folder: type the id greenline open printed, or its start",
+    });
+  });
+
+  it("names an id typed whole that is also the start of another by itself", () => {
+    expect(typedChange(["2026-11-23-a-b1c2", "2026-11-23-a-b1c2x"], "2026-11-23-a-b1c2")).toEqual({
+      kind: "id",
+      id: "2026-11-23-a-b1c2",
+    });
   });
 });

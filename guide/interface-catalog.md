@@ -12,8 +12,8 @@ entry carries another site's copy, images, logos or code.
 ## Installing it
 
 The catalog is an extra skill, `interface-catalog`, installed only when you
-ask for it. Name it under `skills.include` in `.greenline/manifest.json` and
-run `greenline sync`:
+ask for it. Name it under `skills.include` in `.greenline.json` and run
+`greenline sync`:
 
 ```json
 "skills": { "include": ["interface-catalog"], "exclude": [] }

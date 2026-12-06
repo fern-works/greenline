@@ -63,7 +63,7 @@ describe("J-123 S6 the catalog installs on request and deals", () => {
     expect(absent.code).toBe(1);
     expect(absent.err).toContain("the interface catalog is not installed");
 
-    const path = join(root, ".greenline", "manifest.json");
+    const path = join(root, ".greenline.json");
     const manifest: { skills: { include: string[] } } = JSON.parse(readFileSync(path, "utf8"));
     manifest.skills.include = ["interface-catalog"];
     writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);

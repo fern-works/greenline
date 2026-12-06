@@ -8,16 +8,8 @@
  * check; status shows the hooks and the declared checks.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { at } from "../helpers/records.ts";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -46,7 +38,7 @@ function repository(files: Readonly<Record<string, string>> = {}): string {
   execFileSync("git", ["init", "--quiet", "-b", "main"], { cwd: root });
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   }
   return root;
 }
@@ -72,7 +64,7 @@ async function check(root: string, args: readonly string[]): Promise<Ran> {
   return { code, out: writer.out, err: writer.err };
 }
 
-const read = (root: string, path: string): string => readFileSync(join(root, path), "utf8");
+const read = (root: string, path: string): string => readFileSync(at(root, path), "utf8");
 const gitConfig = (root: string, key: string): string =>
   execFileSync("git", ["config", "--local", "--get", key], { cwd: root, encoding: "utf8" }).trim();
 
@@ -84,7 +76,7 @@ describe("J-93 S3 init installs the hooks and proposes the checks", () => {
     });
     const ran = run(root, ["init", "--yes"]);
     expect(ran.code, ran.err).toBe(0);
-    expect(JSON.parse(read(root, ".greenline/manifest.json"))).toMatchObject({
+    expect(JSON.parse(read(root, ".greenline.json"))).toMatchObject({
       checks: [
         { name: "test", command: "pnpm test", dir: "." },
         { name: "lint", command: "pnpm run lint", dir: "." },
@@ -98,19 +90,14 @@ describe("J-93 S3 init installs the hooks and proposes the checks", () => {
     expect(ran.out).toContain("git hooks: registered as config-based hooks");
     expect(ran.out).toContain("harness adapters: claude-code, codex, dsh");
     expect(ran.out).toContain("Hermes Agent reads hooks from ~/.hermes/config.yaml alone");
-    // The scripts are written executable, so an older git runs them and no registration changes a mode.
-    expect(statSync(join(root, ".greenline/hooks/pre-commit")).mode & 0o111).not.toBe(0);
+    // The registration calls the binary behind the PATH check, and no hook script stands in the project (J-248, ruling 12).
     expect(gitConfig(root, "hook.greenline-pre-commit.command")).toBe(
-      `test -f '${join(realpathSync(root), ".greenline/hooks/pre-commit")}' || exit 0; sh '${join(realpathSync(root), ".greenline/hooks/pre-commit")}'`,
+      "command -v greenline >/dev/null 2>&1 || exit 0; exec greenline hook pre-commit",
     );
-    for (const path of [
-      ".greenline/hooks/pre-commit",
-      ".greenline/hooks/reference-transaction",
-      ".claude/settings.json",
-      ".codex/hooks.json",
-      ".greenline/hooks/dsh.json",
-    ])
-      expect(existsSync(join(root, path)), path).toBe(true);
+    for (const path of [".greenline/hooks/pre-commit", ".greenline/hooks/reference-transaction"])
+      expect(existsSync(at(root, path)), path).toBe(false);
+    for (const path of [".claude/settings.json", ".codex/hooks.json", ".dsh/hooks/greenline.json"])
+      expect(existsSync(at(root, path)), path).toBe(true);
     const json = z
       .object({ hooks: z.unknown() })
       .parse(JSON.parse(run(root, ["status", "--json"]).out));
@@ -144,14 +131,14 @@ describe("J-93 S3 init installs the hooks and proposes the checks", () => {
     expect(settings.permissions).toEqual(owner.permissions);
     expect(settings.hooks["Stop"]?.map((entry) => entry.hooks[0]?.command)).toEqual([
       "./mine.sh",
-      "greenline event --harness claude-code",
+      "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
     ]);
     for (const path of [
       ".cursor/hooks.json",
       ".opencode/plugins/greenline.js",
       ".github/hooks/greenline.json",
     ])
-      expect(existsSync(join(root, path)), path).toBe(true);
+      expect(existsSync(at(root, path)), path).toBe(true);
     expect(existsSync(join(root, ".gemini/settings.json"))).toBe(false);
     const status = run(root, ["status"]);
     expect(status.err).not.toContain("GL0110");
@@ -191,8 +178,8 @@ describe("J-93 S3 sync follows the harnesses and the manifest's hooks settings",
     });
     expect(run(root, ["init", "--yes"]).code).toBe(0);
     writeFileSync(
-      join(root, ".greenline/manifest.json"),
-      read(root, ".greenline/manifest.json").replace(
+      join(root, ".greenline.json"),
+      read(root, ".greenline.json").replace(
         '"git": true,\n    "adapters": true',
         '"git": false,\n    "adapters": false',
       ),
@@ -202,7 +189,7 @@ describe("J-93 S3 sync follows the harnesses and the manifest's hooks settings",
       .object({ effects: z.array(z.object({ kind: z.string(), path: z.string() })) })
       .parse(JSON.parse(orphaned.out)).effects;
     expect(effects).toContainEqual({ kind: "orphan", path: ".claude/settings.json" });
-    expect(effects).toContainEqual({ kind: "orphan", path: ".greenline/hooks/pre-commit" });
+    expect(effects).not.toContainEqual({ kind: "orphan", path: ".greenline/hooks/pre-commit" });
     const registered = spawnSync("git", ["config", "--local", "--get-regexp", "^hook\\."], {
       cwd: root,
       encoding: "utf8",
@@ -244,7 +231,7 @@ describe("J-93 S3 greenline check --declare", () => {
     expect(named.err).toContain(
       "declared 'web': npm test in apps/web; a run of it is recorded with greenline check -- npm test, which runs it in apps/web",
     );
-    expect(JSON.parse(read(root, ".greenline/manifest.json")).checks).toEqual([
+    expect(JSON.parse(read(root, ".greenline.json")).checks).toEqual([
       { name: "cargo-test", command: "cargo test", dir: "." },
       { name: "web", command: "npm test", dir: "apps/web" },
     ]);
@@ -256,12 +243,12 @@ describe("J-93 S3 greenline check --declare", () => {
   it("refuses a declaration with no command, beside a run's options, or with a directory outside, writing nothing", async () => {
     const root = repository();
     expect(run(root, ["init", "--yes"]).code).toBe(0);
-    const before = read(root, ".greenline/manifest.json");
+    const before = read(root, ".greenline.json");
     expect((await check(root, ["--declare"])).code).toBe(2);
     expect((await check(root, ["--declare", "--step", "build", "--", "make"])).code).toBe(2);
     expect((await check(root, ["--declare", "--dir", "../x", "--", "make"])).code).toBe(2);
     expect((await check(root, ["--name", "x", "--", "make"])).code).toBe(2);
-    expect(read(root, ".greenline/manifest.json")).toBe(before);
+    expect(read(root, ".greenline.json")).toBe(before);
     const bare = repository();
     const missing = await check(bare, ["--declare", "--", "make"]);
     expect(missing.code).toBe(1);
@@ -316,9 +303,9 @@ describe("J-98 S1 status says when greenline is not on the PATH the hooks run it
     const root = repository();
     expect(run(root, ["init", "--yes"]).code).toBe(0);
     expect(run(root, ["status"]).out).not.toContain("unable to run");
-    const manifest = JSON.parse(read(root, ".greenline/manifest.json"));
+    const manifest = JSON.parse(read(root, ".greenline.json"));
     writeFileSync(
-      join(root, ".greenline/manifest.json"),
+      join(root, ".greenline.json"),
       JSON.stringify({ ...manifest, hooks: { git: false, adapters: true } }),
     );
     const off = status(root, { PATH: "/nowhere" });

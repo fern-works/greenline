@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Show me\n\nshow-me is the habit for the moment a reply would walk through a flow, a hierarchy, a state machine, a comparison or a change to an existing shape, and for the owner asking to be shown, at whatever step the work is in or in a plain answer. Draw a picture where its shape decides something, and of the resulting shape whenever a change moved one, a module extracted or a schema, a state machine or a flow changed, on the turn it lands: prose alone does not show a shape.",
           "kind": "scope",
           "reason": "The title and the opening paragraph in the habit's own voice: the situations its block row keys it by, that it applies unasked and writes no record of its own, the picture in the reply in one of the six forms at most 72 columns and twelve nodes, the block's reply section governing the words around it. Re-cut at S18b, and at J-107 onto the block's reply section. Since J-110 S4 a picture over twelve nodes, or one worth keeping, is offered and made under the change in the visual home by the visual skill for its kind, each a default, and a drawn state chart is checked by verify-formally. Since J-134 S1 the offer leads at the turns the block's table gives a picture, its one-sentence form and kinds named. J-147 S2 and S4: the offer at every turn in one warm sentence, owed by a reply that drew a picture, one a turn and none again for a declined subject, the kind the agent's own choice with the table of kinds a menu, the one maker rule, and the visual's address in the reply after the making. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the offer at every turn leaves (the seven cuts: the offer ritual gone, a durable picture on the owner's ask alone), and a structural change shows its resulting shape inline on the turn it lands (j109t-pictures-inline, the blocking finding).",
@@ -47,7 +54,7 @@
         },
         {
           "passage": "written",
-          "text": "Durable output: none of its own. The picture lives in the reply; a view or a picture the owner asks to keep lands under `.greenline/visuals/<id>/` with its manifest.",
+          "text": "Durable output: none of its own. The picture lives in the reply; a view or a picture the owner asks to keep lands under `visuals/<id>/` with its manifest.",
           "kind": "scope",
           "reason": "The habit's closing line agrees with the opening paragraph: nothing of its own, the picture in the reply, and since J-110 S4 a view or a picture the owner accepts lands under the change in the visual home with its manifest. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the durable output is kept on the owner's ask.",
           "gist": "The closing line agrees: the reply's picture, a kept one offered"
@@ -138,7 +145,7 @@
               "find": "Mermaid, write one focused HTML file —",
               "replace": "a text view, write one focused HTML file,",
               "kind": "home",
-              "reason": "the HTML bullet keeps its file in the change's working files under .greenline/tmp/<id>/ and a plain answer's outside the repository, and compares density against a text view instead of the Mermaid option the copy removed because neither harness renders it",
+              "reason": "the HTML bullet keeps its file in the change's working files in the change's working folder and a plain answer's outside the repository, and compares density against a text view instead of the Mermaid option the copy removed because neither harness renders it",
               "gist": "HTML views go in working files; a text view replaces Mermaid"
             }
           ]
@@ -153,7 +160,7 @@
         },
         {
           "passage": "written",
-          "text": "```\nopen .greenline/visuals/<id>/{description}.html\n```",
+          "text": "```\nopen visuals/<id>/{description}.html\n```",
           "kind": "harness",
           "reason": "The command that opens the view, its path the change's folder in the visual home since J-110 S4.",
           "gist": "Opens the view from the change's folder in the visual home"
@@ -287,7 +294,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nA picture or a view the owner asks to keep is drawn by a fresh agent under the change's working files, `.greenline/tmp/<id>/`, by the brief and the form `.greenline/WORK.md` gives (\"Durable visuals\"), and kept with `greenline picture keep <file> --change <id>`, which writes it and its manifest `<slug>.visual.json` under `.greenline/visuals/<id>/` together, the owner's words its `ask`; every other write into the change's folder of the visual home is refused. The surface's `renders` fact is the status line's `surface:` line; `greenline status` prints the running surface's row. The count reads every text picture, a box drawing by its boxes, a tree by its lines, a sequence by its lifelines and a drawing of labels joined by arrows by its labels, and a mermaid picture by its nodes; pseudocode carries no drawing glyphs and is never counted. Where the harness hands the hooks the reply's text, the next turn's status line names a picture past twelve nodes or 72 columns, `picture: one past its cap at turn <n>`; a turn that changed code and drew no shape, `picture: the turn changed <n> files and drew no shape`; a second offer in a change, `offer: a second picture offer in this change`; and an offer of a picture status names drifting, stale or deleted, `offer: the offer at turn <n> remakes <id>`; each a notice, never a refusal, and elsewhere these words hold alone. The offers are counted per change in a working file under `.greenline/tmp/sessions/`, never in the record, and no turn's end is held for a picture. Before a durable picture is drawn, its brief stands at `.greenline/tmp/<id>/pictures/<slug>.brief.md`, one line each, `- question:`, `- form:`, `- nodes:`, `- finish:` (text, branded SVG or interactive), `- palette:` and `- reader:`; `greenline picture keep` reads it into the manifest's `brief`, refuses one that does not read, and `greenline status` names a kept picture without one (GL0606).",
+          "text": "## Where its work lands\n\nA picture or a view the owner asks to keep is drawn by a fresh agent in the change's working folder, by the brief and the form `WORK.md` beside the skills gives (\"Durable visuals\"), and kept with `greenline picture keep <file> --change <id>`, which writes it and its manifest `<slug>.visual.json` under `visuals/<id>/` together, the owner's words its `ask`; every other write into the change's folder of the visual home is refused. The surface's `renders` fact is the status line's `surface:` line; `greenline status` prints the running surface's row. The count reads every text picture, a box drawing by its boxes, a tree by its lines, a sequence by its lifelines and a drawing of labels joined by arrows by its labels, and a mermaid picture by its nodes; pseudocode carries no drawing glyphs and is never counted. Where the harness hands the hooks the reply's text, the next turn's status line names a picture past twelve nodes or 72 columns, `picture: one past its cap at turn <n>`; a turn that changed code and drew no shape, `picture: the turn changed <n> files and drew no shape`; a second offer in a change, `offer: a second picture offer in this change`; and an offer of a picture status names drifting, stale or deleted, `offer: the offer at turn <n> remakes <id>`; each a notice, never a refusal, and elsewhere these words hold alone. The offers are counted per change in a working file of the session's, in the store's local folder beside the working files' folder the status names, never in the record, and no turn's end is held for a picture. Before a durable picture is drawn, its brief stands at `pictures/<slug>.brief.md` in the change's working folder, one line each, `- question:`, `- form:`, `- nodes:`, `- finish:` (text, branded SVG or interactive), `- palette:` and `- reader:`; `greenline picture keep` reads it into the manifest's `brief`, refuses one that does not read, and `greenline status` names a kept picture without one (GL0606).",
           "kind": "home",
           "reason": "show-me's mechanics since J-110 S4: an accepted picture made into the change's folder of the visual home with its manifest by the work guide's brief, and the surface's renders fact on the status line; since J-134 S1 the hook's line for a rubric turn that carried neither a picture nor an offer. J-147 S3: the offer memory in the record and the index, and the two holds with their kinds. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the offers' memory, the picture owed at a turn and the turn's end holds leave, since J-176 S1 removed them; a kept picture goes through greenline picture keep. J-204 S1 (the register's row of 2026-11-08, \"One offer per change at the caps\"): the count reads every text form, the turn's end names a code-moving turn that drew no shape, a second offer and a remake offer, and the brief's file and its notice.",
           "gist": "Where an accepted picture lands, and where the renders fact shows"
@@ -319,7 +326,7 @@
       "file": "show-me/SKILL.md",
       "segment": "931ec3e2b418",
       "kind": "home",
-      "reason": "the HTML bullet keeps its file in the change's working files under .greenline/tmp/<id>/ and a plain answer's outside the repository, and compares density against a text view instead of the Mermaid option the copy removed because neither harness renders it",
+      "reason": "the HTML bullet keeps its file in the change's working files in the change's working folder and a plain answer's outside the repository, and compares density against a text view instead of the Mermaid option the copy removed because neither harness renders it",
       "gist": "HTML views go in working files; a text view replaces Mermaid"
     },
     {
@@ -394,7 +401,7 @@
       "reason": "No hook reads the reply after a making for the address. No cited run or fix-round record names this failing."
     },
     {
-      "promise": "A durable visual lands only in the open change's folder of the visual home, .greenline/visuals/<id>/, beside its manifest.",
+      "promise": "A durable visual lands only in the open change's folder of the visual home, visuals/<id>/, beside its manifest.",
       "page": "method.md",
       "kind": "hold",
       "where": "no-open-change",

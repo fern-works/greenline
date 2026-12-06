@@ -17,6 +17,13 @@
       "path": "SKILL.md",
       "passages": [
         {
+          "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
           "passage": "taken",
           "source": "addyosmani",
           "file": "constraint-driven-development/SKILL.md",
@@ -129,7 +136,7 @@
         },
         {
           "passage": "written",
-          "text": "In such a context the floor is applied only as a change the workspace's `proceed` setting lets you make without waiting; otherwise propose it, as AGENTS.md says.",
+          "text": "In such a context the floor is applied only as a change the owner's `proceed` setting lets you make without waiting; otherwise propose it, as AGENTS.md says.",
           "kind": "method",
           "reason": "Applying the floor unattended is an edit, so it waits for the mode unless the proceed setting allows it, as the block's proposal says.",
           "gist": "Applying the floor unattended waits for the mode unless proceed allows it",
@@ -606,7 +613,7 @@
             {
               "segment": "66fa2ba3424a",
               "find": "// floor-guard.mjs — diff-scoped enforcement of the CONSTRAINTS.md floor.\n// Usage: node floor-guard.mjs [--base <ref>]   (default base: origin/main)",
-              "replace": "// floor-guard.mjs: diff-scoped enforcement of the bar's floor, in the decision home.\n// Usage: node floor-guard.mjs [--base <ref>] [--bar <path>]\n//   (defaults: origin/main, and the decisions book .greenline/DECISIONS.md)",
+              "replace": "// floor-guard.mjs: diff-scoped enforcement of the bar's floor, in the decision home.\n// Usage: node floor-guard.mjs [--base <ref>] [--bar <path>]\n//   (defaults: origin/main, and DECISIONS.md at the root; the decisions book in the records folder stands outside the project)",
               "kind": "home",
               "reason": "The bar lives in the decision home, so the guard reads the file that holds it, the decisions book by default.",
               "gist": "The guard reads the bar from the decisions book by default"
@@ -614,7 +621,7 @@
             {
               "segment": "66fa2ba3424a",
               "find": "})();\n\n// `git diff --no-index`",
-              "replace": "})();\nconst bar = (() => {\n  const i = process.argv.indexOf('--bar');\n  return i > -1 ? process.argv[i + 1] : '.greenline/DECISIONS.md';\n})();\n\n// `git diff --no-index`",
+              "replace": "})();\nconst bar = (() => {\n  const i = process.argv.indexOf('--bar');\n  return i > -1 ? process.argv[i + 1] : 'DECISIONS.md';\n})();\n\n// `git diff --no-index`",
               "kind": "home",
               "reason": "The guard takes the path of the file that holds the bar, the decisions book by default.",
               "gist": "The guard takes a --bar path, defaulting to the decisions book"
@@ -759,7 +766,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe decisions book is `.greenline/DECISIONS.md`, where the bar stands when the repository keeps no decision home of its own and which the floor guard reads by default. The guard runs as a check through `greenline check -- node <guard> --bar <path>`, its `--bar` naming the file that holds the bar where the decision home is the repository's own.",
+          "text": "## Where its work lands\n\nThe decisions book is `DECISIONS.md` in the records folder, where the bar stands when the repository keeps no decision home of its own; the floor guard reads `DECISIONS.md` at the project's root by default, so `--bar` names the decisions book by its whole path in the records folder. The guard runs as a check through `greenline check -- node <guard> --bar <path>`, its `--bar` naming the file that holds the bar where the decision home is the repository's own.",
           "kind": "home",
           "reason": "constraint-driven-development's mechanics: the decisions book that holds the bar by default and the floor guard recorded through greenline check, held apart since J-93 S2.",
           "gist": "The bar's default book and the guard's recorded check"
@@ -1903,8 +1910,8 @@
     {
       "promise": "The floor guard runs as one of the repository's checks through greenline check with --bar, never as a harness hook, and a floor violation or a guard that cannot run blocks the change.",
       "page": "method.md",
-      "kind": "hold",
-      "where": "done-checks",
+      "kind": "fact",
+      "where": "done-checks, greenline's writer",
       "cost": "cheap"
     },
     {

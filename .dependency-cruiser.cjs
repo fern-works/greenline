@@ -50,6 +50,21 @@ module.exports = {
       from: { path: "^src/corpus/" },
       to: { path: "^src/", pathNot: "^src/(commons|core|corpus)/" },
     },
+    {
+      name: "processes-in-named-modules",
+      severity: "error",
+      comment:
+        "A process starts only in the named shell modules (J-246): git in the store's shell half, src/shell/store.ts, and the other programs in src/shell/process.ts, processes.ts, browser.ts and inspect/view.ts; the gate's store-paths row holds that git starts in the store alone.",
+      from: {
+        path: "^src/(commons|core|shell|readers)/",
+        pathNot: "^src/shell/(store|process|processes|browser|inspect/view)\\.ts$",
+      },
+      to: {
+        dependencyTypes: ["core"],
+        dependencyTypesNot: ["type-only"],
+        path: "^(node:)?child_process$",
+      },
+    },
   ],
   options: { doNotFollow: { path: "node_modules" }, tsPreCompilationDeps: true },
 };

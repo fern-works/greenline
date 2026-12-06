@@ -84,7 +84,7 @@ describe("J-73 S4 init offers git init on a directory that is no repository", ()
     const run = init(root, ["--yes", "--json"]);
     expect(run.code).toBe(0);
     expect(isRepository(root)).toBe(true);
-    expect(existsSync(join(root, ".greenline/manifest.json"))).toBe(true);
+    expect(existsSync(join(root, ".greenline.json"))).toBe(true);
   });
 
   it("J-73 S4 at a terminal init asks once about git, before the harness trees, and a yes runs git init", () => {
@@ -100,7 +100,7 @@ describe("J-73 S4 init offers git init on a directory that is no repository", ()
       "Which harness trees should greenline install?",
     ]);
     expect(isRepository(root)).toBe(true);
-    expect(existsSync(join(root, ".greenline/manifest.json"))).toBe(true);
+    expect(existsSync(join(root, ".greenline.json"))).toBe(true);
   });
 
   it("J-73 S4 a no keeps GL0105, and nothing is created", () => {

@@ -4,4 +4,4 @@ This page holds where progress-check's work lands in the workspace and the comma
 
 ## Where its work lands
 
-The checks a change recorded are those `greenline check` wrote. A house ruling follows the format the work guide, `.greenline/WORK.md`, defines.
+The checks a change recorded are those `greenline check` wrote. A house ruling follows the format the work guide, `WORK.md` beside the skills, defines.

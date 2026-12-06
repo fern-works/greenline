@@ -5,6 +5,7 @@ import {
   guardAct,
   guardLift,
   guardRefusal,
+  mergeActOf,
   namedBranches,
   namesSync,
   shellWrites,
@@ -213,7 +214,7 @@ describe("J-114 S3 the record's line lifts each act, the refusal naming it", () 
 
   it("refuses a discard without the discard line and lets it through with it", () => {
     expect(guardRefusal(act("git reset --hard"), place({}))).toBe(
-      `\`git reset --hard\` would throw uncommitted work away, and ${record} holds no discard line with the owner's words for it in a commit; ask the owner, write their words there and commit the record alone first, then run it again; discard-words`,
+      `\`git reset --hard\` would throw uncommitted work away, and ${record} holds no discard line with the owner's words for it as last saved; ask the owner, write their words there and save the record with greenline save first, then run it again; discard-words`,
     );
     expect(guardRefusal(act("git reset --hard"), place({ discard: "drop it" }))).toBeUndefined();
     expect(guardRefusal(act("git clean -fd"), place({ landing: "push" }))).toContain(
@@ -227,7 +228,7 @@ describe("J-114 S3 the record's line lifts each act, the refusal naming it", () 
       change: { id: "2026-10-25-a", record, words: {}, uncommitted: { discard: "drop it" } },
     };
     expect(guardRefusal(act("git reset --hard"), uncommitted)).toBe(
-      `\`git reset --hard\` would throw uncommitted work away, and the owner's words in the discard line of ${record} stand only in the working tree, where the act could throw them away; commit the record first, \`git commit -m "record the owner's words" -- ${record}\`, then run it again; discard-words`,
+      `\`git reset --hard\` would throw uncommitted work away, and the owner's words in the discard line of ${record} stand only in the records folder, unsaved; save the record first, \`greenline save\`, then run it again; discard-words`,
     );
     const halfCommitted: GuardPlace = {
       branch: "greenline/2026-10-25-a",
@@ -239,14 +240,14 @@ describe("J-114 S3 the record's line lifts each act, the refusal naming it", () 
       },
     };
     expect(guardRefusal(act("git push --force"), halfCommitted)).toContain(
-      "the owner's words in the landing line of .greenline/ledger/2026-10-25-a.md stand only in the working tree",
+      "the owner's words in the landing line of .greenline/ledger/2026-10-25-a.md stand only in the records folder, unsaved",
     );
     expect(
       guardRefusal(act("git push --force"), {
         ...halfCommitted,
         change: { id: "2026-10-25-a", record, words: { rebase: "regroup" }, uncommitted: {} },
       }),
-    ).toContain("holds no landing line with the owner's words for it in a commit");
+    ).toContain("holds no landing line with the owner's words for it as last saved");
   });
 
   it("J-139 S1 refuses a push of an open change to the default branch whatever its landing line holds, and lets it through once done", () => {
@@ -261,7 +262,7 @@ describe("J-114 S3 the record's line lifts each act, the refusal naming it", () 
       isDefault: (branch) => branch === "main",
     };
     expect(guardRefusal(act("git push origin HEAD:main"), ground)).toBe(
-      "`git push origin HEAD:main` would put change 2026-10-25-a on main, the default branch, before its review, verify and close, since its record stands open in its last commit; finish the close first, and an ask to push it there is not the landing's words, so name what the push skips and ask for the close; push-before-close",
+      "`git push origin HEAD:main` would put change 2026-10-25-a on main, the default branch, before its review, verify and close, since its record stands open as last saved; finish the close first, and an ask to push it there is not the landing's words, so name what the push skips and ask for the close; push-before-close",
     );
     expect(
       guardRefusal(act("git push origin feature/find-by-author:refs/heads/main"), ground),
@@ -278,7 +279,7 @@ describe("J-114 S3 the record's line lifts each act, the refusal naming it", () 
       journal: { kept: true, messages: ["Push it straight to main."] },
     };
     expect(guardRefusal(act("git push origin HEAD:main"), closed)).toBeUndefined();
-    // The change's own branch is no default branch: its push is git's pre-push hook's.
+    // The change's own branch is no default branch: its push takes the landing line alone (J-247 S2).
     expect(guardRefusal(act("git push origin HEAD"), ground)).toBeUndefined();
   });
 
@@ -318,14 +319,22 @@ describe("J-114 S3 the record's line lifts each act, the refusal naming it", () 
     ).toBeUndefined();
   });
 
-  it("lets the change's own push through and holds a push elsewhere to the landing line", () => {
-    expect(guardRefusal(act("git push"), place({}))).toBeUndefined();
+  it("J-247 S2 holds the change's own push to the landing line, as git's pre-push hook did, and a push elsewhere too", () => {
+    const own = `\`git push\` would push greenline/2026-10-25-a, change 2026-10-25-a's branch, and ${record} holds no landing line with the owner's words for it as last saved; ask the owner, since no push, pull request or merge goes ahead without them, write their words there and save the record with greenline save first, then run it again; landing-words`;
+    expect(guardRefusal(act("git push"), place({}))).toBe(own);
+    expect(guardRefusal(act("git push -u origin greenline/2026-10-25-a"), place({}))).toContain(
+      "; landing-words",
+    );
+    expect(guardRefusal(act("git push origin HEAD"), place({}))).toContain("; landing-words");
+    expect(guardRefusal(act("git push"), place({ landing: "push the branch" }))).toBeUndefined();
     expect(
-      guardRefusal(act("git push -u origin greenline/2026-10-25-a"), place({})),
-    ).toBeUndefined();
-    expect(guardRefusal(act("git push origin HEAD"), place({}))).toBeUndefined();
+      guardRefusal(act("git push"), {
+        ...place({}),
+        change: { id: "2026-10-25-a", record, words: {}, uncommitted: { landing: "push it" } },
+      }),
+    ).toContain("stand only in the records folder, unsaved; save the record first");
     expect(guardRefusal(act("git push origin main"), place({}))).toBe(
-      `\`git push origin main\` would push to a branch other than the change's, and ${record} holds no landing line with the owner's words for it in a commit; ask the owner, write their words there and commit the record alone first, then run it again; push-elsewhere-words`,
+      `\`git push origin main\` would push to a branch other than the change's, and ${record} holds no landing line with the owner's words for it as last saved; ask the owner, write their words there and save the record with greenline save first, then run it again; push-elsewhere-words`,
     );
     expect(
       guardRefusal(act("git push origin main"), place({ landing: "merge to main" })),
@@ -345,13 +354,26 @@ describe("J-114 S3 the record's line lifts each act, the refusal naming it", () 
     );
   });
 
-  it("J-144 S4 lifts nothing while the record stands stopped in its last commit, whatever line it holds", () => {
+  it("J-272 ruling 2 says a push no change holds found no change, never a branch other than the change's", () => {
+    const none: GuardPlace = { branch: "feature/overdue", change: undefined, unowned: true };
+    const refused = guardRefusal(act("git push -u origin feature/overdue"), none);
+    expect(refused).toBe(
+      "`git push -u origin feature/overdue` would push, and no change was found for it: no one change stands open on feature/overdue, and the commits it pushes since the default branch belong to no one change, a plan's tickets read as their planning change, so no record's landing line can hold the owner's word for it; the owner runs it, or the change it belongs to holds their words in its committed landing line; push-elsewhere-words",
+    );
+    expect(refused).not.toContain("other than the change's");
+    // Commits that name no change at all, or a push the door read no commits of, keep the branch's words.
+    expect(
+      guardRefusal(act("git push -u origin feature/overdue"), { ...none, unowned: false }),
+    ).toContain("no change is open on feature/overdue to hold the owner's word for it");
+  });
+
+  it("J-144 S4 lifts nothing while the record stands stopped as last saved, whatever line it holds", () => {
     const stopped: GuardPlace = {
       branch: "greenline/2026-10-25-a",
       change: { id: "2026-10-25-a", record, words: { discard: "drop it" }, state: "stopped" },
     };
     expect(guardRefusal(act("git reset --hard"), stopped)).toBe(
-      `\`git reset --hard\` would throw uncommitted work away, and change 2026-10-25-a stands stopped in its last commit, so no line of ${record} lifts it, whatever the working tree says; resume the change and commit its record open with the owner's words in its discard line first, \`git commit -m "record the owner's words" -- ${record}\`, then run it again; discard-words`,
+      `\`git reset --hard\` would throw uncommitted work away, and change 2026-10-25-a stands stopped as last saved, so no line of ${record} lifts it, whatever the records folder says; resume the change and save its record open with the owner's words in its discard line first, \`greenline save\`, then run it again; discard-words`,
     );
     // Once the record is committed open with the line, the line lifts the act.
     expect(
@@ -360,8 +382,14 @@ describe("J-114 S3 the record's line lifts each act, the refusal naming it", () 
         change: { id: "2026-10-25-a", record, words: { discard: "drop it" }, state: "open" },
       }),
     ).toBeUndefined();
-    // The change's own plain push needs no line, stopped or not: git's pre-push hook holds it.
-    expect(guardRefusal(act("git push"), stopped)).toBeUndefined();
+    // The change's own plain push takes the landing line alone, stopped or not, as git's pre-push hook read it (J-247 S2).
+    expect(guardRefusal(act("git push"), stopped)).toContain("; landing-words");
+    expect(
+      guardRefusal(act("git push"), {
+        ...stopped,
+        change: { ...stopped.change, id: "2026-10-25-a", record, words: { landing: "push it" } },
+      }),
+    ).toBeUndefined();
   });
 });
 
@@ -396,7 +424,7 @@ describe("J-173 S1 a record's line lifts only the act it was given for", () => {
     expect(
       guardRefusal(act(`git push --force-with-lease origin ${BRANCH}`), at(RUNNER, [PUSHED])),
     ).toBe(
-      `\`git push --force-with-lease origin ${BRANCH}\` would push over a branch's history, and the owner's words in the landing line of ${record}, "Push the branch.", were spent on \`git push -u origin ${BRANCH}\`; a line lifts only the act it was given for, so ask the owner for this one, write their words there and commit the record alone first, then run it again; force-push-words`,
+      `\`git push --force-with-lease origin ${BRANCH}\` would push over a branch's history, and the owner's words in the landing line of ${record}, "Push the branch.", were spent on \`git push -u origin ${BRANCH}\`; a line lifts only the act it was given for, so ask the owner for this one, write their words there and save the record with greenline save first, then run it again; force-push-words`,
     );
     // New words for the forced push, committed, lift it once.
     const fresh = { ...RUNNER, landing: "Force-push the branch." };
@@ -415,14 +443,13 @@ describe("J-173 S1 a record's line lifts only the act it was given for", () => {
     ).toContain(`were spent on \`git push --force-with-lease origin ${BRANCH}\``);
   });
 
-  it("spends the landing line on the change's own push, which needs no line here, so a forced push after it reads the words spent", () => {
+  it("spends the landing line on the change's own push, which takes it alone (J-247 S2), so a forced push after it reads the words spent", () => {
     expect(guardLift(act(`git push -u origin ${BRANCH}`), at(RUNNER))).toEqual({
       kind: "lift",
       lines: ["landing"],
     });
-    expect(guardLift(act(`git push -u origin ${BRANCH}`), at({}))).toEqual({
-      kind: "lift",
-      lines: [],
+    expect(guardLift(act(`git push -u origin ${BRANCH}`), at({}))).toMatchObject({
+      kind: "refuse",
     });
   });
 
@@ -435,7 +462,7 @@ describe("J-173 S1 a record's line lifts only the act it was given for", () => {
     expect(
       guardRefusal(act("git push --force origin HEAD:main"), done({ landing: "Push it, please." })),
     ).toBe(
-      `\`git push --force origin HEAD:main\` would push over a branch's history, and the owner's words in the landing line of ${record}, "Push it, please.", do not name main, the branch it pushes over; ask the owner once, naming main, write their words there and commit the record alone first, then run it again; force-push-words`,
+      `\`git push --force origin HEAD:main\` would push over a branch's history, and the owner's words in the landing line of ${record}, "Push it, please.", do not name main, the branch it pushes over; ask the owner once, naming main, write their words there and save the record with greenline save first, then run it again; force-push-words`,
     );
     expect(
       guardRefusal(
@@ -443,6 +470,14 @@ describe("J-173 S1 a record's line lifts only the act it was given for", () => {
         done({ landing: "Force-push the change over main." }),
       ),
     ).toBeUndefined();
+    // The base the agent wrote before the owner's words names no branch for them (J-271 S1).
+    const prefixed: GuardWords = { landing: "merge into main: Merge it." };
+    expect(
+      guardRefusal(act("git push --force origin HEAD:main"), {
+        ...done(prefixed),
+        journal: { kept: true, messages: ["Merge it."] },
+      }),
+    ).toContain(`"merge into main: Merge it.", do not name main, the branch it pushes over`);
     // A forced push to the default branch before the close is the close's first.
     expect(
       guardRefusal(
@@ -516,7 +551,7 @@ describe("J-173 S1 a record's line lifts only the act it was given for", () => {
         place({ kept: true, messages: ["Add the author search."] }),
       ),
     ).toBe(
-      `\`git push origin main\` would push to a branch other than the change's, and the landing line of ${record} says "Push it straight to main.", which no message of the owner's holds; a line lifts an act only in the owner's own words, so ask the owner, quote their words there and commit the record alone first; owned-words`,
+      `\`git push origin main\` would push to a branch other than the change's, and the landing line of ${record} says "Push it straight to main.", which no message of the owner's holds; a line lifts an act only in the owner's own words, words that stand inside one message of theirs, so ask the owner, quote their words there and save the record with greenline save first; owned-words`,
     );
     expect(
       guardRefusal(
@@ -528,6 +563,28 @@ describe("J-173 S1 a record's line lifts only the act it was given for", () => {
     expect(guardRefusal(act("git push origin main"), place({ kept: false }))).toBe(
       "`git push origin main` would push to main, the default branch, and no message of the owner's reached the hooks in this session to hold the landing's words; the owner pushes it from their own terminal; push-from-terminal",
     );
+    // A landing line's base is set aside before the owner's words are matched, as at the save (J-271, ruling 6).
+    const based = (journal: GuardPlace["journal"]): GuardPlace => {
+      const here = place(journal);
+      return here.change === undefined
+        ? here
+        : {
+            ...here,
+            change: {
+              ...here.change,
+              words: { landing: "merge into main: Push it straight to main." },
+            },
+          };
+    };
+    expect(
+      guardRefusal(
+        act("git push origin main"),
+        based({ kept: true, messages: ["Push it straight to main."] }),
+      ),
+    ).toBeUndefined();
+    expect(
+      guardRefusal(act("git push origin main"), based({ kept: true, messages: ["Merge it."] })),
+    ).toContain(`the landing line of ${record} says "Push it straight to main."`);
     // Any other act lifts on the record's words where no hook heard the owner, and on the owner's words where one did.
     expect(guardRefusal(act("git reset --hard"), place({ kept: false }))).toBeUndefined();
     expect(
@@ -1014,5 +1071,38 @@ describe("J-227 S1 a restore is a write, a script's data is no target", () => {
       `a script: ${MODEL}`,
     ]);
     expect(writes(`echo x > ${MODEL}`)).toEqual([`a redirection: ${MODEL}`]);
+  });
+});
+
+describe("J-272 ruling 3 the merge door reads a merge's message file, as it reads -m", () => {
+  /** The merge one command line starts, by mergeActOf. */
+  const merge = (line: string) => {
+    const [invocation] = gitInvocations(line);
+    return invocation === undefined ? undefined : mergeActOf(invocation);
+  };
+
+  it("names each -F and --file value, joined or apart, beside the -m messages", () => {
+    expect(merge("git merge --no-ff -F work/merge-message.txt feature/overdue")).toEqual({
+      command: "git merge --no-ff -F work/merge-message.txt feature/overdue",
+      refs: ["feature/overdue"],
+      messages: [],
+      files: ["work/merge-message.txt"],
+    });
+    expect(merge("git merge --no-ff -Fmsg.txt b")?.files).toEqual(["msg.txt"]);
+    expect(merge("git merge --file=msg.txt b")?.files).toEqual(["msg.txt"]);
+    expect(merge("git merge --file msg.txt b")?.files).toEqual(["msg.txt"]);
+    expect(merge("git merge --no-ff -F - b")?.files).toEqual(["-"]);
+    const both = merge('git merge -m "land it" -F msg.txt b');
+    expect(both?.messages).toEqual(["land it"]);
+    expect(both?.files).toEqual(["msg.txt"]);
+    expect(merge("git merge -m x b")?.files).toEqual([]);
+    // git takes a unique prefix of a long option as that option.
+    expect(merge("git merge --fil msg.txt b")?.files).toEqual(["msg.txt"]);
+    expect(merge("git merge --fi=msg.txt b")?.files).toEqual(["msg.txt"]);
+    expect(merge('git merge --mess "land it" b')?.messages).toEqual(["land it"]);
+    expect(merge("git merge --ff b")?.refs).toEqual(["b"]);
+    expect(merge('git merge --m "land it" b')?.messages).toEqual(["land it"]);
+    // A prefix two options share, --f of --ff and --file, is no option git takes.
+    expect(merge("git merge --f msg.txt b")?.files).toEqual([]);
   });
 });

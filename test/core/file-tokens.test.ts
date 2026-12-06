@@ -45,7 +45,6 @@ describe("J-114 S4 the count, the exemptions and the report", () => {
       ["Cargo.lock", "a lockfile"],
       ["dist/index.js", "a generated file"],
       ["public/app.min.js", "a generated file"],
-      [".greenline/ledger/2026-10-25-a.md", "a generated file"],
       ["vendor/lib/a.go", "a vendored tree"],
       ["node_modules/x/index.js", "a vendored tree"],
       ["fixtures/rows.csv", "data"],
@@ -106,7 +105,7 @@ describe("J-114 S4 the count, the exemptions and the report", () => {
   });
 
   it("takes the manifest's opt-in, its cap 5,000 by default, written only where it is set", () => {
-    const base = { schemaVersion: 6, targets: ["codex"] };
+    const base = { format: 1, targets: ["codex"] };
     const on = parseManifest(JSON.stringify({ ...base, fileTokens: {} }), "m");
     expect(on._tag === "ok" ? on.value.fileTokens : undefined).toEqual({ cap: 5000, exempt: [] });
     if (on._tag === "ok") expect(serializeManifest(on.value)).toContain('"fileTokens": {');
@@ -132,8 +131,8 @@ describe("J-114 S4 greenline check files on a real repository", () => {
     execFileSync("git", ["init", "--quiet", "-b", "main"], { cwd: root });
     mkdirSync(join(root, ".greenline"), { recursive: true });
     writeFileSync(
-      join(root, ".greenline", "manifest.json"),
-      JSON.stringify({ schemaVersion: 6, targets: ["claude-code"], ...manifest }),
+      join(root, ".greenline.json"),
+      JSON.stringify({ format: 1, targets: ["claude-code"], ...manifest }),
     );
     return root;
   }

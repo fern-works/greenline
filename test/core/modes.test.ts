@@ -367,10 +367,10 @@ describe("the parse refuses a kind", () => {
     );
   });
 
-  it("S23, J-93 S1, J-93 S2, J-107 S3, J-123 S2, J-142 S3, J-144 S2 and J-147 S2 the corpus definition gives each mode its words budget, a ceiling the split lowered and the block edition, the design step, the View row, the reply's polish and the offer at every turn raised", () => {
+  it("S23, J-93 S1, J-93 S2, J-107 S3, J-123 S2, J-142 S3, J-144 S2, J-147 S2 and J-250 S1 the corpus definition gives each mode its words budget, a ceiling the split lowered and the block edition, the design step, the View row, the reply's polish, the offer at every turn and, at quick, the inert sentence raised", () => {
     expect(
       Object.fromEntries(corpus().modes.map((mode) => [mode.name, mode.budget.words])),
-    ).toEqual({ quick: 11384, regular: 12325, careful: 13588 });
+    ).toEqual({ quick: 11634, regular: 12325, careful: 13588 });
   });
 
   it("J-123 S2 applies design by the record's interface fact, and refuses a fact a step may not name", () => {

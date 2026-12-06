@@ -272,7 +272,6 @@ const SCHEMA = /\.(?:sql|prisma|graphql|gql|proto|avsc)$|(?:^|\/)schemas?(?:\/|\
  * @returns its classes, none for a file of none
  */
 export function fileClassesOf(path: string): readonly FileClass[] {
-  if (path.startsWith(".greenline/")) return [];
   const lower = path.toLowerCase();
   const base = lower.split("/").at(-1) ?? lower;
   const classes: FileClass[] = [];
@@ -377,7 +376,7 @@ export function plannedClasses(text: string): ReadonlyMap<FileClass, string> {
 
 /** What a change's owed skills are read from: the request's words, the classes touched, the steps and the mode. */
 export interface OwedContext {
-  /** The request's words, as the owner said them or the record restates them. */
+  /** The request's words, as the owner said them, or as the record restates them where none of the owner's was kept (J-299). */
   readonly words: string;
   /** The classes of the files the change touched. */
   readonly classes: ReadonlySet<FileClass>;
@@ -724,7 +723,7 @@ function cellsOf(line: string): readonly string[] | undefined {
  * whose `Boundary` cell names a public contract or a security boundary, in
  * the list's order, the list being the table whose head names `Invariant`
  * and `Boundary`; none where the text holds no such table.
- * @param text the list's file, `.greenline/ledger/<id>/invariants.md`
+ * @param text the list's file, `ledger/<id>/invariants.md`
  * @returns the floors with their entries
  */
 export function invariantFloors(text: string): readonly InvariantFloor[] {

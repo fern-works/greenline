@@ -33,6 +33,9 @@ export interface FileTarget {
   readonly executable?: boolean | undefined;
 }
 
+/** A conflict's reason where no lock entry names the path: a file greenline did not write stands on a path it plans. */
+export const UNMANAGED_OCCUPANT: string = "unmanaged file occupies a managed path";
+
 /** The hash map the lock carries: managed path -> sha256 of its owned region. */
 export type LockFileMap = ReadonlyMap<string, string>;
 
@@ -101,7 +104,7 @@ export function planManagedFiles(input: ManagedInput): readonly ManagedPlanEntry
       path,
       reason:
         lockedHash === undefined
-          ? "unmanaged file occupies a managed path"
+          ? UNMANAGED_OCCUPANT
           : "user-modified region differs from the lock",
     });
   }

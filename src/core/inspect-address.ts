@@ -6,12 +6,9 @@ import { parseJson } from "./contract.ts";
  * inspector's address"): `greenline inspect` writes it once it serves and
  * removes it when it stops, so the mirror, `greenline status` and `greenline
  * view` read where the viewer is instead of composing an address. It is a
- * working file under `.greenline/tmp/`, which git ignores; a file whose
- * process is gone reads as not serving.
+ * local file of the store, one for each checkout, outside the project
+ * (J-250, ruling 21); a file whose process is gone reads as not serving.
  */
-
-/** The address file's path from the repository root. */
-export const INSPECT_ADDRESS_FILE = ".greenline/tmp/inspect.json";
 
 /** What the address file holds. */
 export interface InspectAddress {

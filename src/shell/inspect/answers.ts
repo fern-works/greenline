@@ -5,21 +5,22 @@
  * its request loop, but in its readers (`./readers.ts`), behind its cache.
  */
 import { discussionView, researchFile } from "./discussions.ts";
-import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import { z } from "zod";
 import { parseJson } from "../../core/contract.ts";
 import { sha256Hex } from "../../commons/hash.ts";
-import { NO_PROCEED, parseManifest, trialSkillNames } from "../../core/manifest.ts";
+import { NO_PROCEED, trialSkillNames } from "../../core/manifest.ts";
+import { settingsFromText, storedLock } from "../settings.ts";
 import { isConnectorSkill } from "../../core/connectors/registry.ts";
 import { parseDecisionDocument } from "../../core/root-statements.ts";
 import { parseHouseRulings } from "../../core/house-rulings.ts";
 import { lineDiff } from "../../core/inspect.ts";
-import { parseLock } from "../../core/lock.ts";
 import { renderProjection } from "../../core/render.ts";
+import { projectionHere } from "../personal.ts";
 import { createNodeFileIo, type FileIo } from "../fs/io.ts";
 import { rosterOf } from "../repository-state.ts";
+import { gitAt, type GitRun, recordsRoot, placeOf } from "../store.ts";
 import type { Installation } from "../../core/installation.ts";
 import type { CliEnvironment } from "../cli/command-environment.ts";
 import { readInstalledFile } from "./repository-read.ts";
@@ -57,6 +58,7 @@ import type {
   StateCounts,
   Unread,
 } from "../../core/inspector/documents.ts";
+import { UNREADABLE_LISTED } from "../../core/inspector/documents.ts";
 import type { Manifest } from "../../core/manifest.ts";
 import { landingText } from "../landing.ts";
 import {
@@ -81,12 +83,15 @@ import {
   skillDocument,
   skillLoadsDocument,
 } from "./readings.ts";
+import { STORE, RECORDS } from "../../core/store.ts";
+import { bindingsDocument } from "./bindings-view.ts";
+import { peopleDocument, pictureAgeDocument } from "./people.ts";
 
-export const editable = [
-  ".greenline/manifest.json",
-  ".greenline/DECISIONS.md",
+export const editable: readonly [string, string, string] = [
+  STORE.settings,
+  RECORDS.decisions,
   "AGENTS.md",
-] as const;
+];
 /** The texts a save may change, with the revision it checks against. */
 export interface EditableTexts {
   readonly manifest: string;
@@ -137,17 +142,10 @@ function gitBaseline(
   root: string,
 ): { readonly revision: string; readonly paths: ReadonlySet<string> } | undefined {
   try {
-    const options: ExecFileSyncOptionsWithStringEncoding = {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    } as const;
-    const revision = execFileSync(
-      "git",
-      ["rev-parse", "--verify", "HEAD^{commit}"],
-      options,
-    ).trim();
-    const paths = execFileSync("git", ["ls-tree", "-r", "--name-only", "-z", revision], options);
+    const git = gitAt(root);
+    const quiet: GitRun = { stdio: ["ignore", "pipe", "ignore"] };
+    const revision = git.text(["rev-parse", "--verify", "HEAD^{commit}"], quiet).trim();
+    const paths = git.text(["ls-tree", "-r", "--name-only", "-z", revision], quiet);
     return { revision, paths: new Set(paths.split("\0").filter(Boolean)) };
   } catch {
     return undefined;
@@ -157,9 +155,7 @@ function gitBaseline(
 /** The text at the pinned commit, or undefined when its blob cannot be read. */
 function atHead(root: string, revision: string, path: string): string | undefined {
   try {
-    return execFileSync("git", ["show", revision + ":" + path], {
-      cwd: root,
-      encoding: "utf8",
+    return gitAt(root).text(["show", revision + ":" + path], {
       stdio: ["ignore", "pipe", "ignore"],
     });
   } catch {
@@ -192,15 +188,14 @@ function commitLog(root: string): CommitLog {
     if (asked.length === 0) return found;
     let text: string;
     try {
-      text = execFileSync(
-        "git",
+      text = gitAt(root).text(
         [
           "log",
           "--no-walk=unsorted",
           "--format=%H%x00%s%x00%cI%x00%(trailers:only,unfold)%x1e",
           ...asked,
         ],
-        { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+        { stdio: ["ignore", "pipe", "ignore"] },
       );
     } catch {
       return found;
@@ -214,18 +209,17 @@ function commitLog(root: string): CommitLog {
   };
 }
 
-/** The files the installation writes: the manifest's projection and every file its lock lists. */
-function installedPaths(
-  root: string,
-  io: FileIo,
-  manifest: Manifest,
-  installation: Installation,
-): Set<string> {
-  const paths = new Set(renderProjection(manifest, installation).map((file) => file.path));
-  const lockText = readInstalledFile(root, io, ".greenline/lock.json");
-  const lock =
-    lockText._tag === "ok" ? parseLock(lockText.value, ".greenline/lock.json") : undefined;
-  if (lock?._tag === "ok") for (const path of lock.value.files.keys()) paths.add(path);
+/**
+ * The files the installation writes: the manifest's projection in this
+ * clone's layout, so a personal install names no file the team tracks
+ * (J-251), and every file its lock lists.
+ */
+function installedPaths(root: string, manifest: Manifest, installation: Installation): Set<string> {
+  const projected =
+    projectionHere(root, manifest, installation, new Set())?.files ??
+    renderProjection(manifest, installation);
+  const paths = new Set(projected.map((file) => file.path));
+  for (const path of storedLock(root, manifest)?.files.keys() ?? []) paths.add(path);
   return paths;
 }
 
@@ -243,15 +237,10 @@ function installedFile(
   path: string,
 ): Unread<InstalledFileDocument> | undefined {
   const io = createNodeFileIo();
-  const text = readInstalledFile(root, io, ".greenline/manifest.json");
+  const text = readInstalledFile(root, io, STORE.settings);
   const manifest =
-    text._tag === "ok"
-      ? parseManifest(text.value, ".greenline/manifest.json", rosterOf(env.installation))
-      : undefined;
-  if (
-    manifest?._tag !== "ok" ||
-    !installedPaths(root, io, manifest.value, env.installation).has(path)
-  )
+    text._tag === "ok" ? settingsFromText(text.value, rosterOf(env.installation)) : undefined;
+  if (manifest?._tag !== "ok" || !installedPaths(root, manifest.value, env.installation).has(path))
     return undefined;
   const actual = readInstalledFile(root, io, path);
   return {
@@ -271,7 +260,7 @@ function installedListing(
     readonly size: number | null;
     readonly error: string | null;
   }[],
-): Pick<SettingsDocument, "files" | "unreadable"> {
+): Pick<SettingsDocument, "files" | "unreadable" | "unreadableTotal"> {
   const folders = new Map<string, { name: string; size: number }[]>();
   const unreadable: { path: string; error: string }[] = [];
   for (const file of files) {
@@ -288,7 +277,8 @@ function installedListing(
   }
   return {
     files: [...folders.entries()].map(([folder, held]) => ({ folder, files: held })),
-    unreadable,
+    unreadable: unreadable.slice(0, UNREADABLE_LISTED),
+    unreadableTotal: unreadable.length,
   };
 }
 
@@ -299,15 +289,11 @@ function inspectorState(
   const io = createNodeFileIo(),
     texts = editableTexts(root, io);
   if (texts._tag === "err") return { error: texts.error.message };
-  const manifest = parseManifest(
-      texts.value.manifest,
-      ".greenline/manifest.json",
-      rosterOf(env.installation),
-    ),
-    decisions = parseDecisionDocument(texts.value.decisions, ".greenline/DECISIONS.md");
+  const manifest = settingsFromText(texts.value.manifest, rosterOf(env.installation)),
+    decisions = parseDecisionDocument(texts.value.decisions, RECORDS.decisions);
   if (manifest._tag === "err" || decisions._tag === "err")
     return { error: "No readable repository configuration or decisions." };
-  const paths = installedPaths(root, io, manifest.value, env.installation);
+  const paths = installedPaths(root, manifest.value, env.installation);
   const baseline = gitBaseline(root);
   const files: {
       readonly path: string;
@@ -336,7 +322,7 @@ function inspectorState(
     const after = actual._tag === "ok" ? actual.value : "";
     if (before !== after) changes.push({ path, diff: lineDiff(before, after) });
   }
-  const markerText = readInstalledFile(root, io, ".greenline/policy-changes.json");
+  const markerText = readInstalledFile(root, io, RECORDS.policyChanges);
   if (markerText._tag === "err" && markerText.error.step !== "absent")
     return { error: markerText.error.message };
   const markerData = markers.safeParse(
@@ -457,13 +443,13 @@ function countsOf(changes: readonly ChangeListEntry[]): StateCounts {
 }
 
 /** The ledger's path of a change's record. */
-const recordPath = (id: string): string => `.greenline/ledger/${id}.md`;
+const recordPath = (id: string): string => `${RECORDS.ledger}/${id}.md`;
 
 /** Whether a change's record stands directly under the ledger, by its id alone. */
 function recordStands(root: string, id: string): boolean {
   if (!isChangeId(id)) return false;
   try {
-    return statSync(join(root, recordPath(id))).isFile();
+    return statSync(join(recordsRoot(root), recordPath(id))).isFile();
   } catch {
     return false;
   }
@@ -476,7 +462,7 @@ function recordSource(
 ): Pick<Unread<SourceDocument>, "change" | "path" | "text" | "at" | "problem"> {
   const path = recordPath(id);
   try {
-    const full = join(root, path);
+    const full = placeOf(root, path);
     return {
       change: changeRef(id),
       path,
@@ -531,7 +517,7 @@ export function documentAt(
       return ok({
         schema: INSPECT_SCHEMA,
         kind: "contract",
-        version: 2,
+        version: 3,
         documents: CONTRACT_DOCUMENTS,
         remaining: REMAINING_DOCUMENTS,
         generatedFiles: GENERATED_FILES,
@@ -573,6 +559,12 @@ export function documentAt(
       return ok(interfaceDocument(root, notesReading(root)));
     case "/api/search":
       return ok(searchDocument(root, env, today));
+    case "/api/bindings":
+      return ok(bindingsDocument(root, env, today, commitLog(root)));
+    case "/api/people":
+      return ok(peopleDocument(root));
+    case "/api/picture":
+      return ok(pictureAgeDocument(root));
     default:
       break;
   }

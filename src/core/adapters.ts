@@ -2,6 +2,7 @@ import { z } from "zod";
 import { shouldNeverHappen } from "../commons/defect.ts";
 import type { DeclaredCheck } from "./checks.ts";
 import { isJsonObject, parseJson, type JsonValue } from "./contract.ts";
+import { STORE } from "./store.ts";
 
 /**
  * The harness adapters (`docs/SPEC.md` §5, `workshop/components/installation-payload.md`):
@@ -322,7 +323,13 @@ export interface FileAdapter {
   readonly content: string;
 }
 
-const command = (harness: Harness): string => `greenline event --harness ${harness}`;
+/**
+ * A harness's hook command: the event piped into `greenline event` behind
+ * the check that `greenline` is on the PATH, so a developer without greenline
+ * never sees a hook error (J-248, ruling 12; N-77, section 3, statement 7).
+ * Codex trusts a hook by its hash, so its trusted bytes changed once with it.
+ */
+const command = (harness: Harness): string => `${PATH_GUARD}; greenline event --harness ${harness}`;
 
 /** A Claude Code group: an optional matcher and one command hook with its timeout. */
 function group(harness: Harness, timeout: number, matcher?: string): Entry {
@@ -406,7 +413,14 @@ const COPILOT_EVENTS: readonly (readonly [string, string])[] = [
   ["sessionEnd", "session-end"],
 ];
 
-/** A missing greenline must not stop every tool where a non-zero exit refuses one, Copilot's and Kiro's. */
+/**
+ * Every command greenline registers first checks that `greenline` is on the
+ * PATH and exits quietly when it is not: a hook error must not reach a
+ * developer without greenline, and a non-zero exit refuses every tool where
+ * the harness reads one as a refusal, Copilot's and Kiro's. The plugin
+ * adapters start greenline with no shell and go on quietly where it cannot
+ * start.
+ */
 const PATH_GUARD = "command -v greenline >/dev/null 2>&1 || exit 0";
 
 /** The trigger names Kiro's pages confirm; its Prompt Submit and Session Start names in JSON were not confirmed. */
@@ -592,7 +606,7 @@ export const FILE_ADAPTERS: readonly FileAdapter[] = [
   {
     // dsh's bridge reads a Claude Code shaped file; this one names dsh, so its tools are read by dsh's names.
     harness: "dsh",
-    path: ".greenline/hooks/dsh.json",
+    path: STORE.dshHooks,
     content: json({
       hooks: Object.fromEntries(
         commandEntries(
@@ -632,7 +646,7 @@ export function optInLines(): readonly string[] {
     "dsh reads hooks through its Claude Code bridge in a profile; to pipe its events here, add:",
     '  - name: "@deepseek-ai/dsh-hooks-claude-code"',
     "    config:",
-    "      configPath: .greenline/hooks/dsh.json",
+    `      configPath: ${STORE.dshHooks}`,
     "      projectDir: .",
   ];
 }
@@ -786,12 +800,26 @@ export function withoutGreenline(adapter: JsonAdapter, disk: string): string | u
 }
 
 /**
- * The merged configuration greenline writes at a path, if any.
+ * Claude Code's hooks on a personal install (J-251, ruling 3): the same
+ * entries as the team's, merged into the local settings file Claude Code
+ * reads beside `.claude/settings.json` and no team commits.
+ */
+export const CLAUDE_LOCAL_ADAPTER: JsonAdapter = {
+  harness: "claude-code",
+  path: ".claude/settings.local.json",
+  key: "hooks",
+  base: {},
+  entries: commandEntries("claude-code", CLAUDE_EVENTS, () => 10),
+};
+
+/**
+ * The merged configuration greenline writes at a path, if any, the local
+ * settings file of a personal install among them.
  * @param path a path from the root
  * @returns the configuration, or undefined
  */
 export function jsonAdapterAt(path: string): JsonAdapter | undefined {
-  return JSON_ADAPTERS.find((adapter) => adapter.path === path);
+  return [...JSON_ADAPTERS, CLAUDE_LOCAL_ADAPTER].find((adapter) => adapter.path === path);
 }
 
 /** What init, sync and status report of the hooks: the git hooks' registration, the declared checks, the adapters written and the opt-in lines. */
@@ -822,9 +850,11 @@ export const SYNC_ON_WORD =
  * none of greenline's hooks where nothing else holds them, a clone before
  * its first sync above all (J-193 S1, the run j179c-states-stop-2b): the
  * hooks are not installed here, what installs them and whose word runs it
- * (J-224 S1), never a hook on its own.
+ * (J-224 S1), never a hook on its own. It is the fact that replaced the
+ * harness hook's refusal `hooks-installed` (J-247 S2): an agent's commit
+ * there is held by the guard's own doors, and a person's goes on raw.
  */
-export const HOOKS_NOT_INSTALLED_LINE: string = `hooks not installed here: this checkout's git configuration registers none of greenline's hooks, so no commit, rewrite or push is held to the record; ${SYNC_ON_WORD}`;
+export const HOOKS_NOT_INSTALLED_LINE: string = `hooks not installed here: this checkout's git configuration registers none of greenline's hooks, so no commit made here carries its change's line and each is raw; ${SYNC_ON_WORD}`;
 
 /** The one line status and init print when no check is declared, with the two ways to declare one. */
 export const NO_CHECKS_LINE =

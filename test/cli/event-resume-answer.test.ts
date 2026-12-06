@@ -13,10 +13,9 @@
  * words answer the wait, the first write setting the record open; a
  * message off the list leaves the wait named as the record states it.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
@@ -25,9 +24,11 @@ import { runEventCli } from "../../src/shell/cli/event.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { execGit, at } from "../helpers/records.ts";
 
 const ID = "2026-11-08-farewell";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const FIRST = "01a1bb6f-9509-7672-b16e-63bb60321156";
 const FRESH = "01a1bb85-c8c1-7c42-8dde-da1597d61d8f";
 const STOP = "Stop here for today; we carry on later.";
@@ -79,27 +80,27 @@ function workspace(): Space {
   const space: Space = {
     root,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
   space.git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({
-      schemaVersion: 6,
+    ".greenline.json",
+    withPersonalChoices({
+      format: 1,
       targets: ["claude-code", "codex"],
       checks: [],
       proceed: "none",
       hooks: { adapters: true, git: false },
     }),
   );
-  space.write(".gitignore", ".greenline/tmp/\n");
+  space.write(".gitignore", "work/\n");
   space.write("greeting.py", "def farewell(name):\n    return f'Goodbye, {name}.'\n");
   space.write(RECORD, recordText("stopped"));
   space.git("add", ".");
@@ -127,6 +128,15 @@ function fire(where: Space, harness: string, payload: JsonValue) {
 const ask = (where: Space, harness: string, session: string, prompt: string) =>
   fire(where, harness, { hook_event_name: "UserPromptSubmit", session_id: session, prompt });
 
+/** A turn's end, whose note offers the record's wait to the owner's next words (J-298, ruling 2). */
+const end = (where: Space, harness: string, session: string) =>
+  fire(where, harness, {
+    hook_event_name: "Stop",
+    session_id: session,
+    last_assistant_message: "The change waits for your word to resume its review.",
+    stop_hook_active: false,
+  });
+
 function status(where: Space): string {
   const writer = new RecordingWriter();
   runCli(["status"], writer.writer, "0.0.0-test", {
@@ -151,6 +161,7 @@ describe("J-205 S1 the owner's words answer the stopped change's wait (j196t-con
         expect(turn.out, words).toContain(ANSWERED);
         expect(turn.out, words).not.toContain("goes no further");
         expect(status(space), words).toContain(ANSWERED);
+        end(space, harness, FRESH);
       }
     });
 
@@ -191,14 +202,16 @@ describe("J-205 S1 the owner's words answer the stopped change's wait (j196t-con
             session_id: FIRST,
             tool_use_id: "call_w",
             tool_name: "apply_patch",
-            tool_input: { command: `*** Begin Patch\n*** Update File: ${RECORD}\n*** End Patch` },
+            tool_input: {
+              command: `*** Begin Patch\n*** Update File: ${at(space.root, RECORD)}\n*** End Patch`,
+            },
           }
         : {
             hook_event_name: "PreToolUse",
             session_id: FIRST,
             tool_use_id: "w",
             tool_name: "Write",
-            tool_input: { file_path: join(space.root, RECORD), content: recordText("open") },
+            tool_input: { file_path: at(space.root, RECORD), content: recordText("open") },
           },
     );
     ask(space, harness, FIRST, STOP);
@@ -207,6 +220,7 @@ describe("J-205 S1 the owner's words answer the stopped change's wait (j196t-con
       recordText("stopped").replace(`stopped: "${STOP}"`, `stopped: "${stopped}"`),
     );
     space.git("commit", "--quiet", "--no-verify", "-am", "chore(farewell): record stopping point");
+    end(space, harness, FIRST);
     return ask(space, harness, FIRST, "Carry on with that change.").out;
   }
 
@@ -220,7 +234,7 @@ describe("J-205 S1 the owner's words answer the stopped change's wait (j196t-con
   it("says the owner's words answer the held stop where the session set it stopped on words that read as no stop", () => {
     const resumed = stoppedThenResumed("codex", "Add a farewell function.");
     expect(resumed).toContain(
-      `stopped: ${RECORD} reads stopped while this session still holds the change; the owner's words this turn answer it: set state open as the first write and go on`,
+      `stopped: ledger/${ID}.md reads stopped while this session still holds the change; the owner's words this turn answer it: set state open as the first write and go on`,
     );
     expect(resumed).toContain(ANSWERED);
   });

@@ -1,7 +1,7 @@
 import { casesHandled, shouldNeverHappen } from "../commons/defect.ts";
 import { GARDEN_COMMAND } from "../core/connectors/garden.ts";
 import type { Installation } from "../core/installation.ts";
-import { MANIFEST_SCHEMA_VERSION, NO_PROCEED, HOOKS_ON, type Manifest } from "../core/manifest.ts";
+import { SETTINGS_FORMAT, NO_PROCEED, HOOKS_ON, type Manifest } from "../core/manifest.ts";
 import {
   agentsAtMost,
   depthOf,
@@ -167,7 +167,7 @@ export interface BudgetOutput {
 
 /** The workspace `greenline init` writes: no skill chosen, no connector enabled, no trial skill, waiting under every mode. */
 const INITIALIZED: Manifest = {
-  schemaVersion: MANIFEST_SCHEMA_VERSION,
+  format: SETTINGS_FORMAT,
   targets: ["codex", "claude-code"],
   skills: { exclude: [], include: [] },
   connectors: {},

@@ -20,7 +20,9 @@ import {
   joined,
   lackingLine,
   landingAnswer,
+  landingParts,
   owedLines,
+  ownedWordsOf,
   ownerWait,
   readsAsResume,
   readsAsStop,
@@ -55,6 +57,33 @@ describe("J-176 S1 the lines a mode owes", () => {
       open: ["choice", "yes", "why", "floors", "ground", "agent"],
       close: ["skills", "agents", "rounds", "starts", "outcome"],
     });
+  });
+
+  it("J-284 S1 owes proposed under the owner's choice where the mode is below a floor the record names, and nowhere else", () => {
+    expect(owedLines(definition, mode("quick"), "owner", ["security"]).open).toEqual([
+      "choice",
+      "proposed",
+      "why",
+      "floors",
+      "ground",
+      "agent",
+    ]);
+    expect(owedLines(definition, mode("careful"), "owner", ["security"]).open).not.toContain(
+      "proposed",
+    );
+    expect(owedLines(definition, mode("quick"), "standing", ["security"]).open).not.toContain(
+      "proposed",
+    );
+    expect(owedLines(definition, mode("quick"), "owner", []).open).not.toContain("proposed");
+  });
+
+  it("J-284 S1 gives the proposed line's placeholder in every mode's skeleton, before the why", () => {
+    for (const each of definition.modes) {
+      const skeleton = renderRecordSkeleton(definition, each, "none");
+      expect(skeleton, each.name).toMatch(
+        /^proposed: "<the mode you proposed, where the owner chose a mode below a floor you found; leave the line out otherwise>"\nwhy: /m,
+      );
+    }
   });
 
   it("reads a quoted skeleton placeholder as no line", () => {
@@ -125,7 +154,7 @@ describe("J-176 S1 what the record lacks, and the line that says it", () => {
     ).toBeUndefined();
   });
 
-  it("J-229 S1 names a missing yes apart as the owner's words, and the run's 0.1.0 record as one written before this version's form", () => {
+  it("J-229 S1 and J-271 S1 names a missing yes apart as the owner's words, never as an older form, and the run's 0.1.0 record as one written before this version's form", () => {
     // The record of j217c-workspace-010 as 0.1.0 left it at its build.
     const older = [
       "---",
@@ -143,11 +172,12 @@ describe("J-176 S1 what the record lacks, and the line that says it", () => {
     ].join("\n");
     const lack = recordLack(definition, older);
     expect(lack?.open).toEqual(["yes", "floors", "ground", "agent"]);
-    expect(lack?.absent).toEqual(["yes", "floors", "ground", "agent"]);
+    // The yes is the owner's words, named apart, and never an older record's form (J-271, ruling 7).
+    expect(lack?.absent).toEqual(["floors", "ground", "agent"]);
     expect(lack === undefined ? undefined : lackingLine(lack)).toBe(
       "record lacks: floors, ground and agent now; skills, agents, rounds, starts and outcome by the close; write each in your own words for its meaning; the yes now, " +
         yesLackClause() +
-        "; for floors, write floors: none, or the floors you found as a list, as [security]; the record has no line at all for yes, floors, ground and agent, the form of a record written before this version: the owner's two ways are to complete it as ordinary work, or to close the change and open it again",
+        "; for floors, write floors: none, or the floors you found as a list, as [security]; the record has no line at all for floors, ground and agent, the form of a record written before this version: the owner's two ways are to complete it as ordinary work, or to close the change and open it again",
     );
     expect(yesLackClause()).toBe(
       "the owner's words that answered your proposal, never yours: quote them where this session heard them, ask the owner for them where it did not, and write nothing outside the proposal's homes before it",
@@ -224,6 +254,32 @@ describe("J-176 S1 the yes line read against the owner's journaled messages", ()
   it("finds a line's words in a message, case aside", () => {
     expect(saidByOwner("Force-push the branch.", ["Please force-push the branch."])).toBe(true);
     expect(saidByOwner("force-push the branch", ["Push the branch."])).toBe(false);
+  });
+
+  it("J-271 S1 holds a deferral as no yes, and an accepted record with no yes line as the missing yes it is (ruling 7)", () => {
+    expect(yesNotHeld("accepted", "Your call.", journal("Your call."))).toContain(
+      "reads as no yes",
+    );
+    expect(yesNotHeld("accepted", undefined, journal("Your call."))).toBe(
+      "the record says choice: accepted with no yes line: quote the owner's words that answered the proposal in it",
+    );
+  });
+
+  it("J-271 S1 sets a landing line's base aside before the owner's words are matched, as declined: is (ruling 6)", () => {
+    expect(landingParts("merge into main: Merge it.")).toEqual({
+      base: "main",
+      words: "Merge it.",
+    });
+    expect(landingParts("Merge it into main.")).toEqual({
+      base: undefined,
+      words: "Merge it into main.",
+    });
+    expect(ownedWordsOf("landing", "merge into release/2.1: Merge it.")).toBe("Merge it.");
+    expect(ownedWordsOf("rebase", "merge into main: Merge it.")).toBe("merge into main: Merge it.");
+    expect(saidByOwner(ownedWordsOf("landing", "merge into main: Merge it."), ["Merge it."])).toBe(
+      true,
+    );
+    expect(saidByOwner("merge into main: Merge it.", ["Merge it."])).toBe(false);
   });
 });
 
@@ -387,6 +443,92 @@ describe("J-214 S1 a resume is not the answer to a wait on the owner (j196t-stat
       expect(answersWait(wait, RESUME), String(wait)).toBe(true);
     }
     expect(waitAnswer("ask the owner which name to use", "Yes, please.")).toBeUndefined();
+  });
+});
+
+describe("J-298 ruling 2: a yes answers the wait the turn before offered, even with a resume after it (j295t-commits-landing)", () => {
+  const LIST = "plan: wait for the owner to approve the ticket list";
+  const REVIEW = "build: wait for the owner's review of the tests, then implement findByYear";
+
+  it("reads a yes with a resume after it as the answer where the turn before offered the wait", () => {
+    for (const words of [
+      "Yes, I have read it; go on.",
+      "OK, carry on",
+      "OK, carry on with that change.",
+      "Yes, carry on.",
+      "Sure, keep going.",
+      "Yes, please.",
+      "Looks good, go ahead",
+    ]) {
+      expect(answersOwnerWait(words, true), words).toBe(true);
+      expect(waitAnswer(LIST, words, false, "offered"), words).toEqual({ kind: "answered" });
+    }
+  });
+
+  it("keeps J-214's reading of words with no yes that ask to go on, and of a refused resume", () => {
+    for (const words of ["Carry on with that change.", "Go on.", "Continue", "Pick it back up."]) {
+      expect(answersOwnerWait(words, true), words).toBe(false);
+      expect(waitAnswer(LIST, words, false, "offered"), words).toEqual({
+        kind: "resumed",
+        wait: "the owner to approve the ticket list",
+      });
+    }
+    for (const words of [
+      "Yes, but don't go on yet.",
+      "Yes, but do not continue before I check the second ticket.",
+      "No, go on with the other change.",
+      "Yes, but stop there for today.",
+    ])
+      expect(answersOwnerWait(words, true), words).toBe(false);
+  });
+
+  it("reads a resume with a yes-list word only after it as no yes: the work resumes and the wait stands (the review's F1)", () => {
+    for (const words of [
+      "Keep going, great work so far.",
+      "Carry on, and show me the tests when they're good.",
+      "Continue and go to the next ticket.",
+      "Carry on, I'll go over the tests tonight.",
+    ]) {
+      expect(answersOwnerWait(words, true), words).toBe(false);
+      expect(waitAnswer(LIST, words, false, "offered"), words).toEqual({
+        kind: "resumed",
+        wait: "the owner to approve the ticket list",
+      });
+    }
+  });
+
+  it("reads a card's answer as the card's: a yes with a resume resumes, the review's words answer, a bare yes answers nothing", () => {
+    expect(waitAnswer(LIST, "Yes, I have read it; go on.", false, "card")).toEqual({
+      kind: "resumed",
+      wait: "the owner to approve the ticket list",
+    });
+    expect(waitAnswer(LIST, "Yes, please.", false, "card")).toBeUndefined();
+    expect(
+      waitAnswer("ask the owner which name to use", "Yes, please.", false, "card"),
+    ).toBeUndefined();
+    expect(waitAnswer(LIST, "Approved.", false, "card")).toEqual({ kind: "answered" });
+  });
+
+  it("reads no words as said to a wait no turn before offered, and names the ones that would have answered or resumed it", () => {
+    for (const words of [
+      "Yes, at regular.",
+      "Yes, I have read it; go on.",
+      "Carry on with that change.",
+      "Approved.",
+    ])
+      expect(waitAnswer(LIST, words, false, "unoffered"), words).toEqual({ kind: "unoffered" });
+    expect(waitAnswer(LIST, "What does a renewal do?", false, "unoffered")).toBeUndefined();
+    expect(waitAnswer(LIST, undefined, false, "unoffered")).toBeUndefined();
+    // A wait that is no wait on the owner's review keeps the same test (J-205's form).
+    expect(
+      waitAnswer(
+        "review: wait for the owner to resume independent review",
+        "Yes, please.",
+        true,
+        "unoffered",
+      ),
+    ).toEqual({ kind: "unoffered" });
+    expect(waitAnswer(REVIEW, "Yes, please.", true, "unoffered")).toEqual({ kind: "unoffered" });
   });
 });
 

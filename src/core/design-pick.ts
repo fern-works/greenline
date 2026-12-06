@@ -4,7 +4,7 @@ import { parseJson } from "./contract.ts";
 /**
  * The deal view's pick (J-123 S7; the design step's mechanics page): where
  * cards do not render, the owner picks one of the three directions in the
- * viewer, which writes `.greenline/ledger/<id>/design-pick.json`, opening
+ * viewer, which writes `ledger/<id>/design-pick.json`, opening
  * with its `generatedBy` key, with the revision check every viewer write
  * makes; the mirror prints it at the next turn until the design section
  * names it, and the agent writes it into the section and the lock.

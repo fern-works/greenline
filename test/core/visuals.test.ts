@@ -6,12 +6,14 @@
 import { describe, expect, it } from "vitest";
 import {
   changeVisualsFolder,
-  documentsKept,
+  documentEntryPath,
+  documentKept,
+  documentOfEntry,
   linksFileText,
   manifestAtCommit,
   manifestWithReaches,
   pictureMaker,
-  parseDocuments,
+  parseDocumentEntry,
   parseVisualManifest,
   placeOfManifest,
   reachesOf,
@@ -91,7 +93,7 @@ describe("J-110 S1 the home's layout", () => {
   });
 
   it("names a change's folder in the home", () => {
-    expect(changeVisualsFolder("2026-10-25-a")).toBe(".greenline/visuals/2026-10-25-a/");
+    expect(changeVisualsFolder("2026-10-25-a")).toBe("visuals/2026-10-25-a/");
   });
 });
 
@@ -122,7 +124,7 @@ describe("J-110 S1 the change's links file", () => {
         {
           id: "2026-10-25-a/a",
           title: "A",
-          file: ".greenline/visuals/2026-10-25-a/a.svg",
+          file: "visuals/2026-10-25-a/a.svg",
           manifest: "m1",
         },
       ],
@@ -134,55 +136,42 @@ describe("J-110 S1 the change's links file", () => {
   });
 });
 
-describe("J-147 S1 the documents index", () => {
-  const INDEX = {
-    schema: "greenline.documents/v1",
-    documents: [
-      {
-        path: "README.md",
-        author: "owner",
-        files: ["src/"],
-        commit: "0123abc",
-        change: null,
-      },
-      {
-        path: "docs/loans.md",
-        author: "practice",
-        files: ["src/loans.ts"],
-        commit: "0123abc",
-        change: "2026-10-28-loans",
-      },
-    ],
+describe("J-147 S1 the documents, one entry for each (J-253, ruling 13)", () => {
+  const ENTRY = {
+    schema: "greenline.document/v1",
+    author: "owner",
+    files: ["src/"],
+    change: null,
   };
 
-  it("reads each document with its author, covered files, commit and change", () => {
-    const read = parseDocuments(JSON.stringify(INDEX), "documents.json");
-    expect(read._tag).toBe("ok");
-    if (read._tag === "ok")
-      expect(read.value.documents.map((entry) => entry.author)).toEqual(["owner", "practice"]);
+  it("reads a document's entry with its author, covered files and change, its path the entry's own", () => {
+    expect(documentEntryPath("docs/loans.md")).toBe("visuals/documents/docs/loans.md.json");
+    expect(documentOfEntry("visuals/documents/docs/loans.md.json")).toBe("docs/loans.md");
+    expect(documentOfEntry("visuals/atlas/pages/loans.json")).toBeUndefined();
+    const read = parseDocumentEntry(JSON.stringify(ENTRY), "README.md", "e");
+    expect(read._tag === "ok" ? read.value : undefined).toEqual({
+      path: "README.md",
+      ...ENTRY,
+      schema: undefined,
+    });
   });
 
-  it("refuses a path listed twice, an author of neither kind, a document covering nothing and an unknown field", () => {
-    const [first] = INDEX.documents;
-    const twice = { ...INDEX, documents: [first, first] };
-    expect(parseDocuments(JSON.stringify(twice), "d")._tag).toBe("err");
-    for (const bad of [{ author: "agent" }, { files: [] }, { extra: 1 }, { path: "../x.md" }])
-      expect(
-        parseDocuments(JSON.stringify({ ...INDEX, documents: [{ ...first, ...bad }] }), "d")._tag,
-      ).toBe("err");
-    expect(parseDocuments("{", "d")._tag).toBe("err");
+  it("refuses an author of neither kind, a document covering nothing, an unknown field and a commit to count from", () => {
+    for (const bad of [{ author: "agent" }, { files: [] }, { extra: 1 }, { commit: "0123abc" }])
+      expect(parseDocumentEntry(JSON.stringify({ ...ENTRY, ...bad }), "README.md", "e")._tag).toBe(
+        "err",
+      );
+    expect(parseDocumentEntry("{", "README.md", "e")._tag).toBe("err");
   });
 
-  it("keeps the documents a change wrote at a commit, the rest as they stand, and writes nothing where none moved", () => {
-    const read = parseDocuments(JSON.stringify(INDEX), "d");
-    if (read._tag !== "ok") throw new Error("the fixture reads");
-    const kept = documentsKept(read.value, ["README.md", "src/a.ts"], "fedcba9", "2026-10-29-docs");
-    const after = kept === undefined ? undefined : parseDocuments(kept, "d");
-    expect(after?._tag === "ok" ? after.value.documents : undefined).toEqual([
-      { ...INDEX.documents[0], commit: "fedcba9", change: "2026-10-29-docs" },
-      INDEX.documents[1],
-    ]);
-    expect(documentsKept(read.value, ["src/a.ts"], "fedcba9", "2026-10-29-docs")).toBeUndefined();
+  it("keeps a document a change wrote: its change named and its stamp dropped for the next command, nothing written where nothing moves", () => {
+    const stamped = { ...ENTRY, content: { "src/": "a".repeat(40) }, drawn: "b".repeat(40) };
+    const kept = documentKept(JSON.stringify(stamped), "2026-10-29-docs");
+    expect(kept === undefined ? undefined : JSON.parse(kept)).toEqual({
+      ...ENTRY,
+      change: "2026-10-29-docs",
+    });
+    expect(documentKept(kept ?? "", "2026-10-29-docs")).toBeUndefined();
   });
 });
 
@@ -242,7 +231,7 @@ describe("J-147 S3 the visual's reach and its commit at the close", () => {
 });
 
 describe("J-198 S1 the picture's maker read from the hooks' facts", () => {
-  const source = ".greenline/tmp/2026-11-08-greeting-module/greeting-parts.svg";
+  const source = "work/2026-11-08-greeting-module/greeting-parts.svg";
   const drawnAt = Date.parse("2026-11-08T00:16:21.700Z");
   const event = (
     kind: string,
@@ -283,5 +272,117 @@ describe("J-198 S1 the picture's maker read from the hooks' facts", () => {
       ]),
     ).toBeUndefined();
     expect(pictureMaker(source, drawnAt, [])).toBeUndefined();
+  });
+});
+
+describe("J-292 ruling 2 the picture's maker is the write that made its bytes (j287c-visuals finding 3)", () => {
+  const source = "/home/store/local/work/2026-11-29-loan-lifecycle/pictures/loan-lifecycle.html";
+  const drawnAt = Date.parse("2026-11-29T10:05:00.500Z");
+  const event = (
+    kind: string,
+    at: string,
+    agent: string | null,
+    call: string,
+    command: string | null,
+    written: readonly string[] = [],
+    digest?: string | null,
+  ) => ({
+    kind,
+    at,
+    agent,
+    call,
+    command,
+    written,
+    // null: the hooks read the command and found it wrote no picture; undefined: they did not read it.
+    drawn: digest === undefined ? undefined : digest === null ? [] : [{ path: source, digest }],
+  });
+  const maker = (events: Parameters<typeof pictureMaker>[2]) =>
+    pictureMaker(source, drawnAt, events, true);
+  const audit = `shasum ${source} && greenline check -- node build.mjs --audit`;
+  const agentDraws = [
+    event("before-tool", "2026-11-29T10:00:00.000Z", "a-drawer", "w", null, [source]),
+    event("after-tool", "2026-11-29T10:00:00.200Z", "a-drawer", "w", null, [source], "d1"),
+  ];
+
+  it("keeps the fresh agent where the session's command rewrote the file with the bytes the agent made", () => {
+    expect(
+      maker([
+        ...agentDraws,
+        event("before-tool", "2026-11-29T10:05:00.000Z", null, "a", audit),
+        event("after-tool", "2026-11-29T10:05:01.000Z", null, "a", audit, [], "d1"),
+      ]),
+    ).toBe("agent");
+  });
+
+  it("takes the session where its rewrite changed the bytes", () => {
+    expect(
+      maker([
+        ...agentDraws,
+        event("before-tool", "2026-11-29T10:05:00.000Z", null, "a", audit),
+        event("after-tool", "2026-11-29T10:05:01.000Z", null, "a", audit, [], "d2"),
+      ]),
+    ).toBe("session");
+  });
+
+  it("reads an earlier shell write the digest logged though the file's time is a later command's", () => {
+    const build = `node build.mjs > ${source}`;
+    expect(
+      maker([
+        event("before-tool", "2026-11-29T10:00:00.000Z", "a-drawer", "b", build),
+        event("after-tool", "2026-11-29T10:00:01.000Z", "a-drawer", "b", build, [], "d1"),
+        event("before-tool", "2026-11-29T10:05:00.000Z", null, "a", audit),
+        event("after-tool", "2026-11-29T10:05:01.000Z", null, "a", audit, [], "d1"),
+      ]),
+    ).toBe("agent");
+  });
+
+  it("reads a rewrite whose bytes the hooks did not log by the file's time, as before", () => {
+    expect(
+      maker([
+        ...agentDraws,
+        event("before-tool", "2026-11-29T10:05:00.000Z", null, "a", audit),
+        event("after-tool", "2026-11-29T10:05:01.000Z", null, "a", audit),
+      ]),
+    ).toBe("session");
+  });
+
+  it("reads no write of a command the hooks read and found wrote no picture, though it names the file in the file's time", () => {
+    const shasum = `shasum ${source}`;
+    const rebuild = "node build.mjs --audit";
+    expect(
+      maker([
+        ...agentDraws,
+        event("before-tool", "2026-11-29T10:05:00.000Z", null, "s", shasum),
+        event("after-tool", "2026-11-29T10:05:00.300Z", null, "s", shasum, [], null),
+        event("before-tool", "2026-11-29T10:05:00.300Z", null, "r", rebuild),
+        event("after-tool", "2026-11-29T10:05:01.000Z", null, "r", rebuild, [], "d1"),
+      ]),
+    ).toBe("agent");
+  });
+
+  it("keeps the maker of an earlier write whose bytes a later write brought back", () => {
+    const edit = `sed -i '' 's/a/b/' ${source}`;
+    const back = `cp saved.html ${source}`;
+    expect(
+      maker([
+        ...agentDraws,
+        event("before-tool", "2026-11-29T10:03:00.000Z", null, "e", edit),
+        event("after-tool", "2026-11-29T10:03:01.000Z", null, "e", edit, [], "d2"),
+        event("before-tool", "2026-11-29T10:05:00.000Z", null, "b", back),
+        event("after-tool", "2026-11-29T10:05:01.000Z", null, "b", back, [], "d1"),
+      ]),
+    ).toBe("agent");
+  });
+
+  it("reads a picture outside the pictures folder by the file's time alone, its digests no write", () => {
+    const build = `node build.mjs > ${source}`;
+    expect(
+      pictureMaker(source, drawnAt, [
+        event("before-tool", "2026-11-29T10:00:00.000Z", "a-drawer", "b", build),
+        event("after-tool", "2026-11-29T10:00:01.000Z", "a-drawer", "b", build, [], "d1"),
+        event("before-tool", "2026-11-29T10:05:00.000Z", null, "a", audit),
+        event("after-tool", "2026-11-29T10:05:01.000Z", null, "a", audit, [], "d2"),
+      ]),
+    ).toBe("session");
   });
 });

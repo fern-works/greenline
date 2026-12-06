@@ -1,6 +1,6 @@
+import { join } from "node:path";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, it } from "vitest";
 import { parseArgs } from "../../src/shell/cli/args.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
@@ -9,6 +9,7 @@ import { parseChangeRecord } from "../../src/core/change.ts";
 import { renderLedgerGuide } from "../../src/core/render.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { recordsAt } from "../helpers/records.ts";
 
 it("refuses a dry-run flag on status while preserving sync dry-run", () => {
   expect(parseArgs(["status", "--dry-run"], "test").kind).toBe("usage-error");
@@ -23,6 +24,8 @@ function filled(skeleton: string): string {
     skeleton
       .replace('"<owner, accepted or standing>"', "accepted")
       .replace(/^yes: .*$/m, 'yes: "Yes, go ahead."')
+      // An accepted choice states no proposal, so the line comes out as its placeholder says (J-284, ruling 2).
+      .replace(/^proposed: .*\n/m, "")
       .replace(/^why: .*$/m, 'why: "the retry loses the deadline"')
       // The floors line is owed from the open, none answering it (J-226 S1).
       .replace(/^floors: .*$/m, "floors: none")
@@ -51,13 +54,13 @@ it("S16b each skeleton the installed ledger guide prints, filled, is a record st
   const env = { cwd: root, version: "test", installation: release.value };
   try {
     expect(runCli(["init", "--yes"], new RecordingWriter().writer, "test", env)).toBe(0);
-    const guide = readFileSync(join(root, ".greenline/ledger/README.md"), "utf8");
+    const guide = readFileSync(join(root, ".claude/skills/LEDGER.md"), "utf8");
     const skeletons = [...guide.matchAll(/### ([a-z-]+)\n\n```markdown\n([\s\S]*?)\n```/g)];
     expect(skeletons.map((found) => found[1])).toEqual(
       release.value.modes.modes.map((mode) => mode.name),
     );
     for (const [, mode, skeleton] of skeletons)
-      writeFileSync(join(root, `.greenline/ledger/2026-10-08-${mode}.md`), filled(skeleton ?? ""));
+      writeFileSync(recordsAt(root, `ledger/2026-10-08-${mode}.md`), filled(skeleton ?? ""));
     const writer = new RecordingWriter();
     runCli(["status", "--json"], writer.writer, "test", env);
     const changes = JSON.parse(writer.out).changes;
@@ -114,15 +117,15 @@ it("S16b the tickets file printed in the installed work guide is a plan status r
     const guide = readFileSync("corpus/runtime/work.md", "utf8");
     const tickets = /```text\n(---\nstatus: draft\n---\n\n# Tickets[\s\S]*?)\n```/.exec(guide)?.[1];
     if (tickets === undefined) throw new Error("the tickets example is missing");
-    mkdirSync(join(root, ".greenline/plans/003-login"), { recursive: true });
-    writeFileSync(join(root, ".greenline/plans/003-login/tickets.md"), `${tickets}\n`);
+    mkdirSync(recordsAt(root, "plans/2026-10-03-login"), { recursive: true });
+    writeFileSync(recordsAt(root, "plans/2026-10-03-login/tickets.md"), `${tickets}\n`);
     const writer = new RecordingWriter();
     runCli(["status", "--json"], writer.writer, "test", env);
     const changes = JSON.parse(writer.out).changes;
     expect(changes.findings).toBe(0);
     expect(changes.plans).toEqual([
       {
-        name: "003-login",
+        name: "2026-10-03-login",
         readable: true,
         tickets: "draft",
         progress: [
@@ -130,6 +133,7 @@ it("S16b the tickets file printed in the installed work guide is a plan status r
           { ticket: "T2", progress: "not started" },
         ],
         frontier: [],
+        opens: [],
       },
     ]);
   } finally {

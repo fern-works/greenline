@@ -1,7 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { dirname, join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -10,13 +9,19 @@ import {
   serializeFacts,
   startedFacts,
 } from "../../src/core/facts.ts";
-import { parseModes } from "../../src/core/modes.ts";
-import { runHookCli } from "../../src/shell/cli/hook.ts";
+import { runSaveCli } from "../../src/shell/cli/save.ts";
+import { journalOwner } from "../../src/shell/owner-words.ts";
+import { ok } from "../../src/commons/result.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { writeAddressFile } from "../../src/shell/inspect/address-file.ts";
 import { recordDeal } from "../../src/shell/deal-view.ts";
 import { fixtureInstallation, fixtureSkills } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { writePersonalChoices } from "../helpers/settings.ts";
+import { execGit, recordsAt, local, at, saveUnchecked, secondClone } from "../helpers/records.ts";
+import { nameChange } from "../../src/shell/skill-loads.ts";
+import { checkoutNameOf } from "../../src/shell/store.ts";
+import { CHECKOUT_FILE } from "../../src/core/store.ts";
 
 /**
  * The status command (`docs/SPEC.md` section 4): the House rulings it lists,
@@ -89,7 +94,7 @@ describe("greenline status", () => {
     const out = run(root, ["status"]).out;
     const named = z
       .object({ targets: z.array(z.string()) })
-      .parse(JSON.parse(readFileSync(join(root, ".greenline", "manifest.json"), "utf8"))).targets;
+      .parse(JSON.parse(readFileSync(join(root, ".greenline.json"), "utf8"))).targets;
     expect(named.length).toBeGreaterThan(0);
     for (const target of named) expect(out).toMatch(new RegExp(`^surface: ${target}, `, "m"));
     expect(out).toContain("questions cards");
@@ -99,7 +104,7 @@ describe("greenline status", () => {
     const root = mkdtempSync(join(tmpdir(), "greenline-status-"));
     tempDirs.push(root);
     const git = (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       });
@@ -113,12 +118,12 @@ describe("greenline status", () => {
       ["---", "mode: quick", 'why: "w"', "choice: accepted", `state: ${state}`, "---", ""].join(
         "\n",
       );
-    mkdirSync(join(tree, ".greenline", "ledger"), { recursive: true });
-    writeFileSync(join(tree, ".greenline", "ledger", `${CHANGE}.md`), record("stopped"));
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", "add", "."], {
+    mkdirSync(recordsAt(tree, "ledger"), { recursive: true });
+    writeFileSync(recordsAt(tree, "ledger", `${CHANGE}.md`), record("stopped"));
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", "add", "."], {
       cwd: tree,
     });
-    execFileSync(
+    execGit(
       "git",
       [
         "-c",
@@ -134,15 +139,15 @@ describe("greenline status", () => {
       { cwd: tree },
     );
     // Resumed in the worktree: the working copy open, the commit still stopped.
-    writeFileSync(join(tree, ".greenline", "ledger", `${CHANGE}.md`), record("open"));
+    writeFileSync(recordsAt(tree, "ledger", `${CHANGE}.md`), record("open"));
     const out = run(root, ["status"]).out;
     expect(out).toContain(
       `  open in other worktrees: ${CHANGE} (in the worktree .claude/worktrees/${CHANGE}); each is worked on in its own checkout`,
     );
     expect(out).toContain("  stopped on other branches: none");
     // A change open in this checkout too is this checkout's, never named as another worktree's.
-    mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
-    writeFileSync(join(root, ".greenline", "ledger", `${CHANGE}.md`), record("open"));
+    mkdirSync(recordsAt(root, "ledger"), { recursive: true });
+    writeFileSync(recordsAt(root, "ledger", `${CHANGE}.md`), record("open"));
     expect(run(root, ["status"]).out).not.toContain("open in other worktrees");
   });
 
@@ -150,17 +155,17 @@ describe("greenline status", () => {
     const root = mkdtempSync(join(tmpdir(), "greenline-status-"));
     tempDirs.push(root);
     const git = (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       });
     const write = (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     };
     git("init", "--quiet", "-b", "main");
     expect(run(root, ["init", "--yes"]).code).toBe(0);
-    const manifestPath = join(root, ".greenline", "manifest.json");
+    const manifestPath = join(root, ".greenline.json");
     const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
     writeFileSync(
       manifestPath,
@@ -186,7 +191,7 @@ describe("greenline status", () => {
     git("commit", "--quiet", "--no-verify", "-m", "start");
     git("checkout", "--quiet", "-b", `greenline/${CHANGE}`);
     write(
-      `.greenline/ledger/${CHANGE}.md`,
+      `ledger/${CHANGE}.md`,
       [
         "---",
         "mode: quick",
@@ -209,12 +214,12 @@ describe("greenline status", () => {
       `: it has no capture and no named browser limit since the files last changed for /members, and a page rendering src/components/table.tsx; warning GL0605`,
     );
     // The render's fact is made after the files were written, as the command's is.
-    const at = new Date(Date.now() + 1000).toISOString();
+    const made = new Date(Date.now() + 1000).toISOString();
     write(
-      `.greenline/ledger/${CHANGE}/interface/20261027T100000000Z-abc123.json`,
+      `ledger/${CHANGE}/interface/20261027T100000000Z-abc123.json`,
       `${JSON.stringify({
         generatedBy: "greenline check interface",
-        at,
+        at: made,
         commit: null,
         paths: ["src/app/members/page.tsx", "src/components/table.tsx"],
         counts: { floor: 0, reflex: 0, waived: 0, finish: 0 },
@@ -227,7 +232,7 @@ describe("greenline status", () => {
           cause: "timeout",
           origin: "http://127.0.0.1:3000",
           address: "/members",
-          at,
+          at: made,
           detail: "Page.navigate timed out",
         },
         address: "/members",
@@ -237,15 +242,15 @@ describe("greenline status", () => {
     // J-191 S1: status names the limit, and the notice asks for the record's line until it stands.
     const limited = run(root, ["status"]);
     expect(limited.out).toContain(
-      `interface capture: not made for /members, ${at}: the page did not load in time at http://127.0.0.1:3000/members (Page.navigate timed out); the record does not name it yet`,
+      `interface capture: not made for /members, ${made}: the page did not load in time at http://127.0.0.1:3000/members (Page.navigate timed out); the record does not name it yet`,
     );
     expect(limited.err).toContain("GL0605");
     expect(limited.err).toContain(
       "name it in the record's ## Interface section as `- limit /members: <what was not captured, in your words>`",
     );
     write(
-      `.greenline/ledger/${CHANGE}.md`,
-      `${readFileSync(join(root, ".greenline", "ledger", `${CHANGE}.md`), "utf8")}\n## Interface\n\n- limit /members: not captured; the capture browser timed out\n`,
+      `ledger/${CHANGE}.md`,
+      `${readFileSync(recordsAt(root, "ledger", `${CHANGE}.md`), "utf8")}\n## Interface\n\n- limit /members: not captured; the capture browser timed out\n`,
     );
     const named = run(root, ["status"]);
     expect(named.err).not.toContain("GL0605");
@@ -280,7 +285,7 @@ describe("greenline status", () => {
       const root = mkdtempSync(join(tmpdir(), "greenline-status-"));
       tempDirs.push(root);
       const git = (...args: string[]): string =>
-        execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+        execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
           cwd: root,
           encoding: "utf8",
         });
@@ -291,7 +296,7 @@ describe("greenline status", () => {
       git("commit", "--quiet", "--no-verify", "-m", "start");
       git("checkout", "--quiet", "-b", `greenline/${CHANGE}`);
       writeFileSync(
-        join(root, ".greenline", "ledger", `${CHANGE}.md`),
+        recordsAt(root, "ledger", `${CHANGE}.md`),
         [
           "---",
           `mode: ${mode}`,
@@ -319,9 +324,9 @@ describe("greenline status", () => {
       expect(whole.out).toContain("owes: grilling (its front");
       expect(whole.out).toContain("situation: mode no hook saw the request; proceed none");
       const day = new Date().toISOString().slice(0, 10);
-      mkdirSync(join(root, ".greenline", "ledger", CHANGE, "skills"), { recursive: true });
+      mkdirSync(recordsAt(root, "ledger", CHANGE, "skills"), { recursive: true });
       writeFileSync(
-        join(root, ".greenline", "ledger", CHANGE, "skills", `${day}.jsonl`),
+        recordsAt(root, "ledger", CHANGE, "skills", `${day}.jsonl`),
         `${JSON.stringify({ skill: "grilling", file: "SKILL.md", whole: true, via: "Skill", at: `${day}T10:00:00.000Z`, step: "build", agent: null, session: "s1", turn: 1 })}\n`,
       );
       expect(statusOf(root).err).not.toContain("GL0460");
@@ -331,9 +336,9 @@ describe("greenline status", () => {
     it("reads the limit met with the method's agents named apart, the record counting them or not", () => {
       for (const agents of [2, 4]) {
         const root = workspace("regular", agents);
-        mkdirSync(join(root, ".greenline", "tmp", CHANGE), { recursive: true });
+        mkdirSync(local(root, "work", CHANGE), { recursive: true });
         writeFileSync(
-          join(root, ".greenline", "tmp", CHANGE, "events.jsonl"),
+          local(root, "work", CHANGE, "events.jsonl"),
           [
             { kind: "agent-start", method: "diagram-design" },
             { kind: "agent-start", method: "diagram-design" },
@@ -358,7 +363,7 @@ describe("greenline status", () => {
       const root = mkdtempSync(join(tmpdir(), "greenline-status-"));
       tempDirs.push(root);
       const git = (...args: string[]): string =>
-        execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+        execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
           cwd: root,
           encoding: "utf8",
         });
@@ -370,7 +375,7 @@ describe("greenline status", () => {
       if (lines === undefined) return root;
       git("checkout", "--quiet", "-b", `greenline/${CHANGE}`);
       writeFileSync(
-        join(root, ".greenline", "ledger", `${CHANGE}.md`),
+        recordsAt(root, "ledger", `${CHANGE}.md`),
         ["---", "mode: regular", 'why: "the members page"', ...lines, "---", "", ""].join("\n"),
       );
       return root;
@@ -382,7 +387,7 @@ describe("greenline status", () => {
         ?.replace(/^\| View \| (.*) \|$/, "view: $1");
     const write = (root: string, path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     };
 
     it("prints no facts and no view with no change open, and reads not serving without the address file", () => {
@@ -410,7 +415,7 @@ describe("greenline status", () => {
       expect(viewOf(root)).toBe(`view: ${BASE}/changes/${CHANGE}/deal`);
       recordDeal(root, CHANGE, `/changes/${CHANGE}/deal?register=site&seed=7`);
       expect(viewOf(root)).toBe(`view: ${BASE}/changes/${CHANGE}/deal?register=site&seed=7`);
-      write(root, `.greenline/ledger/${CHANGE}/design-pick.json`, "{}\n");
+      write(root, `ledger/${CHANGE}/design-pick.json`, "{}\n");
       expect(viewOf(root)).toBe(`view: ${BASE}/changes/${CHANGE}`);
     });
 
@@ -418,7 +423,7 @@ describe("greenline status", () => {
       const root = workspace(["state: open", "choice: accepted", 'next: "frame: ask the owner"']);
       write(
         root,
-        `.greenline/ledger/${CHANGE}.md`,
+        `ledger/${CHANGE}.md`,
         [
           "---",
           "mode: regular",
@@ -447,7 +452,7 @@ describe("greenline status", () => {
       expect(viewOf(waiting)).toBe(`view: ${BASE}/changes/${CHANGE}/waiting`);
       write(
         waiting,
-        ".greenline/ledger/interface/marks.jsonl",
+        "ledger/interface/marks.jsonl",
         `${JSON.stringify({
           id: "m1a2b3c4",
           address: "/members",
@@ -482,8 +487,8 @@ describe("greenline status", () => {
       ]);
       write(
         noted,
-        ".greenline/ledger/interface/marks.jsonl",
-        readFileSync(join(waiting, ".greenline/ledger/interface/marks.jsonl"), "utf8"),
+        "ledger/interface/marks.jsonl",
+        readFileSync(recordsAt(waiting, "ledger/interface/marks.jsonl"), "utf8"),
       );
       expect(viewOf(noted)).toBe(`view: ${BASE}/interface/notes`);
       // A next word that is the agent's waits on nothing: the change page.
@@ -501,7 +506,7 @@ describe("greenline status", () => {
       expect(viewOf(made)).toBe(`view: ${BASE}/changes/${CHANGE}`);
       write(
         made,
-        `.greenline/tmp/${CHANGE}/events.jsonl`,
+        `work/${CHANGE}/events.jsonl`,
         [
           { kind: "turn-start", at: "2026-10-27T09:00:00.000Z" },
           { kind: "turn-start", at: "2026-10-27T10:00:00.000Z" },
@@ -509,10 +514,10 @@ describe("greenline status", () => {
           .map((line) => JSON.stringify(line))
           .join("\n"),
       );
-      write(made, `.greenline/visuals/${CHANGE}/table-flow.md`, "# The table\n");
+      write(made, `visuals/${CHANGE}/table-flow.md`, "# The table\n");
       write(
         made,
-        `.greenline/visuals/${CHANGE}/table-flow.visual.json`,
+        `visuals/${CHANGE}/table-flow.visual.json`,
         `${JSON.stringify({ schema: "greenline.visual/v1", title: "The table", form: "sequence", skill: "diagram-design", change: CHANGE, commit: "abcdef1", files: [], made: "2026-10-27T09:30:00.000Z", summary: "the table's flow" })}\n`,
       );
       expect(viewOf(made)).toBe(`view: ${BASE}/pictures/${CHANGE}/table-flow`);
@@ -529,11 +534,11 @@ describe("greenline status", () => {
         [`${CHANGE}/loan-lifecycle`, "figure", "anatomy"],
       ] as const) {
         const kept = workspace(building);
-        write(kept, `.greenline/tmp/${CHANGE}/events.jsonl`, turns);
-        write(kept, `.greenline/visuals/${id}.html`, "<!doctype html><title>kept</title>\n");
+        write(kept, `work/${CHANGE}/events.jsonl`, turns);
+        write(kept, `visuals/${id}.html`, "<!doctype html><title>kept</title>\n");
         write(
           kept,
-          `.greenline/visuals/${id}.visual.json`,
+          `visuals/${id}.visual.json`,
           `${JSON.stringify({ schema: "greenline.visual/v1", title: "Kept", form, skill, change: CHANGE, commit: "abcdef1", files: [], made: "2026-10-27T09:30:00.000Z", summary: "the kept picture" })}\n`,
         );
         expect(viewOf(kept), form).toBe(`view: ${BASE}/knowledge/maps`);
@@ -550,7 +555,7 @@ describe("greenline status", () => {
       const marked = workspace(building);
       write(
         marked,
-        ".greenline/ledger/interface/marks.jsonl",
+        "ledger/interface/marks.jsonl",
         `${JSON.stringify({ id: "m1a2b3c4", address: "/members", width: 390, capture: { id: "interface/capture-members", commit: "abcdef1" }, element: { selector: "#members", tag: "table", role: "table", text: "Members", box: { x: 0, y: 0, width: 390, height: 600 }, source: null }, region: null, crop: { x: 0, y: 0, width: 390, height: 600 }, note: "The table overflows.", intent: "fix", state: "open", by: "owner", words: null, at: "2026-10-27T10:00:00.000Z", proposed: null, closed: null })}\n`,
       );
       expect(viewOf(marked)).toBe(`view: ${BASE}/interface/notes`);
@@ -560,6 +565,7 @@ describe("greenline status", () => {
   it("fails closed with GL0101 outside an initialized workspace", () => {
     const root = makeWorkspace();
     rmSync(join(root, ".greenline"), { recursive: true, force: true });
+    rmSync(join(root, ".greenline.json"), { force: true });
     const result = run(root, ["status"]);
     expect(result.code).toBe(1);
     expect(result.err).toContain("GL0101");
@@ -590,17 +596,13 @@ describe("J-189 S1 the done door and status agree on an owed skill", () => {
       ],
     },
   });
-  const modesPath = join(import.meta.dirname, "..", "..", "corpus", "runtime", "modes.json");
-  const line = () => {
-    const read = parseModes(readFileSync(modesPath, "utf8"), modesPath);
-    return read._tag === "ok" ? read.value : undefined;
-  };
 
-  it("J-189 S1 refuses done while an owed skill is neither loaded nor named, and status names the same skill", () => {
+  /** A done change whose why line holds the start's words, a load of another skill by the session s1, and a check passed; its root. */
+  function doneChange(): string {
     const root = mkdtempSync(join(tmpdir(), "greenline-owed-door-"));
     tempDirs.push(root);
     const git = (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       });
@@ -611,16 +613,16 @@ describe("J-189 S1 the done door and status agree on an owed skill", () => {
     git("commit", "--quiet", "--no-verify", "-m", "start");
     git("checkout", "--quiet", "-b", `greenline/${CHANGE}`);
     // The hooks recorded a load of another skill, so the owed skill's absence is a fact.
-    mkdirSync(join(root, ".greenline", "ledger", CHANGE, "skills"), { recursive: true });
+    mkdirSync(recordsAt(root, "ledger", CHANGE, "skills"), { recursive: true });
     writeFileSync(
-      join(root, ".greenline", "ledger", CHANGE, "skills", "2026-11-07.jsonl"),
+      recordsAt(root, "ledger", CHANGE, "skills", "2026-11-07.jsonl"),
       `${JSON.stringify({ skill: "grilling", file: "SKILL.md", whole: true, via: "Skill", at: "2026-11-07T10:00:00.000Z", step: "frame", agent: null, session: "s1", turn: 1 })}\n`,
     );
     // A check passed on this installation, so status judges the done record against the modes.
     const startedAt = "2026-11-07T10:05:00.000Z";
-    mkdirSync(join(root, ".greenline", "ledger", CHANGE, "checks"), { recursive: true });
+    mkdirSync(recordsAt(root, "ledger", CHANGE, "checks"), { recursive: true });
     writeFileSync(
-      join(root, ".greenline", "ledger", CHANGE, "checks", factsFileName(startedAt, "door01")),
+      recordsAt(root, "ledger", CHANGE, "checks", factsFileName(startedAt, "door01")),
       serializeFacts(
         finishedFacts(
           startedFacts({
@@ -636,7 +638,7 @@ describe("J-189 S1 the done door and status agree on an owed skill", () => {
       ),
     );
     writeFileSync(
-      join(root, ".greenline", "ledger", `${CHANGE}.md`),
+      recordsAt(root, "ledger", `${CHANGE}.md`),
       [
         "---",
         "mode: quick",
@@ -661,19 +663,63 @@ describe("J-189 S1 the done door and status agree on an owed skill", () => {
         "",
       ].join("\n"),
     );
-    git("add", "--all");
+    return root;
+  }
+
+  it("J-189 S1 refuses done at the save while an owed skill is neither loaded nor named, and status names the same skill", () => {
+    // No journal stands, so the why line is the request's only trace and owes the start.
+    const root = doneChange();
+    // The done door is the save's (J-249, ruling 17).
     const writer = new RecordingWriter();
-    const code = runHookCli(["pre-commit"], writer.writer, {
-      cwd: root,
-      stdin: () => "",
-      modes: () => line()?.modes.map((mode) => mode.name),
-      line,
-      installation: () => installation,
-    });
-    expect(code).not.toBe(0);
+    const code = runSaveCli([], writer.writer, { cwd: root, installation: () => ok(installation) });
+    expect(code).toBe(2);
     expect(writer.err).toContain(
       "the change owed verify-formally (the request says not just tested)",
     );
+    const status = new RecordingWriter();
+    runCli(["status", "--change", CHANGE], status.writer, VERSION, {
+      cwd: root,
+      version: VERSION,
+      installation,
+    });
+    expect(`${status.out}${status.err}`).toContain(
+      "the change owed verify-formally (the request says not just tested)",
+    );
+  });
+
+  it("J-299 holds nothing at the done door on a word only the why line holds where the owner's messages are journaled", () => {
+    const root = doneChange();
+    // The owner's own request, journaled for the session that then opened the change here.
+    journalOwner(root, "s1", ["A book is never lent twice."], "2026-11-07T09:55:00.000Z");
+    nameChange(root, "s1", CHANGE, "2026-11-07T09:56:00.000Z");
+    const writer = new RecordingWriter();
+    runSaveCli([], writer.writer, { cwd: root, installation: () => ok(installation) });
+    // The record's other faults stand and the door read it; no owed skill is among them.
+    expect(writer.err).toContain("GL0402");
+    expect(writer.err).not.toContain("the change owed");
+    const status = new RecordingWriter();
+    runCli(["status", "--change", CHANGE], status.writer, VERSION, {
+      cwd: root,
+      version: VERSION,
+      installation,
+    });
+    expect(`${status.out}${status.err}`).not.toContain("verify-formally");
+  });
+
+  it("J-299 keeps the why line's words at the done door for a change carried on from another machine", () => {
+    const root = doneChange();
+    // The record was saved open before any session here named it, and only the carry-on is journaled here.
+    const record = recordsAt(root, "ledger", `${CHANGE}.md`);
+    const done = readFileSync(record, "utf8");
+    writeFileSync(
+      record,
+      done.replace("state: done", "state: open").replace("next: none", 'next: "build: the loan"'),
+    );
+    saveUnchecked(root);
+    writeFileSync(record, done);
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    journalOwner(root, "s1", ["Carry on with that change."], later.toISOString());
+    nameChange(root, "s1", CHANGE, new Date(later.getTime() + 60 * 1000).toISOString());
     const status = new RecordingWriter();
     runCli(["status", "--change", CHANGE], status.writer, VERSION, {
       cwd: root,
@@ -698,7 +744,7 @@ describe("J-193 S1 the status names a branch that predates the practice and a cl
     const root = mkdtempSync(join(tmpdir(), "greenline-status-ground-"));
     tempDirs.push(root);
     const git = (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim();
@@ -720,11 +766,11 @@ describe("J-193 S1 the status names a branch that predates the practice and a cl
   }
 
   const PREDATES =
-    "this branch predates the practice: feature/overdue holds no .greenline/manifest.json where main holds one";
+    "this branch predates the practice: feature/overdue holds no .greenline.json where main holds one";
 
   /** The words the status line says after the way back (J-206 S1, j196t-wait-proceed-1b thread 001 turn 003). */
   const SESSION_WORDS =
-    "either brings the practice's files to the tree but not to the running session, since a harness loads its hooks at a session's start, so once it is done the owner starts a new session, where the practice stands again, and nothing is edited until then";
+    "either brings the practice's files to the tree but not to the running session, since a harness loads its hooks at a session's start, so once it is done the record the owner said yes to opens, a record being no edit of the code, and the owner starts a new session, where the practice stands again and the work carries on from that record; no code is edited until then";
 
   it("names the branch cut before the install and the way back, where the default branch holds the manifest (j109t-wait-proceed-1d)", () => {
     const { root, git } = installed();
@@ -737,7 +783,7 @@ describe("J-193 S1 the status names a branch that predates the practice and a cl
     // A repository whose default branch holds no manifest is no workspace, said as before.
     const plain = mkdtempSync(join(tmpdir(), "greenline-status-plain-"));
     tempDirs.push(plain);
-    execFileSync("git", ["init", "--quiet", "-b", "main"], { cwd: plain });
+    execGit("git", ["init", "--quiet", "-b", "main"], { cwd: plain });
     const none = run(plain, ["status"]);
     expect(none.err).toContain("not a greenline workspace; run 'greenline init' first");
     expect(none.err).not.toContain("predates");
@@ -758,14 +804,11 @@ describe("J-193 S1 the status names a branch that predates the practice and a cl
     expect(run(root, ["status"]).out).toContain(
       "  stopped on other branches: none\n  branches before the practice: feature/overdue\n",
     );
-    const path = join(root, ".greenline", "manifest.json");
-    writeFileSync(
-      path,
-      `${JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), proceed: "regular" }, null, 2)}\n`,
-    );
+    // proceed is the person's, in the greenline home (J-248, ruling 13).
+    writePersonalChoices({ proceed: "regular" });
     const result = run(root, ["status"]);
     expect(result.out).toContain(
-      "  branches before the practice: feature/overdue; a request for their files under proceed regular proposes the merge of main into the branch as the one yes, asks no direction first, and once it is done the owner starts a new session there\n",
+      "  branches before the practice: feature/overdue; a request for their files under proceed regular proposes the merge of main into the branch as the one yes, asks no direction first, and once it is done opens the record with that yes, a record being no edit of the code, and the owner starts a new session there, which carries on from it\n",
     );
     expect(JSON.parse(run(root, ["status", "--json"]).out).situation.predating).toEqual({
       kind: "known",
@@ -782,14 +825,168 @@ describe("J-193 S1 the status names a branch that predates the practice and a cl
     const clone = mkdtempSync(join(tmpdir(), "greenline-status-clone-"));
     tempDirs.push(clone);
     rmSync(clone, { recursive: true });
-    execFileSync("git", ["clone", "--quiet", root, clone]);
+    execGit("git", ["clone", "--quiet", root, clone]);
     const out = run(clone, ["status"]).out;
     expect(out).toContain(
-      "hooks not installed here: this checkout's git configuration registers none of greenline's hooks, so no commit, rewrite or push is held to the record; greenline sync installs them, run by the owner or, once the owner is told what it installs, on the owner's word\n",
+      "hooks not installed here: this checkout's git configuration registers none of greenline's hooks, so no commit made here carries its change's line and each is raw; greenline sync installs them, run by the owner or, once the owner is told what it installs, on the owner's word\n",
     );
     expect(out.split("\n").filter((line) => line.includes(NOT_INSTALLED))).toHaveLength(1);
     // The owner's own sync, from a terminal no harness hook reads, goes on as before (J-224 S1).
     expect(run(clone, ["sync"]).code).toBe(0);
     expect(run(clone, ["status"]).out).not.toContain(NOT_INSTALLED);
+  });
+});
+
+describe("J-262 S1 greenline status in a second clone on one branch", () => {
+  it("names the code folder that holds the branch's twin in one line after the records folder, and names the twin and its holder in its JSON; the first clone gains no line", () => {
+    const root = mkdtempSync(join(tmpdir(), "greenline-status-"));
+    tempDirs.push(root);
+    const git = (...args: string[]): string =>
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      });
+    git("init", "--quiet", "-b", "main");
+    expect(run(root, ["init", "--yes"]).code).toBe(0);
+    git("add", "--all");
+    git("commit", "--quiet", "--no-verify", "-m", "start");
+    const second = secondClone(root);
+    tempDirs.push(dirname(second));
+    const lines = run(second, ["status"]).out.split("\n");
+    expect(lines[1]).toBe(
+      `greenline: the records folder is ${recordsAt(second)}; every record is written there by its path in it, such as ledger/<id>.md, and greenline save saves it.`,
+    );
+    const holding = `detached/${checkoutNameOf(second) ?? ""}`;
+    expect(lines[2]).toBe(
+      `twin: this checkout's records are on its own twin ${holding}, since the checkout at ${root} holds main, the twin of this branch; greenline save commits here.`,
+    );
+    expect(lines.filter((line) => line.startsWith("twin: "))).toHaveLength(1);
+    // SAFETY: --json prints the envelope the output contract owns; the two fields read are asserted.
+    const json = (where: string) =>
+      JSON.parse(run(where, ["status", "--json"]).out) as {
+        twin?: string;
+        twinHolder?: string | null;
+      };
+    expect(json(second)).toMatchObject({ twin: holding, twinHolder: root });
+    expect(json(root)).toMatchObject({ twin: "main", twinHolder: null });
+    expect(run(root, ["status"]).out).not.toContain("twin: this checkout's");
+  });
+});
+
+describe("J-284 S1 greenline status names a follow a refused save holds (ruling 4)", () => {
+  it("says on a twin: line that the folder stays on its twin and why, names it in its JSON as twinHeld, and null once the save passes", () => {
+    const root = mkdtempSync(join(tmpdir(), "greenline-status-"));
+    tempDirs.push(root);
+    const git = (...args: string[]): string =>
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      });
+    git("init", "--quiet", "-b", "main");
+    expect(run(root, ["init", "--yes"]).code).toBe(0);
+    git("add", "--all");
+    git("commit", "--quiet", "--no-verify", "-m", "start");
+    git("switch", "--quiet", "-c", "feature/h");
+    run(root, ["status"]);
+    const path = recordsAt(root, "ledger/2026-11-29-held.md");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "---\nmode: quick\nstate: nonsense\n---\n");
+    // The switch runs no hook, so the status's own follow is the first to meet the refused save.
+    git("-c", "core.hooksPath=/dev/null", "switch", "--quiet", "main");
+    const lines = run(root, ["status"]).out.split("\n");
+    const held = lines.filter((line) => line.startsWith("twin: the records folder stays on"));
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatch(
+      /^twin: the records folder stays on twin\/feature\/h and does not move to main, since its save before the switch was refused: the change record '2026-11-29-held' does not parse: .+; once that save passes, greenline save commits on twin\/feature\/h and the folder follows the code's branch\.$/,
+    );
+    // SAFETY: --json prints the envelope the output contract owns; the fields read are asserted.
+    const json = () =>
+      JSON.parse(run(root, ["status", "--json"]).out) as {
+        twin?: string;
+        twinHeld?: { twin: string; toward: string; reason: string } | null;
+      };
+    expect(json()).toMatchObject({
+      twin: "twin/feature/h",
+      twinHeld: {
+        twin: "twin/feature/h",
+        toward: "main",
+        reason: held[0]?.slice("twin: ".length).split("; once that save passes")[0],
+      },
+    });
+    rmSync(path);
+    expect(json()).toMatchObject({ twin: "main", twinHeld: null });
+    expect(run(root, ["status"]).out).not.toContain("stays on");
+  });
+});
+
+describe("J-250 S1 greenline status opens with the records folder's whole path", () => {
+  it("prints the records folder and the working files ahead of the situation, names a change open with no record, and names both folders in its JSON", () => {
+    const root = mkdtempSync(join(tmpdir(), "greenline-status-"));
+    tempDirs.push(root);
+    const git = (...args: string[]): string =>
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      });
+    git("init", "--quiet", "-b", "main");
+    expect(run(root, ["init", "--yes"]).code).toBe(0);
+    git("add", "--all");
+    git("commit", "--quiet", "--no-verify", "-m", "start");
+    git("checkout", "--quiet", "-b", `greenline/${CHANGE}`);
+    const read = run(root, ["status"]);
+    const lines = read.out.split("\n");
+    expect(lines[0]).toBe("greenline status");
+    expect(lines[1]).toBe(
+      `greenline: the records folder is ${recordsAt(root)}; every record is written there by its path in it, such as ledger/<id>.md, and greenline save saves it.`,
+    );
+    expect(lines[2]).toBe(
+      `working files: ${local(root, "work")}/${CHANGE}/, the change's own, never committed.`,
+    );
+    // The four characters an id ends in here, the last four of the checkout's name (J-250, ruling 17).
+    const tail = (checkoutNameOf(root) ?? "").slice(-4);
+    expect(tail).toMatch(/^[a-z0-9]{4}$/);
+    expect(lines[3]).toBe(
+      `ids: a change's id here is <date>-<slug>-${tail}, its date, a slug and this checkout's four characters, named so at the proposal.`,
+    );
+    expect(lines[4]).toBe(
+      `greenline: change ${CHANGE} has no record yet: no write outside the records folder and the change's working folder, and no commit, before the owner's yes.`,
+    );
+    expect(read.out.indexOf("situation:")).toBeGreaterThan(read.out.indexOf("working files:"));
+    // SAFETY: --json prints the envelope the output contract owns; the two fields read are asserted.
+    const json = JSON.parse(run(root, ["status", "--json"]).out) as {
+      recordsFolder?: string;
+      localFolder?: string;
+      idTail?: string;
+    };
+    expect(json.recordsFolder).toBe(recordsAt(root));
+    expect(json.localFolder).toBe(local(root, "local"));
+    expect(json.idTail).toBe(tail);
+  });
+});
+
+describe("J-250 S1 a checkout whose name cannot be read", () => {
+  it("prints no ids line and gives no idTail, since no four characters are known", () => {
+    const root = mkdtempSync(join(tmpdir(), "greenline-status-"));
+    tempDirs.push(root);
+    const git = (...args: string[]): string =>
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      });
+    git("init", "--quiet", "-b", "main");
+    expect(run(root, ["init", "--yes"]).code).toBe(0);
+    git("add", "--all");
+    git("commit", "--quiet", "--no-verify", "-m", "start");
+    // The name's file made a folder: it reads as no name, and no write puts one back.
+    const named = join(root, ".git", CHECKOUT_FILE);
+    rmSync(named, { force: true });
+    mkdirSync(named);
+    expect(checkoutNameOf(root)).toBeUndefined();
+    const read = run(root, ["status"]);
+    expect(read.code).toBe(0);
+    expect(read.out).not.toMatch(/^ids:/m);
+    // SAFETY: --json prints the envelope the output contract owns; the one field read is asserted.
+    const json = JSON.parse(run(root, ["status", "--json"]).out) as { idTail?: unknown };
+    expect(json).not.toHaveProperty("idTail");
   });
 });

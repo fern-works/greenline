@@ -1,15 +1,9 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { isChangeId, unreadRecord } from "../../core/change.ts";
-import { discussionCommit, discussionOfPath } from "../../core/discussion.ts";
+import { isChangeId } from "../../core/change.ts";
 import {
   changeOfBranch,
-  confirmedVerdict,
-  discussionRecordVerdict,
-  DISCUSSION_TRAILER_KEY,
-  doneVerdict,
-  finishedRecordVerdict,
-  firstCommitVerdict,
+  finishedBranchVerdict,
   isDefaultBranch,
   isGitHookName,
   mergeBaseVerdict,
@@ -21,19 +15,17 @@ import {
   pushUpdates,
   pushVerdict,
   rebaseVerdict,
-  recordFormVerdict,
-  recordReadVerdict,
-  refreshVerdict,
   ruled,
   refUpdates,
-  renderVerdict,
   rewriteVerdict,
-  stagedPathsVerdict,
-  stopVerdict,
   AGENT_TRAILER_KEY,
   TRAILER_KEY,
   trailerVerdict,
+  withoutGreenlineTrailers,
   yesVerdict,
+  markedHarness,
+  type BranchChange,
+  type BranchFacts,
   type GitHookName,
   type HookVerdict,
   type MergedChange,
@@ -43,43 +35,35 @@ import {
 } from "../../core/git-hooks.ts";
 import type { Manifest } from "../../core/manifest.ts";
 import type { ModesDefinition } from "../../core/modes.ts";
-import { marksLine } from "../../core/marks.ts";
-import { agentBreaches, carefulFrameGaps, recordBreaches } from "../../core/record-lint.ts";
-import { parseAgent } from "../../core/ground.ts";
+import { carefulFrameGaps } from "../../core/record-lint.ts";
 import type { Installation } from "../../core/installation.ts";
-import { owedAtDone } from "../habits-owed.ts";
 import { ownerJournal, yesJournal } from "../owner-words.ts";
 import { confirmJournal, frameUnconfirmedAt, indexSource } from "../frame-ask.ts";
-import { lintFolder } from "../changes.ts";
-import { openMarks, readMarksFiles } from "../marks.ts";
-import { changeLoads, reportedModel } from "../skill-loads.ts";
-import { checksOfChange } from "../../core/interface-check.ts";
-import { renderOwedOf } from "../interface-check.ts";
-import { refreshOwed, refreshUnnamed } from "../visuals.ts";
-import { parseInterfaceFact } from "../../core/interface-fact.ts";
 import { gitExitCode, readGit } from "../code-tree.ts";
-import { addTrailer, addTrailers, findGitRoot } from "../git.ts";
+import { addTrailers, replaceTrailers } from "../git.ts";
+import { scopedTable } from "../bindings.ts";
+import { bindCommit, noteCommitsMade, preparedRecord, repairRewrite } from "../binder.ts";
+import { installLayoutOf } from "../personal.ts";
+import { recordLine, RECORD_TRAILER_KEY } from "../../core/binding.ts";
+import { codeHeadOf, findGitRoot, localPath } from "../store.ts";
+import { refusalFolderLine } from "../records.ts";
 import {
   ancestry,
   branchFacts,
   changeReader,
   commitChangeReader,
   commitFacts,
-  committedDiscussion,
   committedRecord,
   liftingRecord,
   currentBranch,
+  mergedCommitChanges,
   pushedChange,
-  recordFinished,
-  declaredChecks,
+  eventsClosed,
   merging,
-  planEdits,
-  recordedFacts,
-  stagedDiscussion,
   stagedPaths,
   stagedRecord,
-  stagedRecordIds,
   stagedRecordText,
+  strictClone,
   unfinishedRecordsAt,
   workingRecord,
   workspaceManifest,
@@ -97,6 +81,13 @@ import { EXIT_FAILURE, EXIT_OK, type CliWriter } from "./output.ts";
  * every commit of a change carries it. In a workspace, pre-commit also
  * refuses a commit while no change is open on the branch HEAD names, and
  * reads a `standing` choice against the manifest's `proceed` (J-102 S1).
+ *
+ * Only a strict clone's hooks refuse an act (J-247 S2; `strictClone`): a
+ * commit with no change open, before the owner's yes or under an
+ * unconfirmed careful frame, a message's change lines, a rewrite, a rebase,
+ * a push and a merge into a base. In every other clone the hooks stamp the
+ * change's line and refuse only a commit's record claims, and the harness
+ * hook holds an agent's acts before the tool runs (`../guard.ts`).
  */
 
 /** What the hook needs beyond its arguments: where it runs and git's stdin. */
@@ -110,33 +101,39 @@ export interface HookEnvironment {
   readonly line?: () => ModesDefinition | undefined;
   /** The installation, read only when a commit sets a record done, for the skills the change owed (J-176 S1); undefined when it cannot be read. */
   readonly installation?: () => Installation | undefined;
+  /** The environment the hook runs in, whose harness's mark names an agent's raw commit (J-247 S2); none read where left out. */
+  readonly environment?: Readonly<Record<string, string | undefined>>;
+  /** Start greenline detached with these arguments and never wait, as post-checkout starts the follower (J-249, ruling 13); nothing is started where left out. */
+  readonly start?: (args: readonly string[]) => void;
 }
 
-/** The values of one trailer key a message carries, as git reads its trailers. */
-function messageTrailers(root: string, file: string, key: string = TRAILER_KEY): readonly string[] {
+/** The trailers a message carries, as git reads them: each key's values, by the key in lower case, read by one git process. */
+function messageTrailers(root: string, file: string): ReadonlyMap<string, readonly string[]> {
   const read = readGit(root, ["interpret-trailers", "--parse", file]);
-  if (read._tag === "err") return [];
-  return read.value.split("\n").flatMap((line) => {
+  const found = new Map<string, string[]>();
+  if (read._tag === "err") return found;
+  for (const line of read.value.split("\n")) {
     const separator = line.indexOf(":");
-    if (separator === -1) return [];
-    return line.slice(0, separator).trim().toLowerCase() === key.toLowerCase()
-      ? [line.slice(separator + 1).trim()]
-      : [];
-  });
+    if (separator === -1) continue;
+    const key = line.slice(0, separator).trim().toLowerCase();
+    const values = found.get(key) ?? [];
+    values.push(line.slice(separator + 1).trim());
+    found.set(key, values);
+  }
+  return found;
+}
+
+/** The values of one trailer key among a message's trailers. */
+function valuesOf(
+  trailers: ReadonlyMap<string, readonly string[]>,
+  key: string,
+): readonly string[] {
+  return trailers.get(key.toLowerCase()) ?? [];
 }
 
 /** The agent line of the record a commit is made under: the staged one where the index holds it, the ticket's or the branch's own change's. */
 function agentOf(root: string, id: string, owner: string): string | undefined {
   return stagedRecord(root, id)?.agent ?? stagedRecord(root, owner)?.agent;
-}
-
-/** The ids whose staged record sets `state: done` while HEAD's does not: the commit that closes them. */
-function closingChanges(root: string): readonly string[] {
-  return stagedRecordIds(root).filter(
-    (id) =>
-      stagedRecord(root, id)?.state === "done" &&
-      committedRecord(root, "HEAD", id)?.state !== "done",
-  );
 }
 
 /** The branch HEAD names, the default branch's test and the records a pushed commit holds unfinished, which a push to the default branch reads (J-139 S1). */
@@ -152,7 +149,14 @@ function defaultFacts(
   };
 }
 
-function rewriteFacts(root: string): RewriteFacts {
+/**
+ * What a rewrite's verdict reads in a repository: the change of a branch,
+ * its committed and its working record, git's ancestry and the owner's
+ * journaled messages; the git hooks and the harness hook read the same.
+ * @param root the repository root
+ * @returns the facts
+ */
+export function rewriteFacts(root: string): RewriteFacts {
   return {
     changeOf: changeReader(root),
     recordOf: (id) => liftingRecord(root, id),
@@ -168,270 +172,145 @@ function rewriteFacts(root: string): RewriteFacts {
 }
 
 /**
- * pre-commit: no path beside a finished change's record on any branch, its
- * own `greenline/<id>` one included (J-144 S4); no commit while no change is
- * open on the branch HEAD names,
- * a commit that concludes a merge aside, since it is the merge's; no commit
- * on a change's branch before the owner's yes; no record set stopped
- * without the owner's stop quoted in its stopped line (J-200 S1); no path of another change's
- * record or folder in a change's commit (J-143 S1); and no done over a check that
- * is not green, the merge's checks included in the commit that records them
- * after a local landing (J-130 S1); no careful record's confirmed line the
- * owner's words after its restatement do not hold, and no path outside the
- * homes before a careful frame is confirmed (J-223 S1); and, after every other door, no staged
- * change record `greenline status` cannot read, in the parser's words
- * (J-208 S1).
+ * The commit's own facts and the change it is made under, read as the
+ * commit's hooks read them: the landing's last commit is its change's here
+ * alone (J-130 S1).
  */
-function preCommit(
-  root: string,
-  manifest: Manifest,
-  setting: ProceedSetting,
-  line: () => ModesDefinition | undefined,
-  installation: () => Installation | undefined,
-): HookVerdict {
-  const paths = stagedPaths(root);
-  // Every discussion record the commit stages reads, and moves its state only on the owner's new words (J-118 S1, S3).
-  for (const id of stagedDiscussionRecords(paths)) {
-    const verdict = discussionRecordVerdict(
-      id,
-      stagedDiscussion(root, id),
-      committedDiscussion(root, "HEAD", id),
-    );
-    if (verdict.kind === "refuse") return verdict;
-  }
-  // A commit whose paths lie only under the discussions folder is the discussion's, whatever change is open or none.
-  if (discussionCommit(paths) !== undefined) return { kind: "allow" };
-  // The commit's own facts: the landing's last commit is its change's here alone (J-130 S1).
+interface CommitPlace {
+  readonly paths: readonly string[];
+  readonly facts: BranchFacts;
+  readonly change: BranchChange | undefined;
+  readonly merging: boolean;
+}
+
+function commitPlace(root: string): CommitPlace {
   const facts = commitFacts(root);
   const current = facts.current;
-  const change = current === undefined ? undefined : changeOfBranch(current, facts);
-  // A record HEAD holds done or dropped changes only alone, on every branch; a merge's own paths aside (J-144 S4).
-  if (!merging(root))
-    for (const id of new Set([
-      ...stagedRecordIds(root),
-      ...(change === undefined ? [] : [change.id]),
-    ])) {
-      const finished = finishedRecordVerdict(id, committedRecord(root, "HEAD", id), paths);
-      if (finished.kind === "refuse") return finished;
-    }
-  if (change === undefined) {
-    const none = noChangeVerdict(current, facts);
-    if (none.kind === "refuse" && !merging(root)) return none;
-  }
-  // A record the commit sets stopped quotes the owner's stop, one journaled message of theirs whole, every session's of the checkout (J-200 S1).
-  if (!merging(root))
-    for (const id of stagedRecordIds(root)) {
-      const stop = stopVerdict(
-        id,
-        stagedRecord(root, id),
-        committedRecord(root, "HEAD", id),
-        ownerJournal(root),
-      );
-      if (stop.kind === "refuse") return stop;
-    }
-  // The owner's yes, held against the messages the hooks journaled (J-176 S1) until HEAD's commit carries it settled (J-186 S1).
+  return {
+    paths: stagedPaths(root),
+    facts,
+    change: current === undefined ? undefined : changeOfBranch(current, facts),
+    merging: merging(root),
+  };
+}
+
+/** No commit while no change is open on the branch HEAD names, a merge's conclusion aside (`no-open-change`). */
+function openChangeDoor(place: CommitPlace): HookVerdict {
+  if (place.change !== undefined || place.merging) return { kind: "allow" };
+  return noChangeVerdict(place.facts.current, place.facts);
+}
+
+/**
+ * No code on a finished change's own branch, read on that branch's twin, a
+ * merge's commit aside (J-144 S4; J-249, ruling 17 as amended;
+ * `finished-record-alone`).
+ */
+function finishedDoor(root: string, place: CommitPlace): HookVerdict {
+  const { change, facts } = place;
+  if (change === undefined || place.merging || facts.current === undefined)
+    return { kind: "allow" };
+  return finishedBranchVerdict(
+    facts.current,
+    change.id,
+    committedRecord(root, "HEAD", change.id),
+    place.paths,
+  );
+}
+
+/**
+ * The owner's yes, held against the messages the hooks journaled (J-176
+ * S1) until HEAD's commit carries it settled (J-186 S1), and a standing
+ * choice only where `proceed` admits it (`owner-yes`, `standing-choice`).
+ */
+function yesDoor(root: string, place: CommitPlace, setting: ProceedSetting): HookVerdict {
+  const { change } = place;
   const staged = change === undefined ? undefined : stagedRecord(root, change.id);
-  const yes = yesVerdict(
+  return yesVerdict(
     change,
     staged,
     setting,
     change === undefined ? { kept: false } : yesJournal(root, change.id, staged?.yes),
   );
-  if (yes.kind === "refuse") return yes;
-  // A careful record's confirmed line is the owner's words after the restatement was put, on every commit, a
-  // merge's included, settled where HEAD's commit or the merged commit carries it (J-223 S1).
-  const merged = mergeHead(root);
-  for (const id of stagedRecordIds(root)) {
-    const record = stagedRecord(root, id);
-    const carried = [
-      committedRecord(root, "HEAD", id),
-      ...(merged === undefined ? [] : [committedRecord(root, merged, id)]),
-    ];
-    const confirmed = confirmedVerdict(
-      id,
-      record,
-      carried,
-      confirmJournal(root, id, record?.confirmed),
-    );
-    if (confirmed.kind === "refuse") return confirmed;
-  }
-  // Nothing outside the homes is committed before a careful frame is confirmed, a ticket's read on its planning
-  // change's record (J-223 S1); unread in a merge, whose own paths are the merged side's, never the change's writes.
-  if (change !== undefined && !merging(root)) {
-    // A ticket's frame is its planning change's, read as the trailers read it (after the falsifier's second reading).
-    if (staged?.ticket !== undefined) {
-      // The ticket's record and its planning change's are read as the commit carries them, the index's (after the
-      // falsifier's third reading); where the working tree would read them otherwise, the refusal says so.
-      const carried = frameUnconfirmedAt(root, change.id, indexSource(root, facts.records));
-      const apart =
-        carried !== undefined && frameUnconfirmedAt(root, change.id) === undefined
-          ? `${carried}; the records are read as the commit carries them, the index's, so stage the planning change's record`
-          : carried;
-      const outside = outsideClauseVerdict(change.id, paths, apart);
-      if (outside.kind === "refuse") return outside;
-    } else {
-      const text = stagedRecordText(root, change.id);
-      const outside = outsideConfirmVerdict(
-        change.id,
-        staged,
-        text === undefined ? undefined : carefulFrameGaps(change.id, text),
-        paths,
-        confirmJournal(root, change.id, staged?.confirmed),
-      );
-      if (outside.kind === "refuse") return outside;
-    }
-  }
-
-  // The first commit to carry the record holds its agent line to the model the harness reports (J-192 S1).
-  if (change !== undefined && staged !== undefined && !merging(root)) {
-    const first = committedRecord(root, "HEAD", change.id) === undefined;
-    const agent = staged.agent;
-    if (first && agent !== undefined) {
-      const harness = parseAgent(agent)?.harness;
-      const verdict = firstCommitVerdict(
-        change.id,
-        agentBreaches(agent, harness === undefined ? undefined : reportedModel(root, harness)),
-      );
-      if (verdict.kind === "refuse") return verdict;
-    }
-  }
-  // No path of another change's record or folder rides in a change's commit; a merge's own paths aside (J-143 S1).
-  if (!merging(root)) {
-    const own = [...(facts.finishing ?? []), ...(facts.landed === undefined ? [] : [facts.landed])];
-    const staged = stagedPathsVerdict(change, paths, own);
-    if (staged.kind === "refuse") return staged;
-  }
-  const checks = declaredChecks(manifest);
-  const closing = closingChanges(root);
-  // The landing's last commit holds a done record to the merge's checks, though HEAD's says done already (J-130 S1).
-  const landed =
-    facts.landed !== undefined &&
-    !closing.includes(facts.landed) &&
-    stagedRecord(root, facts.landed)?.state === "done"
-      ? [facts.landed]
-      : [];
-  for (const id of [...closing, ...landed]) {
-    // An interface change under the opt-in is held to the interface check too (J-123 S4).
-    const stated = stagedRecord(root, id)?.interface;
-    const held = checksOfChange(
-      checks,
-      manifest.interface,
-      stated === undefined ? undefined : parseInterfaceFact(stated),
-    );
-    const done = doneVerdict(id, held, recordedFacts(root, id));
-    if (done.kind === "refuse") return done;
-    // The record's forms, and a plan the change extended committed at its close, before done (J-149 S1, S3).
-    const text = stagedRecordText(root, id);
-    // The skills the change owed by its trigger rows, held to a load at done (J-176 S1).
-    const installed = text === undefined ? undefined : installation();
-    const owed =
-      installed === undefined
-        ? undefined
-        : owedAtDone({ root, installation: installed, manifest, change: id, session: null });
-    const form = recordFormVerdict(
-      id,
-      text === undefined
-        ? []
-        : recordBreaches({
-            id,
-            text,
-            definition: line(),
-            loaded: changeLoads(root, id).map((load) => load.skill),
-            owed,
-            journal: yesJournal(root, id, stagedRecord(root, id)?.yes),
-            planEdits: planEdits(root, stagedRecord(root, id)?.plan),
-            // The close's marks line read against the marks files as status prints them (J-148 S3).
-            marks: { line: marksLine(openMarks(root, readMarksFiles(root))) },
-            // The folder's links file and the interface check's runs the done record links (J-173 S1).
-            folder: lintFolder(root, id),
-            // The model the harness reports, which the agent line names (J-192 S1).
-            reported: reportedOf(root, stagedRecord(root, id)?.agent),
-          }),
-    );
-    if (form.kind === "refuse") return form;
-    // Each page an interface change touched is captured, or its browser limit named, before done (J-133 S1).
-    const render = renderVerdict(id, renderOwedOf(root, id, manifest, stated));
-    if (render.kind === "refuse") return render;
-    // The atlas pages, journeys and map the change touched are refreshed, or left in the owner's words, before done (J-147 S3).
-    const record = stagedRecord(root, id);
-    const refresh = refreshVerdict(
-      id,
-      refreshOwed(root, id, record?.refreshed ?? []),
-      // A page the change rewrote is named in the refreshes line, whatever the owner's words (J-227 S1).
-      refreshUnnamed(root, id, record?.refreshed ?? []),
-      record?.closeText,
-    );
-    if (refresh.kind === "refuse") return refresh;
-  }
-  // Every record the commit stages reads as status reads it, a start naming a method's helper refused among the rest (J-208 S1); a merge's own records aside.
-  if (!merging(root))
-    for (const id of stagedRecordIds(root)) {
-      const text = stagedRecordText(root, id);
-      if (text === undefined) continue;
-      const read = recordReadVerdict(id, unreadRecord(line(), `${id}.md`, text));
-      if (read.kind === "refuse") return read;
-    }
-  return { kind: "allow" };
-}
-
-/** The model the harness an agent line names reports, where the line names a harness and it reports one (J-192 S1). */
-function reportedOf(root: string, agent: string | undefined) {
-  const harness = agent === undefined ? undefined : parseAgent(agent)?.harness;
-  return harness === undefined ? undefined : reportedModel(root, harness);
-}
-
-/** The discussions whose record a commit stages, from its staged paths. */
-function stagedDiscussionRecords(paths: readonly string[]): readonly string[] {
-  return paths.flatMap((path) => {
-    const id = discussionOfPath(path);
-    return id !== undefined && path.endsWith(`${id}.md`) ? [id] : [];
-  });
 }
 
 /**
- * A discussion's commit takes the trailer of each discussion it touches, in
- * place of a change's, a message that already carries one keeping it; an
- * empty message stays empty. A trailer git cannot write stops the commit
- * with git's own words, as a change's does.
+ * Nothing outside the homes is committed before a careful frame is
+ * confirmed, a ticket's read on its planning change's record, unread in a
+ * merge, whose own paths are the merged side's (J-223 S1;
+ * `frame-confirmed`); the confirmed line's words are the writer's since
+ * J-249 (`../claims.ts`).
  */
-function discussionMessage(
-  root: string,
-  name: GitHookName,
-  path: string,
-  ids: readonly string[],
-): HookVerdict {
-  // A discussion's commit is no change's, so it carries no change's trailer (J-118 S1).
-  const claimed = messageTrailers(root, path);
-  if (name === "commit-msg" && claimed.length > 0)
-    return {
-      kind: "refuse",
-      reason: ruled(
-        `a discussion's commit names no change: the commit stages only discussions' paths, ${ids.join(", ")}, and the message carries '${TRAILER_KEY}: ${claimed[0] ?? ""}'; take that trailer out, since a discussion's commit carries ${DISCUSSION_TRAILER_KEY} alone`,
-        "discussion-trailer",
-      ),
-    };
-  const text = messageText(path);
-  if (text === undefined || !messageHasText(text)) return { kind: "allow" };
-  const carried = messageTrailers(root, path, DISCUSSION_TRAILER_KEY);
-  for (const id of ids.filter((each) => !carried.includes(each))) {
-    const trailer = `${DISCUSSION_TRAILER_KEY}: ${id}`;
-    const written = addTrailer(root, path, trailer);
-    if (written._tag === "err")
-      return {
-        kind: "refuse",
-        reason: ruled(
-          `the commit stopped because git could not write '${trailer}' into its message: ${written.error.message}; commit again once git can write the message file, since a discussion's commit carries it`,
-          "discussion-trailer",
-        ),
-      };
+function frameDoor(root: string, place: CommitPlace): HookVerdict {
+  const { change, paths, facts } = place;
+  if (change === undefined || place.merging) return { kind: "allow" };
+  const staged = stagedRecord(root, change.id);
+  // A ticket's frame is its planning change's, read as the trailers read it (after the falsifier's second reading).
+  if (staged?.ticket !== undefined) {
+    // The ticket's record and its planning change's are read as the commit carries them, the index's (after the
+    // falsifier's third reading); where the working tree would read them otherwise, the refusal says so.
+    const carried = frameUnconfirmedAt(root, change.id, indexSource(root, facts.records));
+    const apart =
+      carried !== undefined && frameUnconfirmedAt(root, change.id) === undefined
+        ? `${carried}; the records are read as the commit carries them, the index's, so stage the planning change's record`
+        : carried;
+    return outsideClauseVerdict(paths, apart);
+  }
+  const text = stagedRecordText(root, change.id);
+  return outsideConfirmVerdict(
+    change.id,
+    staged,
+    text === undefined ? undefined : carefulFrameGaps(change.id, text),
+    paths,
+    confirmJournal(root, change.id, staged?.confirmed),
+  );
+}
+
+/**
+ * The doors on an agent's commit the harness hook holds before the tool
+ * runs (J-247 S2; the job's ruling 2), read over the index as the commit
+ * would be made from it, in pre-commit's order: no change open, the
+ * owner's yes and the standing choice, and a careful frame's confirmation.
+ * @param root the repository root
+ * @param setting the manifest's `proceed` and the modes' order
+ * @returns the verdict
+ */
+export function commitActVerdict(root: string, setting: ProceedSetting): HookVerdict {
+  const place = commitPlace(root);
+  for (const door of [
+    () => openChangeDoor(place),
+    () => finishedDoor(root, place),
+    () => yesDoor(root, place, setting),
+    () => frameDoor(root, place),
+  ]) {
+    const verdict = door();
+    if (verdict.kind === "refuse") return verdict;
   }
   return { kind: "allow" };
 }
 
-/** The merged commit of a merge under way, read as `mergedChanges` reads it; undefined while none is under way. */
-function mergeHead(root: string): string | undefined {
-  const merged = readGit(root, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
-  return merged._tag === "ok" && merged.value.trim() !== "" ? merged.value.trim() : undefined;
+/**
+ * pre-commit (J-249, ruling 17): no record rides in a code commit, so a
+ * record's claims are the writer's (`../claims.ts`) and refuse nothing here.
+ * In a strict clone alone (J-247 S2) the doors the harness hook holds an
+ * agent's commit at, each reading the records folder and the twin: no
+ * commit while no change is open on the branch HEAD names, a commit that
+ * concludes a merge aside; none on a change's branch before the owner's
+ * yes; and no path outside the homes before a careful frame is confirmed
+ * (J-223 S1).
+ */
+function preCommit(root: string, setting: ProceedSetting): HookVerdict {
+  if (!strictClone(root)) return { kind: "allow" };
+  const place = commitPlace(root);
+  for (const door of [
+    () => openChangeDoor(place),
+    () => finishedDoor(root, place),
+    () => yesDoor(root, place, setting),
+    () => frameDoor(root, place),
+  ]) {
+    const verdict = door();
+    if (verdict.kind === "refuse") return verdict;
+  }
+  return { kind: "allow" };
 }
 
 /**
@@ -443,32 +322,93 @@ function mergeHead(root: string): string | undefined {
 function mergedChanges(root: string, path: string): readonly MergedChange[] {
   const merged = readGit(root, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
   if (merged._tag === "err") return [];
-  const object = merged.value.trim();
-  const branches = readGit(root, [
+  return changesLandedBy(
+    root,
+    merged.value.trim(),
+    valuesOf(messageTrailers(root, path), TRAILER_KEY),
+  );
+}
+
+/**
+ * The changes a merge of a commit lands (J-148 S2, J-247 S2; J-283, ruling
+ * 6): the change a `greenline/<id>` branch at the commit names, each change
+ * the commits HEAD lacks carry, read through the store as the push door
+ * reads a pushed branch's ({@link mergedCommitChanges}), however the merge
+ * names the commit, and each change the merge's message names in its
+ * trailer, each whose record the merged commit holds; a change worked on the
+ * branch merged into, its own branch or one whose HEAD holds its record open
+ * or stopped, is no landing there, since that merge updates it from its base.
+ * @param root the repository root
+ * @param object the commit merged
+ * @param trailers the changes the merge's message names in its trailer
+ * @returns the changes, each with its record as the merged commit holds it
+ */
+function changesLandedBy(
+  root: string,
+  object: string,
+  trailers: readonly string[],
+): readonly MergedChange[] {
+  const own = readGit(root, [
     "for-each-ref",
     "--points-at",
     object,
     "--format=%(refname:short)",
     "refs/heads/greenline/",
   ]);
-  const named =
-    branches._tag === "err"
+  const named = [
+    ...(own._tag === "err"
       ? []
-      : branches.value.split("\n").flatMap((line) => {
+      : own.value.split("\n").flatMap((line) => {
           const id = line.trim().slice("greenline/".length);
           return isChangeId(id) ? [id] : [];
-        });
-  // A change worked on the branch merged into, its own branch or one whose HEAD holds its record open or stopped, is no landing there: that merge updates it from its base.
+        })),
+    ...mergedCommitChanges(root, object),
+  ];
   const current = currentBranch(root);
   const worked = (id: string): boolean => {
     const state = committedRecord(root, "HEAD", id)?.state;
     return current === `greenline/${id}` || state === "open" || state === "stopped";
   };
-  const ids = [...new Set([...named, ...messageTrailers(root, path)])].filter((id) => !worked(id));
+  const ids = [...new Set([...named, ...trailers])].filter((id) => !worked(id));
   return ids.flatMap((id) => {
     const record = committedRecord(root, object, id);
     return record === undefined ? [] : [{ id, record }];
   });
+}
+
+/**
+ * Whether a merge an agent's command would start may go on (J-247 S2; the
+ * job's ruling 2): each commit it names, read as git resolves it, lands the
+ * changes {@link changesLandedBy} finds, the change lines of its `-m`
+ * messages and the changes its commits carry among them (J-283, ruling 6),
+ * and each goes only into a base its committed landing
+ * line names, as the merge commit's own hook held it before it refused only
+ * in a strict clone. A name git cannot resolve lands nothing.
+ * @param root the repository the merge runs in
+ * @param refs the commits the merge names
+ * @param messages the messages its words give
+ * @returns the verdict
+ */
+export function mergeActVerdict(
+  root: string,
+  refs: readonly string[],
+  messages: readonly string[],
+): HookVerdict {
+  const trailers = messages.flatMap((text) =>
+    text.split("\n").flatMap((line) => {
+      // git reads a trailer with space before its colon as the same trailer (J-272, ruling 3).
+      const match = new RegExp(`^${TRAILER_KEY}\\s*:\\s*(\\S+)\\s*$`, "i").exec(line.trim());
+      return match?.[1] === undefined ? [] : [match[1]];
+    }),
+  );
+  const landed = refs.flatMap((ref) => {
+    const read = readGit(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+    // The commit's changes are read through the store, however the merge names it (J-283, ruling 6).
+    return read._tag === "ok" && read.value.trim() !== ""
+      ? changesLandedBy(root, read.value.trim(), trailers)
+      : [];
+  });
+  return mergeBaseVerdict(currentBranch(root), landed);
 }
 
 /** The message file's text, or undefined when it cannot be read. */
@@ -500,63 +440,137 @@ function orderedMessage(path: string): HookVerdict {
   return { kind: "allow" };
 }
 
+/** Whether a hook is one of the two that read a commit's message. */
+function isMessageHook(name: GitHookName): boolean {
+  return name === "prepare-commit-msg" || name === "commit-msg";
+}
+
 /**
- * prepare-commit-msg and commit-msg: the change's trailer written into a
- * message that has text, and a message carrying another change's trailer
- * refused. prepare-commit-msg runs under `--no-verify` too; commit-msg
- * writes the trailer a message written in the editor still lacks.
+ * A personal install's message with its greenline trailer lines taken out
+ * (J-273, ruling 2), a commit's and a merge's, an agent's and a person's:
+ * the message file is written without them, read with the separators git's
+ * configuration names, and the line the hook says names the keys taken
+ * out. A message with none is left as it stands, and one git's file cannot
+ * be read or written keeps its lines, the line saying so.
+ * @param root the repository root
+ * @param path the message file, whole
+ * @param name the hook that runs
+ * @returns the hook's line, or undefined where nothing was taken out
  */
-function message(root: string, name: GitHookName, file: string | undefined): HookVerdict {
+function personalMessage(root: string, path: string, name: GitHookName): string | undefined {
+  const text = messageText(path);
+  // A message that names no greenline key costs no git process.
+  if (text === undefined || !/greenline-/i.test(text)) return undefined;
+  // git's default separator always counts, since the team's clones and the forge read with it.
+  const separators = readGit(root, ["config", "--get", "trailer.separators"]);
+  const taken = withoutGreenlineTrailers(
+    text,
+    separators._tag === "ok" ? separators.value.trim() : "",
+  );
+  if (taken.keys.length === 0) return undefined;
+  const named = taken.keys.map((key) => `'${key}'`).join(" and ");
+  try {
+    writeFileSync(path, taken.message);
+  } catch (error) {
+    return `greenline could not take the ${named} trailer${taken.keys.length === 1 ? "" : "s"} out of this message, so the commit keeps ${taken.keys.length === 1 ? "it" : "them"}: ${error instanceof Error ? error.message : String(error)}; a personal install's commits carry no greenline trailer, greenline's ${name} hook`;
+  }
+  return `greenline took the ${named} trailer${taken.keys.length === 1 ? "" : "s"} out of this message, since a personal install's commits carry no greenline trailer, greenline's ${name} hook`;
+}
+
+/**
+ * prepare-commit-msg and commit-msg: the binder and the trailers (J-252,
+ * rulings 2, 13 and 19). prepare-commit-msg runs under `--no-verify` too:
+ * it binds the commit, the record's commit made first (`../binder.ts`),
+ * and writes `Greenline-Agent`, `Greenline-Record` and `Greenline-Change`
+ * into a message that has text, the change's line last; commit-msg writes
+ * them into a message written in the editor, which had no text before. A
+ * message that already carries `Greenline-Record` is left alone, a
+ * rebase's replay and a cherry-pick among them; a personal install's
+ * binder binds in the artifacts alone and writes no trailer, and both hooks
+ * take each greenline trailer line out of its message first, a typed one
+ * and a merge's among them, and say so in one line (J-273, ruling 2). Only
+ * a strict clone refuses a message carrying another change's line.
+ */
+function message(
+  root: string,
+  name: GitHookName,
+  file: string | undefined,
+  environment: Readonly<Record<string, string | undefined>>,
+): HookVerdict {
   if (file === undefined) return { kind: "allow" };
   // git names the message file from the root, or whole in a linked worktree.
   const path = resolve(root, file);
+  // Only a strict clone's hooks refuse a message; every clone's stamp it (J-247 S2).
+  const strict = strictClone(root);
   // A merge that lands a change runs only into the base the owner's words named (J-148 S2).
-  if (name === "commit-msg" && merging(root)) {
+  if (strict && name === "commit-msg" && merging(root)) {
     const base = mergeBaseVerdict(currentBranch(root), mergedChanges(root, path));
     if (base.kind === "refuse") return base;
   }
-  const discussions = discussionCommit(stagedPaths(root));
-  if (discussions !== undefined) return discussionMessage(root, name, path, discussions);
+  const personal = installLayoutOf(root) === "personal";
+  // A personal install's message keeps no greenline trailer, typed or carried, and the hook says what it took out (J-273, ruling 2).
+  const note = personal ? personalMessage(root, path, name) : undefined;
+  const allow: HookVerdict = note === undefined ? { kind: "allow" } : { kind: "allow", note };
+  // A personal install writes no trailer and its binder ran at prepare-commit-msg, so commit-msg has nothing to write (ruling 19).
+  if (personal && name === "commit-msg" && !strict) return allow;
+  const trailers = messageTrailers(root, path);
+  // A message that names a record's commit is left as it stands where that record is this branch's own change's,
+  // a replay, or one this store does not know (ruling 13); one that names another change's is bound again here
+  // and its trailers replaced (ruling 21). The record's line is read from the index with no git process.
+  const recordValue = valuesOf(trailers, RECORD_TRAILER_KEY)[0];
+  const carriedLine =
+    recordValue === undefined
+      ? undefined
+      : recordLine(scopedTable(root, { records: [recordValue] }), recordValue);
+  const head = codeHeadOf(root);
+  const ownReplay =
+    recordValue !== undefined &&
+    (carriedLine === undefined ||
+      (head.kind === "branch" && head.branch === `greenline/${carriedLine.change}`));
+  if (ownReplay && !strict) return allow;
   const current = currentBranch(root);
   const change = current === undefined ? undefined : commitChangeReader(root)(current);
-  if (change === undefined) return { kind: "allow" };
-  const trailers = messageTrailers(root, path);
-  if (name === "commit-msg") {
-    const verdict = trailerVerdict(change, trailers);
+  const changeLines = valuesOf(trailers, TRAILER_KEY);
+  if (strict && name === "commit-msg" && change !== undefined) {
+    const verdict = trailerVerdict(change, changeLines);
     if (verdict.kind === "refuse") return verdict;
   }
+  const foreign =
+    recordValue !== undefined &&
+    carriedLine !== undefined &&
+    change !== undefined &&
+    !change.trailers.includes(carriedLine.change);
+  if (recordValue !== undefined && !foreign) return allow;
+  if (change === undefined) return personal ? allow : rawMessage(root, path, environment, trailers);
+  // The record's commit first, the code's second (N-77, section 10, statement 2); the binder never stops the commit.
+  const record =
+    name === "prepare-commit-msg"
+      ? bindCommit(root, change, current, environment)?.record
+      : preparedRecord(root, change);
+  // A personal install binds in the artifacts alone (ruling 19).
+  if (personal) return allow;
   const text = messageText(path);
   // An empty message stays empty, so git's own refusal of an empty message still stands.
   if (text === undefined || !messageHasText(text)) return { kind: "allow" };
-  // The agent's trailer stands just above the change's, where the record states the agent (J-114 S3).
+  // The agent's trailer stands just above the record's, where the record states the agent (J-114 S3).
   const agent = agentOf(root, change.id, change.owner);
-  const lacksAgent =
-    agent !== undefined && messageTrailers(root, path, AGENT_TRAILER_KEY).length === 0;
+  const lacksAgent = agent !== undefined && valuesOf(trailers, AGENT_TRAILER_KEY).length === 0;
   // A message that carries a trailer the branch allows keeps it, a ticket's on its plan's branch among them,
-  // moved below the agent's trailer where that one is written now.
-  const carried = trailers.find((value) => change.trailers.includes(value));
-  if (carried !== undefined) {
-    if (!lacksAgent) return orderedMessage(path);
-    const moved = addTrailers(root, path, [
-      `${AGENT_TRAILER_KEY}: ${agent}`,
-      `${TRAILER_KEY}: ${carried}`,
-    ]);
-    return moved._tag === "ok"
-      ? orderedMessage(path)
-      : {
-          kind: "refuse",
-          reason: ruled(
-            `the commit stopped because git could not write '${AGENT_TRAILER_KEY}: ${agent}' into its message: ${moved.error.message}; commit again once git can write the message file`,
-            "message-trailer",
-          ),
-        };
-  }
-  const trailer = `${TRAILER_KEY}: ${change.id}`;
-  const written = lacksAgent
-    ? addTrailers(root, path, [`${AGENT_TRAILER_KEY}: ${agent}`, trailer])
-    : addTrailer(root, path, trailer);
-  // The trailer is the promise on every commit of a change, so a commit git could not give it stops here, with git's own words.
-  return written._tag === "ok"
+  // and the block's order puts it below the agent's and the record's; another change's carried lines give way.
+  const carried = foreign
+    ? undefined
+    : changeLines.find((value) => change.trailers.includes(value));
+  const trailer = `${TRAILER_KEY}: ${carried ?? change.id}`;
+  const lines = [
+    ...(lacksAgent ? [`${AGENT_TRAILER_KEY}: ${agent}`] : []),
+    ...(record === undefined ? [] : [`${RECORD_TRAILER_KEY}: ${record}`]),
+    ...(carried === undefined ? [trailer] : []),
+  ];
+  if (lines.length === 0) return orderedMessage(path);
+  const written = foreign ? replaceTrailers(root, path, lines) : addTrailers(root, path, lines);
+  // In a strict clone a commit git could not give its change's line stops here, with git's own words; in any
+  // other the commit goes on raw, and the status names it (J-247 S2).
+  return written._tag === "ok" || !strict
     ? orderedMessage(path)
     : {
         kind: "refuse",
@@ -567,18 +581,52 @@ function message(root: string, name: GitHookName, file: string | undefined): Hoo
       };
 }
 
-/** post-rewrite: each rewrite of the change's branch recorded in its event log, for status to show. */
+/**
+ * A commit made while no change is open on the branch HEAD names, which
+ * carries no change's line and is raw (J-247 S2; the job's ruling 7): where
+ * the harness marks the shell the commit runs in, its message takes the
+ * agent's line naming the harness, so the status names the raw commit as an
+ * agent's; a message that carries one already, an empty one and a shell no
+ * harness marks are left as they stand, and a line git cannot write is lost
+ * without stopping the commit.
+ * @param root the repository root
+ * @param path the message file, whole
+ * @param environment the environment the hook runs in
+ * @param trailers the message's trailers, as git reads them
+ * @returns the verdict, always to go on
+ */
+function rawMessage(
+  root: string,
+  path: string,
+  environment: Readonly<Record<string, string | undefined>>,
+  trailers: ReadonlyMap<string, readonly string[]>,
+): HookVerdict {
+  const harness = markedHarness(environment);
+  if (harness === undefined) return { kind: "allow" };
+  const text = messageText(path);
+  if (text === undefined || !messageHasText(text)) return { kind: "allow" };
+  if (valuesOf(trailers, AGENT_TRAILER_KEY).length > 0) return { kind: "allow" };
+  const written = addTrailers(root, path, [`${AGENT_TRAILER_KEY}: ${harness}`]);
+  return written._tag === "ok" ? orderedMessage(path) : { kind: "allow" };
+}
+
+/**
+ * post-rewrite: the repairer's rebound line for each rewritten commit
+ * (J-252, ruling 17), and each rewrite of the change's branch recorded in
+ * its event log, for status to show.
+ */
 function postRewrite(root: string, by: string | undefined, input: string): void {
-  const current = currentBranch(root);
-  const change = current === undefined ? undefined : changeReader(root)(current);
-  // A done or dropped change's working folder is the tidy's to remove (J-143 S2).
-  if (change === undefined || recordFinished(root, change.id)) return;
   const pairs = input.split("\n").flatMap((line) => {
     const [old, next] = line.trim().split(" ");
     return old === undefined || next === undefined || next === "" ? [] : [{ old, next }];
   });
   if (pairs.length === 0) return;
-  const folder = join(root, ".greenline", "tmp", change.id);
+  repairRewrite(root, pairs);
+  const current = currentBranch(root);
+  const change = current === undefined ? undefined : changeReader(root)(current);
+  // A done or dropped change's working folder is the tidy's to remove (J-143 S2).
+  if (change === undefined || eventsClosed(root, change.id)) return;
+  const folder = localPath(root, "work", change.id);
   mkdirSync(folder, { recursive: true });
   appendFileSync(
     join(folder, "events.jsonl"),
@@ -604,23 +652,29 @@ function verdictOf(
   const stdin = env.stdin;
   switch (name) {
     case "pre-commit":
-      return preCommit(
-        root,
-        manifest,
-        { proceed: manifest.proceed, modes: env.modes ?? (() => undefined) },
-        env.line ?? (() => undefined),
-        env.installation ?? (() => undefined),
-      );
+      return preCommit(root, { proceed: manifest.proceed, modes: env.modes ?? (() => undefined) });
+    // A branch checkout starts the records folder's follower detached and never fails (J-249, ruling 13).
+    case "post-checkout":
+      if (args[2] === "1") env.start?.(["follow"]);
+      return { kind: "allow" };
     case "prepare-commit-msg":
     case "commit-msg":
-      return message(root, name, args[0]);
-    case "reference-transaction":
-      return args[0] === "prepared"
-        ? rewriteVerdict(refUpdates(stdin()), rewriteFacts(root))
-        : { kind: "allow" };
+      return message(root, name, args[0], env.environment ?? {});
+    // A rewrite, a rebase and a push are refused by git only in a strict clone; the harness hook holds an
+    // agent's before it runs (J-247 S2).
+    case "reference-transaction": {
+      if (args[0] !== "prepared") return { kind: "allow" };
+      const updates = refUpdates(stdin());
+      // Each commit a branch's update makes is noted for its binding, with no git process (J-252, ruling 12).
+      noteCommitsMade(root, updates);
+      return strictClone(root) ? rewriteVerdict(updates, rewriteFacts(root)) : { kind: "allow" };
+    }
     case "pre-rebase":
-      return rebaseVerdict(args[1] ?? currentBranch(root), rewriteFacts(root));
+      return strictClone(root)
+        ? rebaseVerdict(args[1] ?? currentBranch(root), rewriteFacts(root))
+        : { kind: "allow" };
     case "pre-push":
+      if (!strictClone(root)) return { kind: "allow" };
       return pushVerdict(pushUpdates(stdin()), {
         ...rewriteFacts(root),
         hasObject: (object) => gitExitCode(root, ["cat-file", "-e", object]) === 0,
@@ -655,12 +709,27 @@ export function runHookCli(
     const root = findGitRoot(env.cwd);
     if (root === undefined) return EXIT_OK;
     const manifest = workspaceManifest(root);
+    // A linked worktree of a personal install holds none of its untracked files, `.greenline.json` among them, and
+    // its commits still carry no greenline trailer (J-273, ruling 2): the message hooks take one out there too.
+    if (manifest === undefined && args[0] !== undefined && isMessageHook(name)) {
+      const note =
+        installLayoutOf(root) === "personal"
+          ? personalMessage(root, resolve(root, args[0]), name)
+          : undefined;
+      if (note !== undefined) writer.stderr.write(`${note}\n`);
+      return EXIT_OK;
+    }
     // Without a workspace's manifest, or with the hooks turned off, no fact is read.
     if (manifest === undefined || !manifest.hooks.git) return EXIT_OK;
     const verdict = verdictOf(root, manifest, name, args, env);
-    if (verdict.kind === "allow") return EXIT_OK;
+    if (verdict.kind === "allow") {
+      // What the hook did, where it says so, in one line of its own (J-273, ruling 2).
+      if (verdict.note !== undefined) writer.stderr.write(`${verdict.note}\n`);
+      return EXIT_OK;
+    }
     // The owner's sentence and the way forward first, the rule and the hook last (J-144 S3).
-    writer.stderr.write(`${verdict.reason}, greenline's ${name} hook\n`);
+    // The records folder's whole path follows on a line of its own (J-250, ruling 12).
+    writer.stderr.write(`${verdict.reason}, greenline's ${name} hook\n${refusalFolderLine(root)}`);
     return EXIT_FAILURE;
   } catch (error) {
     writer.stderr.write(

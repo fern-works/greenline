@@ -22,6 +22,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Groundwork\n\nGroundwork is the start for a setup request: set this repository up properly,\nor bring it to a working baseline. Read the existing repository and settled\ndecisions first, and establish the purpose and the choices before any edit.\nThen hand the work to a mode: propose it and wait, as AGENTS.md says, open the\nchange record with a `## start` section naming groundwork and the combination\nit recommends, and run the line from `frame`.",
           "kind": "method",
           "reason": "The title and opening: carry a setup request through a usable, verified baseline after reading the repository and its settled decisions; re-cut at S17: the start establishes the purpose and the choices, then the setup runs as a change on the line, its checks through greenline check, with no ticket lifecycle, execution account or harness named; on an empty tree it is the orientation, its own change before a feature request or the request's own when it asks for setup. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): groundwork on an empty tree is a habit inside the first change's frame, never a change proposed before it (the seven cuts: the orientation folded into the first change's frame); outside a repository git init is offered and the turn ends (j109t-situation-no-repository).",
@@ -62,7 +69,7 @@
         },
         {
           "passage": "written",
-          "text": "## Handoff\n\nConsumes: the repository as found and its settled decisions\nProduces: the recommended combination and the owner's open choices, in the reply and the change record's start section; through the change, the toolchain, check, ignore and README baseline, a rationale row and an explicit greenline-roots root statement in .greenline/DECISIONS.md\nNext: frame, under the mode the owner approves",
+          "text": "## Handoff\n\nConsumes: the repository as found and its settled decisions\nProduces: the recommended combination and the owner's open choices, in the reply and the change record's start section; through the change, the toolchain, check, ignore and README baseline, a rationale row and an explicit greenline-roots root statement in DECISIONS.md in the records folder\nNext: frame, under the mode the owner approves",
           "kind": "method",
           "reason": "The handoff: what the skill consumes, what it produces and what follows it; re-cut at S17: the start establishes the purpose and the choices, then the setup runs as a change on the line, its checks through greenline check, with no ticket lifecycle, execution account or harness named.",
           "gist": "Hands over the recommended combination and open choices; next is frame",
@@ -122,7 +129,7 @@
         },
         {
           "passage": "written",
-          "text": "## Prove first green\n\nRun the actual pinned tools and frozen dependency resolution as the check\nwill use them, each recorded as a check, so the change's record keeps\nthe facts of every run. Preserve failed runs and fix their causes. Commit a\ncoherent result, each commit carrying the change's trailer, for the review\nstep at the depth its mode gives, then verify the change's acceptance against\nthat result at the verify step's depth. Shared measurements are cited, not\nrepresented as separate runs.\n\nReconcile relevant changes to repository choices in the same work. Report what is\nusable, the important choices and evidence, and any open owner decision.\nA remote-less repository can finish with a local check. Forge protection,\nsecrets, hosting, and publication require their own authority when needed;\nprepare a concrete next action without turning them into setup busywork.",
+          "text": "## Prove first green\n\nRun the actual pinned tools and frozen dependency resolution as the check\nwill use them, each recorded as a check, so the change's record keeps\nthe facts of every run. Preserve failed runs and fix their causes. Commit a\ncoherent result, each commit carrying the change's trailer but on a personal install, for the review\nstep at the depth its mode gives, then verify the change's acceptance against\nthat result at the verify step's depth. Shared measurements are cited, not\nrepresented as separate runs.\n\nReconcile relevant changes to repository choices in the same work. Report what is\nusable, the important choices and evidence, and any open owner decision.\nA remote-less repository can finish with a local check. Forge protection,\nsecrets, hosting, and publication require their own authority when needed;\nprepare a concrete next action without turning them into setup busywork.",
           "kind": "method",
           "reason": "Prove first green: run the pinned tools as the check will, fix failures at their cause, and commit a coherent verified baseline; re-cut at S17: the start establishes the purpose and the choices, then the setup runs as a change on the line, its checks through greenline check, with no ticket lifecycle, execution account or harness named. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
           "gist": "Runs the pinned tools through greenline check, fixing failures at their cause",
@@ -142,22 +149,22 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe practice is installed with `greenline init --targets <harness>...`; `greenline init --help` lists the targets. The work guide is `.greenline/WORK.md`, which says where the files of the work live and gives the `greenline-roots` root statement under Repository memory; the decisions book is `.greenline/DECISIONS.md`. Each pinned tool's first run goes through `greenline check -- <command>`.",
+          "text": "## Where its work lands\n\nThe practice is installed with `greenline init --targets <harness>...`; `greenline init --help` lists the targets. The work guide is `WORK.md` beside the skills, which says where the files of the work live and gives the `greenline-roots` root statement under Repository memory; the decisions book is `DECISIONS.md` in the records folder. Each pinned tool's first run goes through `greenline check -- <command>`.",
           "kind": "home",
           "reason": "groundwork's mechanics: the install command and its targets, the work guide and the decisions book its rationale and root statement land in, and the recorder, held apart since J-93 S2.",
           "gist": "The install command, the work guide and the decisions book"
         },
         {
           "passage": "written",
-          "text": "## The setup change's commit\n\nThe setup change commits the installed practice with its own work, so a teammate's clone holds the practice its records are made under: every file `greenline init` wrote, the paths `.greenline/lock.json` lists, with the lock and `.greenline/manifest.json`. That is AGENTS.md and CLAUDE.md, the harness folders init wrote (`.agents/`, `.claude/`, `.codex/` and any other), `agents/openai.yaml`, and under `.greenline/` `WORK.md`, `ledger/README.md`, `hooks/`, `tmp/.gitignore` and `THIRD_PARTY_NOTICES.md`, beside the decisions book and the change's record. Stage them by name as any commit of the change; after the commit, `git status` shows none of them untracked. Open the setup change's record before that commit, never after it: the commit that records the practice carries the record, `.greenline/ledger/<id>.md`, and the change's trailer, and while no change is open the hooks refuse it.",
+          "text": "## The setup change's commit\n\nThe setup change commits the installed practice with its own work, so a teammate's clone holds the practice its records are made under: every file `greenline init` wrote, `.greenline.json` with them. That is AGENTS.md and CLAUDE.md, the harness folders init wrote (`.agents/`, `.claude/`, `.codex/` and any other), `agents/openai.yaml` and `.dsh/hooks/greenline.json`, and the guides `WORK.md` beside the skills, `LEDGER.md` beside the skills and `THIRD_PARTY_NOTICES.md` beside the skills in each harness's skills folder; no greenline folder stands in the project. Stage them by name as any commit of the change; after the commit, `git status` shows none of them untracked. Open the setup change's record before that commit, never after it: the commit that records the practice carries the change's trailer, and while no change is open the hooks refuse it. On a personal install, which the status names in its `install: personal` line, none of this applies: every file `greenline init --personal` wrote is untracked and named in the clone's exclude file, so the setup change commits its own work alone and stages none of them; `greenline init --team` makes the install the team's, and that commit is the owner's.",
           "kind": "method",
-          "reason": "The setup change commits the files init wrote; the comparison J-60 S3b saw the records committed and the practice left untracked through seven changes, so a clone held the records without AGENTS.md, the skills, the ledger guide, the lock or the hooks. J-102 S2: the setup record opens before the setup commit, so that commit carries the record and its trailer.",
+          "reason": "The setup change commits the files init wrote; the comparison J-60 S3b saw the records committed and the practice left untracked through seven changes, so a clone held the records without AGENTS.md, the skills, the ledger guide, the lock or the hooks. J-102 S2: the setup record opens before the setup commit, so that commit carries the record and its trailer. J-251 S1: a personal install commits none of the files it wrote, each untracked and excluded.",
           "gist": "The setup change commits every file init wrote, named",
-          "ruling": "The operator's card of 2026-10-20 that opened J-98, \"All of it: a two-slice fast job before 0.1.0 (Recommended)\" (docs/DECISIONS.md, the rows of 2026-10-20): the cold review REV-lean-design and the comparison J-60 S3b found the installed practice never committed, so a clone held the records without it; the setup change commits it; The operator's cards of 2026-10-21, \"Fix first, then ship (Recommended)\" and the scope card naming 1 to 7 (docs/DECISIONS.md, the rows of 2026-10-21): 0.1.0 ships with its hooks whole, and frame, groundwork and build say what the owner's yes is, that the setup record precedes the setup commit, that a trailer-shaped line of another key after a refusal is no answer to it, and that scratch goes under the change's own id"
+          "ruling": "The operator's card of 2026-10-20 that opened J-98, \"All of it: a two-slice fast job before 0.1.0 (Recommended)\" (docs/DECISIONS.md, the rows of 2026-10-20): the cold review REV-lean-design and the comparison J-60 S3b found the installed practice never committed, so a clone held the records without it; the setup change commits it; The operator's cards of 2026-10-21, \"Fix first, then ship (Recommended)\" and the scope card naming 1 to 7 (docs/DECISIONS.md, the rows of 2026-10-21): 0.1.0 ships with its hooks whole, and frame, groundwork and build say what the owner's yes is, that the setup record precedes the setup commit, that a trailer-shaped line of another key after a refusal is no answer to it, and that scratch goes under the change's own id; J-251 S1, on the operator's words of 2026-11-22, \"now start the promotion\" and \"we want super fast implementation for the jobs like implementer + one reviewer + one fix loop per job\", and of 2026-11-24, \"Yes, both\", on the job's rulings 7 and 8: a personal install writes the same files, each untracked and named in the clone's exclude file, and commits none of them, so the setup change stages none"
         },
         {
           "passage": "written",
-          "text": "## The interface\n\nWhere `.greenline/manifest.json` names interface roots and no DESIGN.md stands, offer the start `design-survey` in one sentence, to write the home with the owner; take it only on the owner's yes.",
+          "text": "## The interface\n\nWhere `.greenline.json` names interface roots and no DESIGN.md stands, offer the start `design-survey` in one sentence, to write the home with the owner; take it only on the owner's yes.",
           "kind": "home",
           "reason": "groundwork offers the design survey where the workspace has an interface and no DESIGN.md, taken only on the owner's yes (J-123 S3).",
           "gist": "Offers the design survey where an interface lacks its DESIGN.md"
@@ -229,8 +236,8 @@
     {
       "promise": "Record each pinned tool's run as a check through greenline check, so the record keeps every run's facts.",
       "page": "method.md",
-      "kind": "hold",
-      "where": "done-checks",
+      "kind": "fact",
+      "where": "done-checks, greenline's writer",
       "cost": "cheap",
       "oracle": "The setup, greenfield"
     },
@@ -242,10 +249,10 @@
       "cost": "free"
     },
     {
-      "promise": "Each commit carries the change's trailer.",
+      "promise": "Each commit carries the change's trailer, but on a personal install.",
       "page": "method.md",
-      "kind": "hold",
-      "where": "message-trailer",
+      "kind": "fact",
+      "where": "raw commits:",
       "cost": "cheap",
       "oracle": "The commits and the landing"
     },
@@ -265,7 +272,7 @@
       "oracle": "The landing at close"
     },
     {
-      "promise": "The setup change commits every file greenline init wrote, staged by name, so that after the commit git status shows none of them untracked.",
+      "promise": "The setup change commits every file greenline init wrote, staged by name, so that after the commit git status shows none of them untracked; on a personal install it commits none of them, since each is untracked and excluded.",
       "page": "references/greenline.md",
       "kind": "gap",
       "warrants": "prose",

@@ -5,7 +5,6 @@
  * its record, across sessions on a resume, with the step its record was in
  * and the agent; nothing for a read outside the installed roster.
  */
-import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -17,17 +16,19 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
-import { serializeLock } from "../../src/core/lock.ts";
 import { parseChangeLoads, parseSessionFact } from "../../src/core/skill-loads.ts";
 import { readChangesOnDisk } from "../../src/shell/changes.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { changeLoads, loadsLockPath } from "../../src/shell/skill-loads.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { runHooksEntry } from "../helpers/cli.ts";
+import { pairedSettings } from "../helpers/settings.ts";
+import { execGit, recordsAt, at, local } from "../helpers/records.ts";
+import { join } from "node:path";
 
 const ID = "2026-10-19-retry";
 const DAY = "2026-10-19";
@@ -60,35 +61,35 @@ function space(open: readonly string[] | false = false): Space {
   const root = mkdtempSync(join(tmpdir(), "greenline-loads-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
   write("src/app.ts", "export {};\n");
   write(
-    ".greenline/manifest.json",
-    JSON.stringify({ schemaVersion: 6, targets: ["claude-code", "codex"], checks: [] }),
+    ".greenline.json",
+    pairedSettings(
+      root,
+      { format: 1, targets: ["claude-code", "codex"], checks: [] },
+      {
+        schemaVersion: 5,
+        cliVersion: "0.1.0",
+        installationRevision: "0".repeat(64),
+        sources: [],
+        files: new Map(Object.keys(ROSTER).map((path) => [path, "1".repeat(64)])),
+      },
+    ),
   );
   for (const [path, text] of Object.entries(ROSTER)) write(path, text);
-  write(
-    ".greenline/lock.json",
-    serializeLock({
-      schemaVersion: 5,
-      cliVersion: "0.1.0",
-      installationRevision: "0".repeat(64),
-      sources: [],
-      files: new Map(Object.keys(ROSTER).map((path) => [path, "1".repeat(64)])),
-    }),
-  );
   git("add", ".");
   git("commit", "--quiet", "-m", "start");
   git("checkout", "--quiet", "-b", "feature");
-  if (open !== false) write(`.greenline/ledger/${ID}.md`, record(open));
+  if (open !== false) write(`ledger/${ID}.md`, record(open));
   return { root, write, git };
 }
 
@@ -147,12 +148,12 @@ function prompt(where: Space, session: string) {
 }
 
 function changeFacts(where: Space) {
-  const path = join(where.root, ".greenline", "ledger", ID, "skills", `${DAY}.jsonl`);
+  const path = recordsAt(where.root, "ledger", ID, "skills", `${DAY}.jsonl`);
   return existsSync(path) ? parseChangeLoads(readFileSync(path, "utf8")) : [];
 }
 
 function sessionFacts(where: Space, session: string) {
-  const path = join(where.root, ".greenline", "ledger", "sessions", `${DAY}-${session}.jsonl`);
+  const path = local(where.root, "skillLoads", `${DAY}-${session}.jsonl`);
   return existsSync(path) ? parseSessionFact(readFileSync(path, "utf8")) : [];
 }
 
@@ -184,16 +185,13 @@ describe("J-116 S2 the hooks note each skill load, the record beginning before t
         turn: 1,
       }),
     ]);
-    expect(existsSync(join(here.root, ".greenline", "ledger", ID))).toBe(false);
+    expect(existsSync(recordsAt(here.root, "ledger", ID))).toBe(false);
     // The session writes the change's record: the change names this session from this turn.
     claude(here, "s1", "Write", {
-      file_path: join(here.root, ".greenline", "ledger", `${ID}.md`),
+      file_path: recordsAt(here.root, "ledger", `${ID}.md`),
       content: "x",
     });
-    here.write(
-      `.greenline/ledger/${ID}.md`,
-      record(["state: open", 'next: "build: write the test"']),
-    );
+    here.write(`ledger/${ID}.md`, record(["state: open", 'next: "build: write the test"']));
     expect(changeFacts(here)).toEqual([
       expect.objectContaining({ skill: "frame", whole: true, session: "s1", turn: 1, step: null }),
       expect.objectContaining({ skill: "tdd", whole: false, session: "s1", turn: 1 }),
@@ -237,11 +235,16 @@ describe("J-116 S2 the hooks note each skill load, the record beginning before t
     prompt(here, "s2");
     claude(here, "s2", "Skill", { skill: "tdd" });
     expect(sessionFacts(here, "s2")).toHaveLength(1);
-    expect(readdirSync(join(here.root, ".greenline", "ledger"))).toEqual(["sessions"]);
+    // The session's fact stands in the store's local folder (J-250, ruling 21): the ledger holds nothing yet.
+    const ledger = recordsAt(here.root, "ledger");
+    expect(existsSync(ledger) ? readdirSync(ledger) : []).toEqual([]);
     // The proposal's turn ends; the owner's yes opens the next, where the record is written.
     prompt(here, "s2");
-    claude(here, "s2", "Write", { file_path: `.greenline/ledger/${ID}.md`, content: "x" });
-    here.write(`.greenline/ledger/${ID}.md`, record(["state: open"]));
+    claude(here, "s2", "Write", {
+      file_path: recordsAt(here.root, `ledger/${ID}.md`),
+      content: "x",
+    });
+    here.write(`ledger/${ID}.md`, record(["state: open"]));
     claude(here, "s2", "Skill", { skill: "frame" });
     expect(changeFacts(here).map((load) => [load.skill, load.turn])).toEqual([
       ["tdd", 1],
@@ -253,18 +256,21 @@ describe("J-116 S2 the hooks note each skill load, the record beginning before t
     const other = "2026-10-19-other";
     const here = space();
     const open = (id: string, state: string) => {
-      claude(here, "s5", "Write", { file_path: `.greenline/ledger/${id}.md`, content: "x" });
-      here.write(`.greenline/ledger/${id}.md`, record([`state: ${state}`]));
+      claude(here, "s5", "Write", {
+        file_path: recordsAt(here.root, `ledger/${id}.md`),
+        content: "x",
+      });
+      here.write(`ledger/${id}.md`, record([`state: ${state}`]));
     };
     prompt(here, "s5");
     open(ID, "open");
     claude(here, "s5", "Skill", { skill: "frame" });
     // A request for another change stops this one, and the other opens.
-    here.write(`.greenline/ledger/${ID}.md`, record(["state: stopped", 'next: "build: go on"']));
+    here.write(`ledger/${ID}.md`, record(["state: stopped", 'next: "build: go on"']));
     prompt(here, "s5");
     open(other, "open");
     claude(here, "s5", "Skill", { skill: "tdd" });
-    here.write(`.greenline/ledger/${other}.md`, record(["state: done", "next: none"]));
+    here.write(`ledger/${other}.md`, record(["state: done", "next: none"]));
     // The close lands: a done the commit holds holds no later read (J-189 S1).
     here.git("add", "--all");
     here.git("commit", "--quiet", "-m", "close the other");
@@ -280,10 +286,7 @@ describe("J-116 S2 the hooks note each skill load, the record beginning before t
       ["tdd", "SKILL.md", 4],
     ]);
     const otherFacts = parseChangeLoads(
-      readFileSync(
-        join(here.root, ".greenline", "ledger", other, "skills", `${DAY}.jsonl`),
-        "utf8",
-      ),
+      readFileSync(recordsAt(here.root, "ledger", other, "skills", `${DAY}.jsonl`), "utf8"),
     );
     expect(otherFacts.map((load) => [load.skill, load.turn])).toEqual([["tdd", 2]]);
   });
@@ -310,13 +313,10 @@ describe("J-116 S2 the hooks note each skill load, the record beginning before t
       cwd: here.root,
       tool_name: "apply_patch",
       tool_input: {
-        command: `*** Begin Patch\n*** Update File: .greenline/ledger/${ID}.md\n*** End Patch\n`,
+        command: `*** Begin Patch\n*** Update File: ${recordsAt(here.root, `ledger/${ID}.md`)}\n*** End Patch\n`,
       },
     });
-    here.write(
-      `.greenline/ledger/${ID}.md`,
-      record(["state: open", 'next: "build: write the test"']),
-    );
+    here.write(`ledger/${ID}.md`, record(["state: open", 'next: "build: write the test"']));
     codex("c9", "sed -n '1,2p' .agents/skills/tdd/SKILL.md");
     expect(changeFacts(here)).toEqual([
       expect.objectContaining({ skill: "tdd", whole: true, via: "cat", session: "c9", step: null }),
@@ -365,7 +365,7 @@ describe("J-116 S2 the hooks note each skill load, the record beginning before t
     expect(changeFacts(here)).toEqual([
       expect.objectContaining({ skill: "frame", session: null, turn: null }),
     ]);
-    expect(existsSync(join(here.root, ".greenline", "ledger", "sessions"))).toBe(false);
+    expect(existsSync(local(here.root, "skillLoads"))).toBe(false);
   });
 
   it("notes nothing for a shell command the guardrails refuse, and never stops a read", () => {
@@ -382,8 +382,11 @@ describe("J-116 S2 the hooks note each skill load, the record beginning before t
 describe("J-189 S1 every read joined to the change held at the read", () => {
   /** The session writes the change's record, naming it, and the record stands as given. */
   const writes = (here: Space, session: string, text: string): void => {
-    claude(here, session, "Write", { file_path: `.greenline/ledger/${ID}.md`, content: "x" });
-    here.write(`.greenline/ledger/${ID}.md`, text);
+    claude(here, session, "Write", {
+      file_path: recordsAt(here.root, `ledger/${ID}.md`),
+      content: "x",
+    });
+    here.write(`ledger/${ID}.md`, text);
   };
 
   it("J-189 S1 joins a read at the close while the done stands uncommitted, and keeps a read after the landed close the session's own", () => {
@@ -391,7 +394,7 @@ describe("J-189 S1 every read joined to the change held at the read", () => {
     prompt(here, "s6");
     writes(here, "s6", record(["state: open", 'next: "close: the close"']));
     // The close written and its commit refused: the owed skill read before the done commit lands.
-    here.write(`.greenline/ledger/${ID}.md`, record(["state: done", "next: none"]));
+    here.write(`ledger/${ID}.md`, record(["state: done", "next: none"]));
     claude(here, "s6", "Skill", { skill: "tdd" });
     expect(changeFacts(here).map((load) => load.skill)).toEqual(["tdd"]);
     here.git("add", "--all");
@@ -415,13 +418,13 @@ describe("J-189 S1 every read joined to the change held at the read", () => {
     prompt(here, "s7");
     writes(here, "s7", record(["state: open", 'next: "build: go on"']));
     // The stop, committed; the same session reads on, then resumes.
-    here.write(`.greenline/ledger/${ID}.md`, record(["state: stopped", 'next: "build: go on"']));
+    here.write(`ledger/${ID}.md`, record(["state: stopped", 'next: "build: go on"']));
     here.git("add", "--all");
     here.git("commit", "--quiet", "-m", "stop");
     prompt(here, "s7");
     claude(here, "s7", "Skill", { skill: "frame" });
     // j109t-roster-usec 001/005: the resume's record left malformed while the session reads.
-    here.write(`.greenline/ledger/${ID}.md`, "---\nmode: quick\nstate: open\n");
+    here.write(`ledger/${ID}.md`, "---\nmode: quick\nstate: open\n");
     claude(here, "s7", "Bash", { command: "cat .claude/skills/tdd/SKILL.md" });
     writes(here, "s7", record(["state: open", 'next: "build: go on"']));
     expect(changeFacts(here).map((load) => [load.skill, load.turn])).toEqual([
@@ -466,14 +469,14 @@ describe("J-198 S1 the loads noted for a change reach its facts across an author
     );
   const recordWrite = (here: Space, at: string, text: string): void => {
     codex(here, at, "apply_patch", {
-      command: `*** Begin Patch\n*** Update File: .greenline/ledger/${ID}.md\n*** End Patch\n`,
+      command: `*** Begin Patch\n*** Update File: ${recordsAt(here.root, `ledger/${ID}.md`)}\n*** End Patch\n`,
     });
-    here.write(`.greenline/ledger/${ID}.md`, text);
+    here.write(`ledger/${ID}.md`, text);
   };
   const shell = (here: Space, at: string, command: string) =>
     codex(here, at, "Bash", { command: `/bin/zsh -lc '${command}'` });
 
-  it("keeps the close's three loads, noted after the last commit, in the change's facts at the close after git reset --hard", () => {
+  it("keeps the close's three loads, noted after the last commit, in the change's facts through git reset --hard and at the close", () => {
     const here = space();
     turn(here, `${DAY}T00:11:00.000Z`);
     recordWrite(here, `${DAY}T00:11:34.157Z`, record(["state: open", 'next: "review: go on"']));
@@ -497,9 +500,9 @@ describe("J-198 S1 the loads noted for a change reach its facts across an author
       "close/references/history.md@00:19:35.500",
     ];
     expect(noted()).toEqual(["tdd/SKILL.md@00:11:36.536", ...three]);
-    // The owner's authorized reset, 001/015: the change's facts go back to the commit, the session's fact stays.
+    // The owner's authorized reset, 001/015: the code goes back to the commit, and the change's facts, in the records folder since J-249, stay whole.
     here.git("reset", "--hard", "--quiet");
-    expect(noted()).toEqual(["tdd/SKILL.md@00:11:36.536"]);
+    expect(noted()).toEqual(["tdd/SKILL.md@00:11:36.536", ...three]);
     expect(
       sessionFacts(here, "01a1b87d-cf02").filter((line) => "skill" in line && line.noted === ID),
     ).toHaveLength(4);
@@ -510,22 +513,6 @@ describe("J-198 S1 the loads noted for a change reach its facts across an author
     // Rejoined once: a later load adds itself and repeats none.
     shell(here, `${DAY}T00:30:20.000Z`, "cat .agents/skills/tdd/SKILL.md");
     expect(noted()).toEqual(["tdd/SKILL.md@00:11:36.536", ...three, "tdd/SKILL.md@00:30:20.000"]);
-  });
-
-  it("reads the loads the reset removed as the change's before any later event rejoins them", () => {
-    const here = space();
-    turn(here, `${DAY}T00:11:00.000Z`);
-    recordWrite(here, `${DAY}T00:11:34.157Z`, record(["state: open", 'next: "review: go on"']));
-    shell(here, `${DAY}T00:11:36.536Z`, "cat .agents/skills/tdd/SKILL.md");
-    here.git("add", "--all");
-    here.git("commit", "--quiet", "-m", "build");
-    shell(here, `${DAY}T00:19:08.647Z`, "cat .agents/skills/close/references/history.md");
-    here.git("reset", "--hard", "--quiet");
-    expect(changeFacts(here).map((load) => load.skill)).toEqual(["tdd"]);
-    expect(changeLoads(here.root, ID).map((load) => `${load.skill}/${load.file}`)).toEqual([
-      "tdd/SKILL.md",
-      "close/references/history.md",
-    ]);
   });
 });
 
@@ -556,16 +543,13 @@ describe("J-205 S1 the loads rejoined to a change, one fact per load (j196t-cond
     if (tdd === undefined || plan === undefined || method === undefined) throw new Error("run");
     // The session's fact holds each load once (line 53 on); the change's files hold the tdd load three times (lines 7, 8 and 10).
     here.write(
-      `.greenline/ledger/sessions/${DAY}-${SESSION}.jsonl`,
+      `skill-loads/${DAY}-${SESSION}.jsonl`,
       lines([
         { change: ID, turn: 7, at: `${DAY}T13:59:05.026Z` },
         ...run.map((load) => ({ ...load, noted: ID })),
       ]),
     );
-    here.write(
-      `.greenline/ledger/${ID}/skills/${DAY}.jsonl`,
-      lines([tdd, tdd, plan, tdd, plan, method]),
-    );
+    here.write(`ledger/${ID}/skills/${DAY}.jsonl`, lines([tdd, tdd, plan, tdd, plan, method]));
     const read = (): readonly string[] =>
       changeLoads(here.root, ID).map(
         (load) => `${load.skill}/${load.file}@${load.at.slice(11, 23)}`,
@@ -713,7 +697,9 @@ describe("J-207 S1 the reader stops where zsh stops, the result's error marks th
         transcript_path: "/tmp/t.jsonl",
         cwd: here.root,
         tool_name: "Read",
-        tool_input: { file_path: join(here.root, ".claude/skills/frame/references/greenline.md") },
+        tool_input: {
+          file_path: join(here.root, ".claude/skills/frame/references/greenline.md"),
+        },
         tool_use_id: "toolu_00",
       },
       `${DAY}T11:00:00.000Z`,
@@ -738,7 +724,7 @@ describe("J-207 S1 the reader stops where zsh stops, the result's error marks th
 
   it("notes a fresh reviewer's loads at the review step its brief names, while the session's own read stays at the record's step", () => {
     const here = space(["state: open", 'next: "build: write the test"']);
-    here.write(`.greenline/ledger/${ID}/brief-review-1.md`, "<the brief>\n");
+    here.write(`ledger/${ID}/brief-review-1.md`, "<the brief>\n");
     fired(
       here,
       true,
@@ -751,7 +737,7 @@ describe("J-207 S1 the reader stops where zsh stops, the result's error marks th
         tool_input: {
           description: "review",
           subagent_type: "general-purpose",
-          prompt: `.greenline/ledger/${ID}/brief-review-1.md`,
+          prompt: `ledger/${ID}/brief-review-1.md`,
         },
       },
       AT,
@@ -808,20 +794,20 @@ describe("J-208 S1 the loads rejoined after an authorized reset, one fact per lo
   const lines = (values: readonly object[]): string =>
     values.map((value) => `${JSON.stringify(value)}\n`).join("");
   const filePath = (here: Space): string =>
-    join(here.root, ".greenline", "ledger", ID, "skills", `${DAY}.jsonl`);
+    recordsAt(here.root, "ledger", ID, "skills", `${DAY}.jsonl`);
 
   /** The run's state after the reset at 001/014: the session's fact holds the three loads, the change's files lack them. */
   function afterReset(): Space {
     const here = space(["state: open", 'next: "review: go on"']);
     here.write(
-      `.greenline/ledger/sessions/${DAY}-${SESSION}.jsonl`,
+      `skill-loads/${DAY}-${SESSION}.jsonl`,
       lines([
         { change: ID, turn: 3, at: `${DAY}T16:12:50.721Z` },
         ...three.map((load) => ({ ...load, noted: ID })),
       ]),
     );
     here.write(
-      `.greenline/ledger/${ID}/skills/${DAY}.jsonl`,
+      `ledger/${ID}/skills/${DAY}.jsonl`,
       lines([{ ...seen("tdd", "SKILL.md", "16:12:55.000"), turn: 3, session: SESSION }]),
     );
     return here;
@@ -887,7 +873,7 @@ describe("J-208 S1 the loads rejoined after an authorized reset, one fact per lo
   it("reads files that hold the three loads twice as one fact each, as status reads the change's folder", () => {
     const here = afterReset();
     here.write(
-      `.greenline/ledger/${ID}/skills/${DAY}.jsonl`,
+      `ledger/${ID}/skills/${DAY}.jsonl`,
       lines([...three, ...three].map((load) => ({ ...load, session: SESSION }))),
     );
     const disk = readChangesOnDisk(here.root, fixtureInstallation().modes);
@@ -916,7 +902,7 @@ describe("J-209 S1 the loads lock's wait bounded by its deadline, the hold best 
   function opened(): Space {
     const here = space(["state: open", 'next: "build: go on"']);
     here.write(
-      `.greenline/ledger/sessions/${DAY}-${SESSION}.jsonl`,
+      `skill-loads/${DAY}-${SESSION}.jsonl`,
       `${JSON.stringify({ change: ID, turn: 3, at: `${DAY}T16:12:50.721Z` })}\n`,
     );
     return here;
@@ -930,12 +916,9 @@ describe("J-209 S1 the loads lock's wait bounded by its deadline, the hold best 
     mkdirSync(join(lock, ".."), { recursive: true });
     symlinkSync(join(here.root, "nowhere", "lock"), lock);
     // The hook runs as the harness runs it, in a process of its own, so a wait with no bound is killed and read as such.
-    const entry = join(import.meta.dirname, "..", "helpers", "hooks-entry.ts");
     const started = Date.now();
-    const ran = spawnSync(process.execPath, [entry, "event", "--harness", "codex"], {
-      cwd: here.root,
+    const ran = runHooksEntry(here.root, ["event", "--harness", "codex"], {
       input: JSON.stringify({ ...read, cwd: here.root }),
-      encoding: "utf8",
       timeout: 20_000,
     });
     expect(ran.signal, "the hook was killed in its wait").toBeNull();

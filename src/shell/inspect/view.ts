@@ -1,23 +1,22 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { pageAddress } from "../../core/inspect-address.ts";
 import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE, type CliWriter } from "../cli/output.ts";
 import { dealPath } from "../deal-view.ts";
-import { findGitRoot } from "../git.ts";
+import { findGitRoot, storePath } from "../store.ts";
 import { readVisualsHome } from "../visuals.ts";
 import { readServing } from "./address-file.ts";
 import { pathOf } from "./app/addresses.ts";
 
 /*
- * `greenline view <artefact>` (J-142 S1; `docs/SPEC.md` §4): print the
- * viewer's address of one artefact, so the agent pastes what it prints and
+ * `greenline view <artifact>` (J-142 S1; `docs/SPEC.md` §4): print the
+ * viewer's address of one artifact, so the agent pastes what it prints and
  * composes nothing. It reads the inspector's address file and, where no
  * viewer serves, starts `greenline inspect` detached on a free local port,
  * waits for its first answer, then prints. Every address is local.
  */
 
-/** One kind of artefact the command names, with its arguments, as the SPEC lists them. */
+/** One kind of artifact the command names, with its arguments, as the SPEC lists them. */
 export interface ViewKind {
   readonly kind: string;
   readonly args: readonly string[];
@@ -25,7 +24,7 @@ export interface ViewKind {
   readonly shows: string;
 }
 
-/** Every artefact `greenline view` prints an address for, in the SPEC's order. */
+/** Every artifact `greenline view` prints an address for, in the SPEC's order. */
 export const VIEW_KINDS: readonly ViewKind[] = [
   {
     kind: "now",
@@ -69,9 +68,9 @@ export const VIEW_KINDS: readonly ViewKind[] = [
 ];
 
 const USAGE = [
-  "Usage: greenline view <artefact> [<argument>...]",
+  "Usage: greenline view <artifact> [<argument>...]",
   "",
-  "Print the viewer's address of one artefact. Where greenline inspect is not",
+  "Print the viewer's address of one artifact. Where greenline inspect is not",
   "serving, it starts one detached on a free local port first. Paste what it",
   "prints; never compose an address.",
   "",
@@ -98,16 +97,16 @@ function captureOf(root: string, change: string, page: string): string | undefin
 }
 
 /**
- * The path one artefact shows at.
+ * The path one artifact shows at.
  * @param root the repository root
- * @param kind the artefact's kind
+ * @param kind the artifact's kind
  * @param args its arguments
  * @returns the path, or why it names none
  */
 export function viewPath(root: string, kind: string, args: readonly string[]): Resolved {
   const entry = VIEW_KINDS.find((candidate) => candidate.kind === kind);
   if (entry === undefined)
-    return { refused: `'${kind}' is no artefact greenline view names; see greenline view --help` };
+    return { refused: `'${kind}' is no artifact greenline view names; see greenline view --help` };
   if (args.length !== entry.args.length || args.some((arg) => arg.trim() === ""))
     return { refused: `greenline view ${[kind, ...entry.args].join(" ")}` };
   const [first = "", second = "", third = ""] = args;
@@ -242,7 +241,7 @@ export async function runViewCli(
     return argv.length === 0 ? EXIT_USAGE : EXIT_OK;
   }
   const root = findGitRoot(env.cwd);
-  if (root === undefined || !existsSync(join(root, ".greenline", "manifest.json"))) {
+  if (root === undefined || !existsSync(storePath(root, "settings"))) {
     writer.stderr.write("greenline view: not a greenline workspace; run 'greenline init' first\n");
     return EXIT_FAILURE;
   }

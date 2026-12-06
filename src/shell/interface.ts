@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { recordsRoot } from "./store.ts";
 import { designDrift, designDriftLine, type DesignDrift } from "../core/design-drift.ts";
 import type { CheckHome } from "../core/interface-check.ts";
 import {
@@ -23,6 +24,7 @@ import {
 import { marksLine } from "../core/marks.ts";
 import { readGit } from "./code-tree.ts";
 import { openMarks, readMarksFiles } from "./marks.ts";
+import { RECORDS } from "../core/store.ts";
 
 /**
  * The interface on the disk (J-123 S1): the repository's files listed for
@@ -32,7 +34,7 @@ import { openMarks, readMarksFiles } from "./marks.ts";
  */
 
 /** Directories the walk of a repository with no git never enters. */
-const WALK_SKIPS = new Set([".git", ".greenline", "node_modules", "dist", "build", "coverage"]);
+const WALK_SKIPS = new Set([".git", "node_modules", "dist", "build", "coverage"]);
 /** The walk's depth and its count, so a repository with no git cannot hold the command long. */
 const WALK_DEPTH = 8;
 const WALK_FILES = 20_000;
@@ -75,10 +77,7 @@ function walkedFiles(root: string): readonly string[] {
  */
 export function repositoryFiles(root: string): readonly string[] {
   const listed = readGit(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
-  if (listed._tag === "ok")
-    return listed.value
-      .split("\0")
-      .filter((path) => path !== "" && !path.startsWith(".greenline/"));
+  if (listed._tag === "ok") return listed.value.split("\0").filter((path) => path !== "");
   return walkedFiles(root);
 }
 
@@ -146,7 +145,7 @@ export function syncedSetting(
  * @returns the rulings, none where the book or its section stands nowhere
  */
 export function readInterfaceRulings(root: string): InterfaceRulings {
-  const book = textAt(root, ".greenline/DECISIONS.md");
+  const book = textAt(recordsRoot(root), RECORDS.decisions);
   return book === undefined ? NO_RULINGS : parseInterfaceRulings(book).rulings;
 }
 

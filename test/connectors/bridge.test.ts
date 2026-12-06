@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { chmodSync, existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join, parse } from "node:path";
+import { dirname, parse, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { RootExclusion } from "../../src/core/root-statements.ts";
@@ -12,6 +12,7 @@ import { AtomicWriteFailed } from "../../src/shell/fs/io.ts";
 import { err } from "../../src/commons/result.ts";
 import { call, gardenWorkspace, runs, stored, type GardenWorkspace } from "./garden-fixture.ts";
 import { read, run, tree } from "./workspace.ts";
+import { recordsAt, local } from "../helpers/records.ts";
 
 const A = { id: "example-publication-a", publishedAt: "2026-01-01T00:00:00.000Z" };
 const B = { id: "example-publication-b", publishedAt: "2026-01-02T00:00:00.000Z" };
@@ -41,7 +42,7 @@ function workspace(prefix: string, options: Parameters<typeof gardenWorkspace>[1
 }
 /** The request collections a workspace holds. */
 function collections(garden: GardenWorkspace): readonly string[] {
-  const directory = join(garden.root, ".greenline/ledger/receipts");
+  const directory = recordsAt(garden.root, "ledger/receipts");
   return existsSync(directory) ? readdirSync(directory) : [];
 }
 /** The one request a new call opened. */
@@ -187,7 +188,7 @@ describe("the six operations through the synthetic garden", () => {
     const result = await call(garden, ["read", "--id", "example-rule"]);
     expect(result.out).toContain("Synthetic text: the unit a contract fixture reads.");
     const request = only(garden);
-    const file = read(garden.root, `.greenline/ledger/receipts/${request.id}.json`);
+    const file = read(garden.root, `ledger/receipts/${request.id}.json`);
     expect(file).not.toContain("Synthetic text");
     expect(file).not.toContain('"content"');
     expect(result.reply.consultations).toEqual([
@@ -272,7 +273,7 @@ describe("one publication per request", () => {
     const garden = workspace("moved");
     const opened = await call(garden, ["snapshot"]);
     const handle = opened.reply.request ?? "";
-    writeFileSync(join(garden.root, ".greenline/DECISIONS.md"), "# Decisions\n\nA new ruling.\n");
+    writeFileSync(recordsAt(garden.root, "DECISIONS.md"), "# Decisions\n\nA new ruling.\n");
     const policy = await call(garden, ["vocabulary", "--request", handle]);
     expect(policy.reply.error?.input).toContain("policy changed since this request began");
     expect(
@@ -363,7 +364,7 @@ describe("one publication per request", () => {
 
   it("a seal waits out another writer's lock instead of leaving a finished call pending", async () => {
     const garden = workspace("lock-wait");
-    const lock = join(garden.root, ".greenline/tmp/.write.lock");
+    const lock = local(garden.root, "workspaceLock");
     const waits: number[] = [];
     const result = await call(garden, ["snapshot"], {
       started: () => writeFileSync(lock, "another writer\n"),
@@ -380,13 +381,15 @@ describe("one publication per request", () => {
   it("a seal whose lock cannot be released afterwards is confirmed from the collection it wrote", async () => {
     const garden = workspace("lock-release");
     const real = createNodeFileIo();
-    const temporary = join(garden.root, ".greenline/tmp");
+    // The lock is a local file of the store (J-250, ruling 21); its folder refuses the removal.
+    const lock = local(garden.root, "workspaceLock");
+    const temporary = dirname(lock);
     let receiptWrites = 0;
     const releaseFails: FileIo = {
       ...real,
       write: (path, content) => {
         const written = real.write(path, content);
-        if (path.includes(".greenline/ledger/receipts/")) receiptWrites += 1;
+        if (path.includes("/ledger/receipts/")) receiptWrites += 1;
         // After the seal lands, the lock's directory refuses the lock's removal.
         if (receiptWrites === 3) chmodSync(temporary, 0o555);
         return written;
@@ -396,7 +399,7 @@ describe("one publication per request", () => {
       const result = await call(garden, ["snapshot"], { io: releaseFails });
       // The lock left behind shows the release really failed; a root user, whom permissions do
       // not stop, fails here rather than pass without reaching the confirmation.
-      expect(existsSync(join(temporary, ".write.lock"))).toBe(true);
+      expect(existsSync(lock)).toBe(true);
       expect(result.code).toBe(0);
       expect(only(garden).receipts.map((entry) => entry.outcome)).toEqual(["received"]);
     } finally {
@@ -408,7 +411,7 @@ describe("one publication per request", () => {
     const garden = workspace("policy-during");
     const result = await call(garden, ["snapshot"], {
       started: () =>
-        writeFileSync(join(garden.root, ".greenline/DECISIONS.md"), "# Decisions\n\nChanged.\n"),
+        writeFileSync(recordsAt(garden.root, "DECISIONS.md"), "# Decisions\n\nChanged.\n"),
     });
     expect(result.reply.error).toEqual({
       kind: "configuration",
@@ -488,7 +491,7 @@ function decide(garden: GardenWorkspace, exclusions: readonly RootExclusion[]): 
     exclusions,
   };
   writeFileSync(
-    join(garden.root, ".greenline/DECISIONS.md"),
+    recordsAt(garden.root, "DECISIONS.md"),
     `# Choices\n\n\`\`\`greenline-roots\n${JSON.stringify([statement])}\n\`\`\`\n`,
   );
 }
@@ -831,7 +834,7 @@ describe("evidence first", () => {
     const failing: FileIo = {
       ...real,
       write: (path, content) => {
-        if (path.includes(".greenline/ledger/receipts/")) receiptWrites += 1;
+        if (path.includes("/ledger/receipts/")) receiptWrites += 1;
         // The third receipt write is the seal: create, then pending, then settle.
         return receiptWrites === 3
           ? err(new AtomicWriteFailed(path, "write", "disk full"))
@@ -851,7 +854,7 @@ describe("evidence first", () => {
 
   it("a held writer lock stops the call before garden runs and writes nothing", async () => {
     const garden = workspace("locked");
-    writeFileSync(join(garden.root, ".greenline/tmp/.write.lock"), "another writer\n");
+    writeFileSync(local(garden.root, "workspaceLock"), "another writer\n");
     const result = await call(garden, ["snapshot"]);
     expect(result.code).toBe(1);
     expect(result.reply.error?.kind).toBe("evidence");

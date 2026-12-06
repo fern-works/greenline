@@ -1,4 +1,4 @@
-import { spawn, type StdioOptions } from "node:child_process";
+import { spawn, spawnSync, type StdioOptions } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve as fromRoot } from "node:path";
 import type { ConnectorInvocation } from "../core/connectors/registry.ts";
@@ -287,4 +287,82 @@ export function runCheckProcess(
       );
     });
   });
+}
+
+/**
+ * A starter of this same CLI, detached, with the arguments given (J-249,
+ * rulings 12 to 14): the follower, the records folder's build and a
+ * session's snapshot, which a hook starts and never waits for. A start that
+ * fails is no one's, since the next command does the same work.
+ * @param entry the CLI's entry file
+ * @param cwd the directory the CLI runs in
+ * @returns the starter
+ */
+export function detachedCli(entry: string, cwd: string): (args: readonly string[]) => void {
+  return (args) => {
+    try {
+      const child = spawn(process.execPath, [entry, ...args], {
+        cwd,
+        detached: true,
+        stdio: "ignore",
+      });
+      child.on("error", () => undefined);
+      child.unref();
+    } catch {
+      // A start that failed leaves the work to the next command.
+    }
+  };
+}
+
+/** What the forge's own tool answered: its exit and its output, or that it is not on the path. */
+export type ForgeAnswer =
+  | {
+      readonly kind: "answered";
+      readonly code: number;
+      readonly stdout: string;
+      readonly stderr: string;
+    }
+  | { readonly kind: "missing" };
+
+/** How long one call of the forge's tool may run before it is cut. */
+const FORGE_MS = 60_000;
+
+/**
+ * Run the forge's own tool to its end (J-254, ruling 27): `gh`, found on the
+ * absolute `PATH` entries alone, with literal arguments and no shell, at
+ * the directory given, greenline's own settings left out of its
+ * environment. It creates the artifacts remote and reads a repository's
+ * visibility; greenline holds no credential of its own.
+ * @param tool the tool's bare name
+ * @param args its arguments
+ * @param environment the environment it runs with
+ * @param cwd where it runs
+ * @returns what it answered, or that it is not on the path
+ */
+export function runForgeTool(
+  tool: string,
+  args: readonly string[],
+  environment: NodeJS.ProcessEnv,
+  cwd: string,
+): ForgeAnswer {
+  const file = onPath(tool, environment);
+  if (file === undefined || !runnable(file)) return { kind: "missing" };
+  const env = Object.fromEntries(
+    Object.entries(environment).filter(([name]) => !name.toUpperCase().startsWith("GREENLINE_")),
+  );
+  const ran = spawnSync(file, [...args], {
+    cwd,
+    env,
+    encoding: "utf8",
+    timeout: FORGE_MS,
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
+  if (ran.error !== undefined && ran.status === null) return { kind: "missing" };
+  return {
+    kind: "answered",
+    code: ran.status ?? -1,
+    stdout: ran.stdout,
+    stderr: ran.stderr,
+  };
 }

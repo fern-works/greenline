@@ -8,8 +8,8 @@ it("G3 carries the source notices unchanged into the installed repository", () =
   const installation = compileInstallation("corpus");
   if (installation._tag === "err") throw installation.error;
   const files = renderProjection(fixtureConfiguration, installation.value);
-  expect(files.find((file) => file.path === ".greenline/THIRD_PARTY_NOTICES.md")).toEqual({
-    path: ".greenline/THIRD_PARTY_NOTICES.md",
+  expect(files.find((file) => file.path === ".claude/skills/THIRD_PARTY_NOTICES.md")).toEqual({
+    path: ".claude/skills/THIRD_PARTY_NOTICES.md",
     kind: "file",
     key: undefined,
     content: readFileSync("THIRD_PARTY_NOTICES.md", "utf8"),

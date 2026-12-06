@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Deep modules",
           "kind": "name",
           "reason": "The habit's title is its roster name, deep-modules, which R22 gives the habit codebase-design became.",
@@ -460,7 +467,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nA design agent of DESIGN-IT-TWICE.md gets the one brief every fresh agent gets, which the ledger guide states (`.greenline/ledger/README.md`, \"The brief and the relay note\"), and writes its design as its report, `.greenline/ledger/<id>/<step>-<n>.md`, named for the step the design serves.",
+          "text": "## Where its work lands\n\nA design agent of DESIGN-IT-TWICE.md gets the one brief every fresh agent gets, which the ledger guide states (`LEDGER.md` beside the skills, \"The brief and the relay note\"), and writes its design as its report, `ledger/<id>/<step>-<n>.md`, named for the step the design serves.",
           "kind": "home",
           "reason": "deep-modules' mechanics: the design agent's brief and its report's path, held apart since J-93 S2.",
           "gist": "The design agent's brief and its report's path"
@@ -752,7 +759,7 @@
       "oracle": "A method's agent"
     },
     {
-      "promise": "Each design is written as a report .greenline/ledger/<id>/<step>-<n>.md, and the section of the step it serves cites it.",
+      "promise": "Each design is written as a report ledger/<id>/<step>-<n>.md, and the section of the step it serves cites it.",
       "page": "references/greenline.md",
       "kind": "fact",
       "where": "GL0452",

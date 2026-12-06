@@ -19,12 +19,13 @@ import { workingRecord } from "./hooks.ts";
 import { changesNamedThisTurn, sessionFileName, sessionTurn } from "./skill-loads.ts";
 import { worktreesOf } from "./situation.ts";
 import { lostPictures, workingChanges } from "./visuals.ts";
+import { localPath } from "./store.ts";
 
 /*
  * The picture note a turn's end leaves for the next turn's mirror (J-129
  * S6; `../core/pictures.ts`): the largest picture past its cap, or unrun
  * where the harness handed no reply's text, written beside the session's
- * turn counter under `.greenline/tmp/sessions/`, a working file no commit
+ * turn counter under `the store's local sessions/`, a working file no commit
  * carries. A turn with every picture inside its caps leaves none. A turn's
  * start notes the commit HEAD names and the change open with its state,
  * `<session>.start.json` beside the counter, which the close's reading, the
@@ -62,9 +63,7 @@ type TurnStart = z.infer<typeof START>;
 /** The turn start's file for a session, or undefined where its id names no file. */
 function startFile(root: string, session: string): string | undefined {
   const safe = sessionFileName(session);
-  return safe === undefined
-    ? undefined
-    : join(root, ".greenline", "tmp", "sessions", `${safe}.start.json`);
+  return safe === undefined ? undefined : localPath(root, "sessions", `${safe}.start.json`);
 }
 
 /** The repository's other checkouts git lists, each by its path, the root's own left out. */
@@ -192,9 +191,7 @@ export function closingChange(
 /** The note's file for a session, or undefined where its id names no file. */
 function noteFile(root: string, session: string): string | undefined {
   const safe = sessionFileName(session);
-  return safe === undefined
-    ? undefined
-    : join(root, ".greenline", "tmp", "sessions", `${safe}.picture.json`);
+  return safe === undefined ? undefined : localPath(root, "sessions", `${safe}.picture.json`);
 }
 
 /**

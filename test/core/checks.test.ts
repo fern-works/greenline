@@ -106,10 +106,7 @@ describe("J-93 S3 the declared checks: matching by text, never by parsing", () =
 
   it("the manifest reads the declared checks and refuses a malformed one or a name declared twice", () => {
     const manifest = (checks: JsonValue): ReturnType<typeof parseManifest> =>
-      parseManifest(
-        JSON.stringify({ schemaVersion: 6, targets: ["codex"], checks }),
-        ".greenline/manifest.json",
-      );
+      parseManifest(JSON.stringify({ format: 1, targets: ["codex"], checks }), ".greenline.json");
     const read = manifest([{ ...TEST }]);
     expect(read._tag === "ok" ? read.value.checks : undefined).toEqual([TEST]);
     expect(read._tag === "ok" ? read.value.hooks : undefined).toEqual({

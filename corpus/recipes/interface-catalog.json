@@ -35,6 +35,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Interface catalog\n\ninterface-catalog is an extra habit, installed on the owner's request, for the moment the design step deals directions: a change whose record says it touches an interface, where nothing locked a direction for its root. It writes no record of its own; the deal and the owner's pick are written in the change's design section. The design step owns the ask, the showing and the lock, and the interface rules own every constraint a measurement can check.",
           "kind": "scope",
           "reason": "One opening paragraph in the habit's own voice: the situation the design step deals in, that it writes no record of its own, and the step and the rules that own the neighbouring concerns (J-123 S6).",
@@ -140,7 +147,7 @@
         },
         {
           "passage": "written",
-          "text": "## Commands\n\n- `greenline deal --register <site or app> --job <the page's job> --tone <words> --material <what is in hand>` deals three directions and prints the seed it drew under; the same ask deals the same three, `--reroll` draws once again on the owner's word alone, and the harness hook refuses a `--seed` the owner's words did not name and a `--reroll` they did not ask for, or a second one, and `--json` prints the entries' ids alone.\n- `greenline inspect` shows the three side by side in its deal view, whose pick button writes `.greenline/ledger/<id>/design-pick.json`, and the catalog's entries as specimens in the Atlas's catalog.",
+          "text": "## Commands\n\n- `greenline deal --register <site or app> --job <the page's job> --tone <words> --material <what is in hand>` deals three directions and prints the seed it drew under; the same ask deals the same three, `--reroll` draws once again on the owner's word alone, and the harness hook refuses a `--seed` the owner's words did not name and a `--reroll` they did not ask for, or a second one, and `--json` prints the entries' ids alone.\n- `greenline inspect` shows the three side by side in its deal view, whose pick button writes `ledger/<id>/design-pick.json`, and the catalog's entries as specimens in the Atlas's catalog.",
           "kind": "home",
           "reason": "The deal's command and the viewer's deal view and catalog browser (J-123 S6). J-149 S4: the deal's three come from the ask, a seed scan and an unasked reroll refused by the hook with the owner's words as the exit.",
           "gist": "The deal's command and the viewer's views"

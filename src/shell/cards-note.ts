@@ -5,6 +5,7 @@ import { parseJson } from "../core/contract.ts";
 import { atomicWriteFile } from "./fs/io.ts";
 import { sessionsHome } from "./git.ts";
 import { sessionFileName, sessionTurn } from "./skill-loads.ts";
+import { localPath } from "./store.ts";
 
 /*
  * The after-tool lines kept for the next turn's mirror (J-149 S2, S3):
@@ -23,9 +24,7 @@ const NOTE = z.object({ turn: z.number().int().min(0), line: z.string().min(1) }
 /** The note's file for a session, or undefined where its id names no file. */
 function noteFile(root: string, session: string): string | undefined {
   const safe = sessionFileName(session);
-  return safe === undefined
-    ? undefined
-    : join(root, ".greenline", "tmp", "sessions", `${safe}.cards.json`);
+  return safe === undefined ? undefined : localPath(root, "sessions", `${safe}.cards.json`);
 }
 
 /**

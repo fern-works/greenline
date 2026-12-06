@@ -7,8 +7,9 @@ import type {
 } from "../../../core/inspector/documents.ts";
 import type { DiffLine } from "../../../core/inspect.ts";
 import { pathOf } from "./addresses.ts";
-import { post, Refused, type SavePayload } from "./client.ts";
-import { ArtefactFold, Callout, Delta, Group, kindGroups, ListBox, StateWord, Tag } from "./ui.ts";
+import { post, Refused, twinLines, type SavePayload } from "./client.ts";
+import { ArtifactFold, Callout, Delta, Group, kindGroups, ListBox, StateWord, Tag } from "./ui.ts";
+import { STORE } from "../../../core/store.ts";
 
 /*
  * The settings' components (J-166 S1): the draft every editor holds, the
@@ -34,7 +35,7 @@ export async function save(
       saved(answer.outcome.diagnostics.map((note) => note.message).join("\n"), true);
       return false;
     }
-    saved(done, true);
+    saved(`${done}${twinLines(answer.twin)}`, true);
     // A save that changed nothing wrote nothing; the next read brings nothing new to take.
     return answer.outcome.effects.length > 0;
   } catch (error) {
@@ -252,7 +253,7 @@ function installationForm(
       "/api/manifest",
       { expectedRevision: base, targets, skills: { include, exclude }, proceed, trials },
       props.saved,
-      "Saved .greenline/manifest.json. Installation sync is a separate action.",
+      `Saved ${STORE.settings}, and proceed in your own settings. Installation sync is a separate action.`,
     )
       .then((wrote) => {
         if (wrote) saved(draft);
@@ -465,7 +466,7 @@ function installationForm(
         h(
           "span",
           { class: "meta" },
-          " Saving writes .greenline/manifest.json; the sync is separate.",
+          ` Saving writes ${STORE.settings}, and proceed to your own settings; the sync is separate.`,
         ),
       ),
       stale
@@ -513,7 +514,7 @@ export function FileDiff(props: {
 }): ComponentChild {
   const added = props.diff.filter((line) => line.kind === "add").length;
   const removed = props.diff.filter((line) => line.kind === "del").length;
-  return h(ArtefactFold, {
+  return h(ArtifactFold, {
     id: props.path,
     kind: "installed diff",
     component: "FileDiff",
@@ -627,19 +628,28 @@ export function InstalledFiles(props: { readonly settings: SettingsDocument }): 
           {
             id: "installed:unreadable",
             title: "Cannot be read",
-            count: settings.unreadable.length,
-            tally: [["unreadable", settings.unreadable.length]],
+            count: settings.unreadableTotal,
+            tally: [["unreadable", settings.unreadableTotal]],
             flat: false,
           },
-          settings.unreadable.map((file) =>
-            h(InstalledFile, { key: file.path, path: file.path, size: null, error: file.error }),
-          ),
+          [
+            ...settings.unreadable.map((file) =>
+              h(InstalledFile, { key: file.path, path: file.path, size: null, error: file.error }),
+            ),
+            settings.unreadableTotal > settings.unreadable.length
+              ? h(
+                  "p",
+                  { key: "more", class: "meta" },
+                  `and ${String(settings.unreadableTotal - settings.unreadable.length)} more; greenline sync writes them again`,
+                )
+              : null,
+          ],
         ),
   );
 }
 
 /**
- * One installed file by its name and size (J-164 S1, an artefact fold): its
+ * One installed file by its name and size (J-164 S1, an artifact fold): its
  * text read from its own address when the owner opens it (J-154 S3), as it
  * stands, as numbered Source, or as its document's JSON.
  */
@@ -649,7 +659,7 @@ function InstalledFile(props: {
   readonly error: string | null;
 }): ComponentChild {
   const file = props;
-  return h(ArtefactFold<"installed-file">, {
+  return h(ArtifactFold<"installed-file">, {
     id: file.path,
     kind: "installed-file",
     component: "InstalledFile",

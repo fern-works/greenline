@@ -43,15 +43,15 @@ Never announce or imply a consultation that was not made.
 
 ## What must be in place
 
-- **The garden command.** The owner installs it separately; the manifest's
-  `connectors.garden.executable` names it, `garden` on the `PATH` or an
+- **The garden command.** The owner installs it separately; the owner's own
+  settings in the greenline home name it, `garden` on the `PATH` or an
   absolute path. greenline installs nothing and downloads nothing for garden,
   and there is no other way to reach it: never fetch garden's service or site
   directly.
 - **garden's key.** garden reads it from `GARDEN_API_KEY` in the environment
   this session runs in. greenline passes it on unread and stores it nowhere.
   Check only whether the variable is present; never print it, write it to a
-  file or the manifest, or ask for it in the conversation.
+  file or the settings, or ask for it in the conversation.
 - **The change it serves.** A consultation that serves a change names that
   change, an open or stopped one, as the ledger guide
   describes. A question's consultation, a recommendation that changes no file,

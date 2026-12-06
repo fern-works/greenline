@@ -2,18 +2,23 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { parseManifest, serializeManifest } from "../../src/core/manifest.ts";
 
-const SOURCE = ".greenline/manifest.json";
+/*
+ * The connectors map of the project's settings (J-248, ruling 13): garden's
+ * entry holds its endpoint alone, and the executable's path is the
+ * person's, given beside the file and `garden` on the PATH where unset.
+ */
+
+const SOURCE = ".greenline.json";
 const choices = {
-  schemaVersion: 6,
+  format: 1,
   targets: ["codex", "claude-code"],
   skills: { exclude: [], include: [] },
   // The settings the serializer always writes, at their defaults (S16b; J-93 S3 the checks and the hooks).
-  proceed: "none",
   trials: [],
   checks: [],
   hooks: { git: true, adapters: true },
 };
-const entry = { endpoint: "https://garden.example/", executable: "garden" };
+const entry = { endpoint: "https://garden.example/" };
 
 /** The issue paths and messages a refused manifest carries. */
 function refusal(document: {
@@ -24,7 +29,7 @@ function refusal(document: {
   return parsed.error.issues;
 }
 
-describe("manifest schema 6", () => {
+describe("the settings' connectors at format 1", () => {
   it("reads a manifest without a connectors map as every connector disabled", () => {
     const parsed = parseManifest(JSON.stringify(choices), SOURCE);
     expect(parsed._tag).toBe("ok");
@@ -35,17 +40,20 @@ describe("manifest schema 6", () => {
 
   it("writes a manifest with no connector enabled without a connectors map", () => {
     const parsed = parseManifest(JSON.stringify({ ...choices, connectors: {} }), SOURCE);
-    if (parsed._tag !== "ok") throw new Error("schema 6 with an empty map was refused");
+    if (parsed._tag !== "ok") throw new Error("format 1 with an empty map was refused");
     expect(serializeManifest(parsed.value)).toBe(`${JSON.stringify(choices, null, 2)}\n`);
   });
 
-  it("reads and writes the garden entry, the bytes round-tripping exactly", () => {
+  it("reads and writes the garden entry, the bytes round-tripping exactly, the executable the person's", () => {
     const text = `${JSON.stringify({ ...choices, connectors: { garden: entry } }, null, 2)}\n`;
     const parsed = parseManifest(text, SOURCE);
     expect(parsed._tag).toBe("ok");
     if (parsed._tag !== "ok") return;
-    expect(parsed.value.connectors).toEqual({ garden: entry });
+    expect(parsed.value.connectors).toEqual({ garden: { ...entry, executable: "garden" } });
     expect(serializeManifest(parsed.value)).toBe(text);
+    const named = parseManifest(text, SOURCE, undefined, { garden: "/opt/garden" });
+    expect(named._tag === "ok" && named.value.connectors.garden?.executable).toBe("/opt/garden");
+    if (named._tag === "ok") expect(serializeManifest(named.value)).toBe(text);
   });
 
   it("canonicalizes the garden endpoint as it parses it", () => {
@@ -61,13 +69,11 @@ describe("manifest schema 6", () => {
     );
   });
 
-  it("refuses a schema 5 manifest without converting it", () => {
-    const issues = refusal({ ...choices, schemaVersion: 5 });
+  it("refuses a 0.2 manifest without converting it", () => {
+    const { format: _format, ...rest } = choices;
+    const issues = refusal({ ...rest, schemaVersion: 6 });
     expect(issues).toEqual([
-      {
-        path: "schemaVersion",
-        message: "unsupported manifest schema version '5' (expected 6)",
-      },
+      { path: "format", message: "the settings file is not format 1; its format is 'undefined'" },
     ]);
   });
 
@@ -85,32 +91,24 @@ describe("manifest schema 6", () => {
     }
   });
 
-  it("refuses an entry missing its endpoint or executable", () => {
+  it("refuses an entry missing its endpoint, and one naming the executable, which is the person's", () => {
+    expect(refusal({ ...choices, connectors: { garden: {} } }).map((issue) => issue.path)).toEqual([
+      "connectors.garden.endpoint",
+    ]);
     expect(
-      refusal({ ...choices, connectors: { garden: { executable: "garden" } } }).map(
+      refusal({ ...choices, connectors: { garden: { ...entry, executable: "garden" } } }).map(
         (issue) => issue.path,
       ),
-    ).toEqual(["connectors.garden.endpoint"]);
-    expect(
-      refusal({ ...choices, connectors: { garden: { endpoint: entry.endpoint } } }).map(
-        (issue) => issue.path,
-      ),
-    ).toEqual(["connectors.garden.executable"]);
+    ).toEqual(["connectors.garden"]);
   });
 
-  it("refuses an endpoint with a credential and an executable that is neither garden nor absolute", () => {
+  it("refuses an endpoint with a credential", () => {
     expect(
       refusal({
         ...choices,
-        connectors: { garden: { ...entry, endpoint: "https://reader:secret@garden.example/" } },
+        connectors: { garden: { endpoint: "https://reader:secret@garden.example/" } },
       }).map((issue) => issue.path),
     ).toEqual(["connectors.garden.endpoint"]);
-    expect(
-      refusal({
-        ...choices,
-        connectors: { garden: { ...entry, executable: "tools/garden" } },
-      }).map((issue) => issue.path),
-    ).toEqual(["connectors.garden.executable"]);
   });
 
   it("refuses including the connector's skill, which only its connector installs", () => {

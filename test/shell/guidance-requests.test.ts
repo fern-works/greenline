@@ -1,9 +1,10 @@
+import { join } from "node:path";
 import { mkdtempSync, mkdirSync, existsSync, rmSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { GuidanceRequests, ReceiptStoreFailed } from "../../src/shell/guidance-requests.ts";
 import { parseGuidanceRequest } from "../../src/core/guidance-receipts.ts";
+import { gitWorkspace, recordsAt } from "../helpers/records.ts";
 
 function request() {
   const parsed = parseGuidanceRequest(
@@ -31,7 +32,7 @@ function request() {
 }
 describe("G3 request persistence", () => {
   it("G3 preserves both calls when writers started from the same request version", () => {
-    const root = mkdtempSync(join(tmpdir(), "receipt-writes-"));
+    const root = gitWorkspace("receipt-writes-");
     try {
       const store = new GuidanceRequests(root);
       const bound = request();
@@ -60,7 +61,7 @@ describe("G3 request persistence", () => {
         [1, "received"],
         [2, "received"],
       ]);
-      const path = join(root, ".greenline/ledger/receipts", bound.id + ".json");
+      const path = recordsAt(root, "ledger/receipts", bound.id + ".json");
       expect(readFileSync(path, "utf8")).not.toContain('"content":');
       expect(store.create(bound)._tag).toBe("err");
     } finally {
@@ -116,20 +117,18 @@ describe("G3 request persistence", () => {
       if (orphan._tag === "err") throw orphan.error;
       expect(orphan.value).toBe(null);
       expect(
-        existsSync(
-          join(root, ".greenline/ledger/receipts/55555555-5555-4555-8555-555555555555.json"),
-        ),
+        existsSync(recordsAt(root, "ledger/receipts/55555555-5555-4555-8555-555555555555.json")),
       ).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
   it("G3 refuses a receipt directory symlink", () => {
-    const root = mkdtempSync(join(tmpdir(), "receipt-boundary-"));
+    const root = gitWorkspace("receipt-boundary-");
     const outside = mkdtempSync(join(tmpdir(), "receipt-outside-"));
     try {
-      mkdirSync(join(root, ".greenline/ledger"), { recursive: true });
-      symlinkSync(outside, join(root, ".greenline/ledger/receipts"));
+      mkdirSync(recordsAt(root, "ledger"), { recursive: true });
+      symlinkSync(outside, recordsAt(root, "ledger/receipts"));
       const refused = new GuidanceRequests(root).create(request());
       expect(refused._tag).toBe("err");
       if (refused._tag === "ok") throw new Error("a symlinked receipt directory was written");

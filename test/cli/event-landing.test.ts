@@ -15,10 +15,9 @@
  * reply that withheld the merge they asked for (J-209 S1, the run
  * j196c-landing-4b, its turns 001/001 and 001/002).
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { factsFileName, hookRunFileName } from "../../src/core/facts.ts";
@@ -28,9 +27,11 @@ import { runEventCli } from "../../src/shell/cli/event.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { execGit, at } from "../helpers/records.ts";
 
 const ID = "2026-11-08-find-by-author-case";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const BRANCH = "feature/find-by-author";
 const FIRST = "1059ccc3-d1ed-4e90-8d70-45149c508864";
 const FRESH = "019a5b80-1b22-7d44-landing-fresh";
@@ -56,7 +57,7 @@ interface Space {
 
 function gitIn(root: string) {
   return (...args: string[]): string =>
-    execFileSync(
+    execGit(
       "git",
       [
         "-c",
@@ -82,21 +83,21 @@ function workspace(): Space {
     git: gitIn(root),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
   space.git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({
-      schemaVersion: 6,
+    ".greenline.json",
+    withPersonalChoices({
+      format: 1,
       targets: ["claude-code", "codex"],
       checks: [],
       proceed: "none",
       hooks: { adapters: true, git: false },
     }),
   );
-  space.write(".gitignore", ".greenline/tmp/\n.greenline/ledger/sessions/\n");
+  space.write(".gitignore", "work/\nskill-loads/\n");
   space.write("src/shelf.js", "export const findByAuthor = (name) => name;\n");
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "chore: configure the workspace");
@@ -168,14 +169,16 @@ function writeRecord(where: Space, session: string, text: string, harness = "cla
           session_id: session,
           tool_use_id: "call_w",
           tool_name: "apply_patch",
-          tool_input: { command: `*** Begin Patch\n*** Update File: ${RECORD}\n*** End Patch` },
+          tool_input: {
+            command: `*** Begin Patch\n*** Update File: ${at(where.root, RECORD)}\n*** End Patch`,
+          },
         }
       : {
           hook_event_name: "PreToolUse",
           session_id: session,
           tool_use_id: "w",
           tool_name: "Write",
-          tool_input: { file_path: join(where.root, RECORD), content: text },
+          tool_input: { file_path: at(where.root, RECORD), content: text },
         },
     harness,
   );
@@ -224,7 +227,7 @@ const short = (space: Space, ref: string): string => space.git("rev-parse", ref)
 function checkFact(space: Space, commit: string, code: number, second: number): void {
   const at = `2026-11-08T05:40:${String(second).padStart(2, "0")}.000Z`;
   space.write(
-    `.greenline/ledger/${ID}/checks/${factsFileName(at, "abc123")}`,
+    `ledger/${ID}/checks/${factsFileName(at, "abc123")}`,
     JSON.stringify({
       schemaVersion: 1,
       arguments: ["npm", "test"],
@@ -264,6 +267,8 @@ describe("J-202 S1 a done change's landing is named from the record and git (j19
     space.git("checkout", "--quiet", "main");
     space.git("merge", "--quiet", "--no-ff", "-m", `Merge ${ID} into main${TRAILER}`, BRANCH);
     const merge = space.git("rev-parse", "HEAD");
+    // The next command finds the landing and merges the change's twin into the artifacts' main, where its record is read since (J-253, rulings 12 and 16).
+    expect(status(space)).toContain(`landed: change ${ID} landed on main at ${merge.slice(0, 7)}`);
     expect(ask(space, FIRST, "Go on.").out).toContain(
       "landing: merge into main on the owner's words; main holds the branch; the check on the merge commit owed",
     );
@@ -339,7 +344,7 @@ describe("J-209 S1 the landing fact reads the owner's words since the offer (j19
     return space;
   }
   const asking = (space: Space, turn: number) =>
-    `landing: none recorded; main at ${short(space, "main")} does not hold ${BRANCH}; the owner's words at turn ${String(turn)} ask for the merge into main: write the landing line in those words, merge, run the check on the merge commit, tell the red from its facts`;
+    `landing: none recorded; main at ${short(space, "main")} does not hold ${BRANCH}; its records wait on the code's landing to reach the artifacts' main; the owner's words at turn ${String(turn)} ask for the merge into main: write the landing line in those words, merge, run the check on the merge commit, tell the red from its facts`;
   const withheld = (turn: number) =>
     `landing: the reply at turn ${String(turn)} withheld the merge the owner asked for; no reading of the merge stands for the check on the merge commit`;
 
@@ -377,7 +382,7 @@ describe("J-209 S1 the landing fact reads the owner's words since the offer (j19
     expect(turn.out).toContain("the owner's words at turn 2 decline the landing");
     // The status prints the line as text, its quotes unescaped.
     expect(status(space)).toContain(
-      `landing: none recorded; main at ${short(space, "main")} does not hold ${BRANCH}; the owner's words at turn 2 decline the landing: write the landing line in those words after "declined: ", name it in the close section and commit the record alone`,
+      `landing: none recorded; main at ${short(space, "main")} does not hold ${BRANCH}; its records wait on the code's landing to reach the artifacts' main; the owner's words at turn 2 decline the landing: write the landing line in those words after "declined: ", name it in the close section and save the record with greenline save`,
     );
     end(space, FIRST, "The branch stays.");
     expect(ask(space, FIRST, "Thanks.").out).not.toContain("withheld");
@@ -386,7 +391,7 @@ describe("J-209 S1 the landing fact reads the owner's words since the offer (j19
   it("says a push asks for the push and what comes next", () => {
     const space = offered("claude-code");
     expect(ask(space, FIRST, "Push the branch.").out).toContain(
-      "the owner's words at turn 2 ask for the push: write the landing line in those words, commit the record alone, then push the branch and open the pull request",
+      "the owner's words at turn 2 ask for the push: write the landing line in those words, save the record with greenline save, then push the branch and open the pull request",
     );
   });
 
@@ -398,6 +403,49 @@ describe("J-209 S1 the landing fact reads the owner's words since the offer (j19
     expect(turn.out).not.toContain("the owner's words at turn");
     end(space, FIRST, "It knows an author by the exact name.");
     expect(ask(space, FIRST, "I see.").out).not.toContain("withheld");
+  });
+});
+
+describe("J-283 ruling 2: a refused act declines only the act it names (j279c-personal-install F1)", () => {
+  /** The run's turn 001 closed with its offer. */
+  function offered(): Space {
+    const space = closedOnItsBranch();
+    end(space, FIRST, OFFER);
+    return space;
+  }
+
+  it('says "Merge it locally; no push." asks for the merge into main, in the mirror and the status', () => {
+    const space = offered();
+    const turn = ask(space, FIRST, "Merge it locally; no push.");
+    expect(turn.out).toContain("the owner's words at turn 2 ask for the merge into main");
+    expect(turn.out).not.toContain("decline the landing");
+    expect(status(space)).toContain("the owner's words at turn 2 ask for the merge into main");
+  });
+
+  it('says "Don\'t merge it." declines the landing', () => {
+    const space = offered();
+    expect(ask(space, FIRST, "Don't merge it.").out).toContain(
+      "the owner's words at turn 2 decline the landing",
+    );
+  });
+});
+
+describe("J-283 ruling 3: the offer is noted only where a reply made it, in the session that closed the change (j279c-others-claimsb F2)", () => {
+  /** The run's reply at 003/001, which proposed a new change and offered no landing. */
+  const PROPOSAL =
+    "I would add a three-week loan, `2026-11-28-loan-three-weeks-vg48`, at quick, on its own branch.\n\nWaiting on: your yes.";
+
+  it("notes no offer at a turn whose reply offered none, so a bare yes in the next turn is no landing answer", () => {
+    const space = closedOnItsBranch();
+    end(space, FIRST, PROPOSAL);
+    const yes = ask(space, FIRST, "Yes, go ahead. Your call on D3.");
+    expect(yes.out).not.toContain("the owner's words at turn");
+    expect(status(space)).not.toContain("ask for the merge");
+    // The reply that offers the landing is noted, and a yes after it answers it.
+    end(space, FIRST, OFFER);
+    expect(ask(space, FIRST, "Yes, go ahead.").out).toContain(
+      "the owner's words at turn 3 ask for the merge into main",
+    );
   });
 });
 

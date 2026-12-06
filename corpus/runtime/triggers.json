@@ -396,7 +396,12 @@
             "what happens when",
             "map its subsystems",
             "subsystems",
-            "atlas"
+            "atlas",
+            "the map",
+            "map of the code",
+            "map of the codebase",
+            "map of the repo",
+            "map of the repository"
           ],
           "weight": 3,
           "read": "whole"
@@ -638,7 +643,6 @@
         },
         {
           "words": [
-            "readme",
             "docstring",
             "doc comment",
             "documentation",

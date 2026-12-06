@@ -1,4 +1,5 @@
 import { dealAddress, dealApiPath, dealAskQuery, namesReroll } from "../../../core/deal-ask.ts";
+import { hereSearch, isStatic, linkHeld } from "./location.ts";
 import {
   createContext,
   h,
@@ -18,6 +19,7 @@ import type {
   VisualView,
 } from "../../../core/inspector/documents.ts";
 import {
+  atlasDocumentAddress,
   pathOf,
   PLACE_TABS,
   tabOfPlace,
@@ -39,7 +41,7 @@ import {
   VisualPage,
   type DeleteState,
 } from "./atlas.ts";
-import { deleteVisual, postCapture, postClose, postMark, postPick } from "./client.ts";
+import { deleteVisual, postCapture, postClose, postMark, postPick, twinLines } from "./client.ts";
 import {
   BeforeAfter,
   CaptureNow,
@@ -61,6 +63,8 @@ import { ChangesListView } from "./changes-list.ts";
 import { ChangeFirstDraw, ChangePage, PartReadings, tabOf } from "./change-page.ts";
 import { DeclaredChecks, ReceiptTable } from "./checks.ts";
 import { DeskView } from "./desk.ts";
+import { BindingsView } from "./bindings.ts";
+import { PeopleView } from "./people.ts";
 import { DiscussionPage, DiscussionRow } from "./discussion.ts";
 import { HomePage } from "./home.ts";
 import {
@@ -85,6 +89,7 @@ import {
   PartFailed,
   plural,
   drawReading,
+  HeldLink,
   RecordLink,
   ScoreChips,
   SectionHead,
@@ -93,6 +98,7 @@ import {
   When,
   type Reading,
 } from "./ui.ts";
+import { RECORDS } from "../../../core/store.ts";
 
 /*
  * The five places and the record pages, each reading its document of the
@@ -221,11 +227,13 @@ function PlaceTabs(props: { readonly view: ViewName; readonly place: Place }): C
   const lit = tabOfPlace(props.place);
   return h(Tabs, {
     label: VIEWS.find((entry) => entry.name === props.view)?.label ?? props.view,
-    items: PLACE_TABS[props.view].map((tab) => ({
-      label: tab.label,
-      path: pathOf(tab.place),
-      current: tab.label === lit,
-    })),
+    items: PLACE_TABS[props.view]
+      .filter((tab) => linkHeld(pathOf(tab.place)) !== null)
+      .map((tab) => ({
+        label: tab.label,
+        path: pathOf(tab.place),
+        current: tab.label === lit,
+      })),
   });
 }
 
@@ -316,7 +324,46 @@ function PlansTab(): ComponentChild {
                 ),
               ),
             ],
-      "the plans under .greenline/plans/",
+      `the plans under ${RECORDS.plans}/`,
+    ),
+  );
+}
+
+/** Bindings, a tab of Changes (J-256, ruling 13): every change's commits with their states, a change's own first. */
+function BindingsTab(props: {
+  readonly place: Place;
+  readonly focus: string | null;
+}): ComponentChild {
+  const reading = useDocument("/api/bindings", "bindings");
+  return h(
+    PlaceSection,
+    {
+      view: "changes",
+      place: props.place,
+      lede: "Each change's commits, each with its state and the record commit it is tied to, and from a record commit back to its commits.",
+    },
+    drawReading(
+      reading,
+      (document) => h(BindingsView, { document, focus: props.focus }),
+      "the bindings of this checkout's twin",
+    ),
+  );
+}
+
+/** People, a tab of the Desk (J-256, ruling 13): who holds which branch, the others' open changes as fields, the handles and the decisions not yet told. */
+function PeopleTab(props: { readonly place: Place }): ComponentChild {
+  const reading = useDocument("/api/people", "people");
+  return h(
+    PlaceSection,
+    {
+      view: "desk",
+      place: props.place,
+      lede: "The other people at work on this codebase, as this machine last saw them: their twin claims and open changes as fields, never their records' words.",
+    },
+    drawReading(
+      reading,
+      (document) => h(PeopleView, { document, at: new Date() }),
+      "the other people from the store's index",
     ),
   );
 }
@@ -678,10 +725,7 @@ function MapTab(props: { readonly tab: "map" | "subsystems" }): ComponentChild {
 
 /** One indexed document's page (J-147 S5). */
 function DocumentPageView(props: { readonly path: string }): ComponentChild {
-  const reading = useDocument(
-    `/api/atlas/documents/${props.path.split("/").map(encodeURIComponent).join("/")}`,
-    "document",
-  );
+  const reading = useDocument(atlasDocumentAddress(props.path), "document");
   return drawReading(
     reading,
     (page) => h(DocumentPage, { document: page.document, html: page.html }),
@@ -735,7 +779,7 @@ function VisualsTab(): ComponentChild {
               "p",
               { class: "meta captures-pointer" },
               `${plural(captures.length, "capture")} of ${plural(pages, "page")} of the app are in `,
-              h("a", { href: pathOf({ page: "atlas", tab: "interfaces" }) }, "Interface"),
+              h(HeldLink, { href: pathOf({ page: "atlas", tab: "interfaces" }) }, "Interface"),
               ", one card per page.",
             ),
       ];
@@ -961,16 +1005,19 @@ function MarksPart(props: {
       marks: shown,
       empty:
         "No note yet. Open a capture, click an element or draw on it, and say what is wrong or wanted.",
-      onClose: (id, as) => {
-        void postClose(id, as, marks.revision).then(
-          (next) => {
-            set(next);
-            setRefused(null);
-            saved(`Your note is closed as ${as}.`, true);
+      // A static export offers no close of a note, which is a save (J-256, ruling 9).
+      onClose: isStatic()
+        ? null
+        : (id, as) => {
+            void postClose(id, as, marks.revision).then(
+              (next) => {
+                set(next.notes);
+                setRefused(null);
+                saved(`Your note is closed as ${as}.${twinLines(next.twin)}`, true);
+              },
+              (error: Error) => setRefused(error.message),
+            );
           },
-          (error: Error) => setRefused(error.message),
-        );
-      },
     }),
     answered.length === 0
       ? null
@@ -1025,7 +1072,7 @@ function CapturePart(props: {
     h(
       "nav",
       { class: "crumb" },
-      h("a", { href: pathOf({ page: "atlas", tab: "interfaces" }) }, "Interface"),
+      h(HeldLink, { href: pathOf({ page: "atlas", tab: "interfaces" }) }, "Interface"),
       " / Pages / ",
       h("span", { class: "mono" }, capture.address),
     ),
@@ -1055,7 +1102,7 @@ function CapturePart(props: {
           h("a", { href: capturePath(newest.id) }, h(When, { iso: newest.made, at })),
           ". Mark that one; this one is history.",
         )
-      : capture.tier === "fresh"
+      : capture.tier === "fresh" || isStatic()
         ? null
         : h(
             "div",
@@ -1072,18 +1119,24 @@ function CapturePart(props: {
       marks: notes.notes,
       saving,
       // A mark's link opens its capture at the mark's width, the mark drawn.
-      initialWidth: Number(new URLSearchParams(location.search).get("width")) || undefined,
-      onMark: (draft) => {
-        setSaving({ kind: "saving" });
-        void postMark({ capture: capture.id, revision: notes.revision, ...draft }).then(
-          (answer) => {
-            set(answer.notes);
-            setSaving({ kind: "saved", id: answer.mark.id });
-            saved("Your note is kept; the agent reads it at its next turn.", true);
+      initialWidth: Number(new URLSearchParams(hereSearch()).get("width")) || undefined,
+      // A static export offers no note to write (J-256, ruling 9).
+      onMark: isStatic()
+        ? null
+        : (draft) => {
+            setSaving({ kind: "saving" });
+            void postMark({ capture: capture.id, revision: notes.revision, ...draft }).then(
+              (answer) => {
+                set(answer.notes);
+                setSaving({ kind: "saved", id: answer.mark.id });
+                saved(
+                  `Your note is kept; the agent reads it at its next turn.${twinLines(answer.twin)}`,
+                  true,
+                );
+              },
+              (error: Error) => setSaving({ kind: "refused", message: error.message }),
+            );
           },
-          (error: Error) => setSaving({ kind: "refused", message: error.message }),
-        );
-      },
     }),
   );
 }
@@ -1099,7 +1152,7 @@ function CapturePart(props: {
 function DealPart(props: { readonly id: string }): ComponentChild {
   const [pickState, setPickState] = useState<PickState>({ kind: "idle" });
   // The ask `greenline deal` printed in the address, so the view deals the three it dealt.
-  const ask = dealAskQuery(location.search);
+  const ask = dealAskQuery(hereSearch());
   const reading = useDocument(dealApiPath(props.id, ask, false), "deal");
   const saved = useContext(SavedContext);
   return drawReading(
@@ -1119,10 +1172,10 @@ function DealPart(props: { readonly id: string }): ComponentChild {
             reroll: deal.reroll,
             revision: deal.revision,
           }).then(
-            () => {
+            (twin) => {
               setPickState({ kind: "picked", direction });
               saved(
-                `Picked direction ${String(direction)}; the agent reads it at the next turn.`,
+                `Picked direction ${String(direction)}; the agent reads it at the next turn.${twinLines(twin)}`,
                 true,
               );
             },
@@ -1198,20 +1251,23 @@ function PictureView(props: { readonly id: string }): ComponentChild {
             visual: page.picture,
             html: page.html,
             deletion,
-            onDelete: (step) => {
-              if (step === "ask") setDeletion({ kind: "asking" });
-              else if (step === "cancel") setDeletion({ kind: "idle" });
-              else
-                void deleteVisual(page.picture.id, page.picture.revision).then(
-                  () => {
-                    const gallery = pathOf({ page: "atlas", tab: "visuals" });
-                    history.pushState(null, "", gallery);
-                    window.dispatchEvent(new PopStateEvent("popstate"));
-                    saved(`Deleted ${page.picture.title}.`, true);
-                  },
-                  (error: Error) => setDeletion({ kind: "refused", message: error.message }),
-                );
-            },
+            // A static export offers no delete (J-256, ruling 9).
+            onDelete: isStatic()
+              ? undefined
+              : (step: "ask" | "confirm" | "cancel"): void => {
+                  if (step === "ask") setDeletion({ kind: "asking" });
+                  else if (step === "cancel") setDeletion({ kind: "idle" });
+                  else
+                    void deleteVisual(page.picture.id, page.picture.revision).then(
+                      (twin) => {
+                        const gallery = pathOf({ page: "atlas", tab: "visuals" });
+                        history.pushState(null, "", gallery);
+                        window.dispatchEvent(new PopStateEvent("popstate"));
+                        saved(`Deleted ${page.picture.title}.${twinLines(twin)}`, true);
+                      },
+                      (error: Error) => setDeletion({ kind: "refused", message: error.message }),
+                    );
+                },
           }),
     "this picture and its manifest",
   );
@@ -1373,7 +1429,7 @@ function ReceiptsTab(): ComponentChild {
     h(
       "p",
       { class: "meta" },
-      "Each request under .greenline/ledger/receipts/ records what garden returned to a consultation. A receipt shows what a request received; it does not prove that a model read, understood or applied it.",
+      `Each request under ${RECORDS.receipts}/ records what garden returned to a consultation. A receipt shows what a request received; it does not prove that a model read, understood or applied it.`,
     ),
     drawReading(
       reading,
@@ -1385,7 +1441,7 @@ function ReceiptsTab(): ComponentChild {
           connector: document.connector,
         }),
       ],
-      "the receipts under .greenline/ledger/receipts/",
+      `the receipts under ${RECORDS.receipts}/`,
     ),
   );
 }
@@ -1459,6 +1515,10 @@ export function PlaceView(props: { readonly place: Place }): ComponentChild {
       return h(ChangesView, { tab: "discussions", place });
     case "discussion":
       return h(DiscussionView, { key: place.id, id: place.id });
+    case "bindings":
+      return h(BindingsTab, { place, focus: place.change ?? null });
+    case "people":
+      return h(PeopleTab, { place });
     case "atlas":
       return h(AtlasView, { tab: place.tab, place });
     case "subsystem":

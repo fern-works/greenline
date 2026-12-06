@@ -18,28 +18,36 @@
  * the clone without hooks (j196t-states-stop-2, J-200 S1) and the worktree of
  * its own (j196t-conduct-emptyd, J-215 S1).
  */
-import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
-import { GIT_HOOK_NAMES, gitHookScript, HOOKS_DIRECTORY } from "../../src/core/git-hooks.ts";
 import { HOOKS_ON } from "../../src/core/manifest.ts";
 import { parseModes, type ModesDefinition } from "../../src/core/modes.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { runHookCli } from "../../src/shell/cli/hook.ts";
 import { gitHooksState, registerGitHooks } from "../../src/shell/hooks.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { localLeaks, resumedElsewhere } from "../helpers/remote.ts";
+import { execGit, at } from "../helpers/records.ts";
 
 const ID = "2026-11-09-members";
 const BRANCH = `greenline/${ID}`;
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const SESSION = "019a0b1c-ground-matrix";
 const YES = "Yes, go ahead.";
 const cleanup: string[] = [];
+/** The greenline homes a cell on another machine named, each set back after its test (J-254). */
+const homes: (string | undefined)[] = [];
+afterEach(() => {
+  // No file of a store's local folder reaches any remote or bundle the test made (the claim).
+  expect(localLeaks()).toEqual([]);
+  for (const home of homes.splice(0).reverse()) process.env["GREENLINE_HOME"] = home;
+});
 afterAll(() => {
   for (const path of cleanup.splice(0)) rmSync(path, { recursive: true, force: true });
 });
@@ -61,19 +69,19 @@ function checkoutAt(root: string): Checkout {
   return {
     root,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
 }
 
-const MANIFEST = `${JSON.stringify({
-  schemaVersion: 6,
+const MANIFEST = `${withPersonalChoices({
+  format: 1,
   targets: ["claude-code", "codex"],
   checks: [],
   proceed: "none",
@@ -108,11 +116,7 @@ function installed(): Checkout {
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "the members before the install");
   space.git("branch", "feature/old");
-  space.write(".greenline/manifest.json", MANIFEST);
-  for (const name of GIT_HOOK_NAMES) {
-    space.write(`${HOOKS_DIRECTORY}/${name}`, gitHookScript(name));
-    chmodSync(join(root, HOOKS_DIRECTORY, name), 0o755);
-  }
+  space.write(".greenline.json", MANIFEST);
   space.write(".gitignore", ".worktrees/\n");
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "install greenline");
@@ -163,11 +167,20 @@ const GROUNDS = {
   "a clone without greenline's hooks": (open) => {
     const space = installed();
     space.git("checkout", "--quiet", "-b", BRANCH);
-    if (open) openChange(space);
+    if (open) {
+      openChange(space);
+      // The clone with the change opened stands on another machine with a greenline home of its own, the
+      // record fetched from the artifacts remote (J-254); the cell's hooks run in that home.
+      const other = resumedElsewhere(space.root, BRANCH, cleanup);
+      homes.push(process.env["GREENLINE_HOME"]);
+      process.env["GREENLINE_HOME"] = other.home;
+      const there = checkoutAt(other.root);
+      return { stand: there, work: there };
+    }
     const clone = mkdtempSync(join(tmpdir(), "greenline-ground-clone-"));
     cleanup.push(clone);
     rmSync(clone, { recursive: true });
-    execFileSync("git", ["clone", "--quiet", "-b", BRANCH, space.root, clone]);
+    execGit("git", ["clone", "--quiet", "-b", BRANCH, space.root, clone]);
     const there = checkoutAt(clone);
     return { stand: there, work: there };
   },
@@ -266,18 +279,18 @@ interface Expected {
 }
 
 const NO_OPEN = "no change is open on main, so nothing is committed there yet";
-const OWNER_YES = `.greenline/ledger/${ID}.md stands nowhere yet; propose the change and wait for the yes; owner-yes, greenline's harness hook`;
-const WAITS_YES = `the change waits for the owner's yes: the branch is change ${ID}'s and .greenline/ledger/${ID}.md stands neither staged nor in the working tree; propose the change, wait for the yes and open the record first; owner-yes, greenline's pre-commit hook`;
-const UNHOOKED =
-  "hooks not installed here: this checkout's git configuration registers none of greenline's hooks, so no commit, rewrite or push is held to the record; greenline sync installs them, run by the owner or, once the owner is told what it installs, on the owner's word; once it has run, commit again; hooks-installed, greenline's harness hook";
+const OWNER_YES = `ledger/${ID}.md stands nowhere yet; propose the change and wait for the yes; owner-yes, greenline's harness hook`;
+/** The guard's hold on the agent's commit, before the tool runs, in the git hook's words (J-247 S2). */
+const HELD_YES = `waits: the change waits for the owner's yes: the branch is change ${ID}'s and ledger/${ID}.md stands neither staged nor in the working tree; propose the change, wait for the yes and open the record first; owner-yes, greenline's harness hook`;
+const HELD_NO_OPEN = `waits: ${NO_OPEN}; open the change's record under ledger/ first, once the owner has said yes; no-open-change, greenline's harness hook`;
 const PREDATES =
-  "this branch predates the practice: feature/old holds no .greenline/manifest.json where main holds one, so greenline's instructions and hooks hold nothing here; switch to main or merge it into feature/old";
+  "this branch predates the practice: feature/old holds no .greenline.json where main holds one, so greenline's instructions and hooks hold nothing here; switch to main or merge it into feature/old";
 const OPENED = `greenline: change ${ID}, quick, open; next: build: the export.`;
 const NONE_OPEN = "greenline: no open change.";
 const ON_BRANCH = `| Where | branch ${BRANCH} |`;
 const IN_TREE = `| Where | worktree .worktrees/${ID} on ${BRANCH} |`;
 /** A branch named for a change whose record stands nowhere yet. */
-const NO_RECORD = `greenline: change ${ID} has no record yet: no write outside .greenline/ledger/, .greenline/tmp/${ID}/ and .greenline/visuals/${ID}/, and no commit, before the owner's yes.`;
+const NO_RECORD = `greenline: change ${ID} has no record yet: no write outside the records folder and the change's working folder, and no commit, before the owner's yes.`;
 
 /** The matrix: each ground, opened and not yet, with the line or the refusal each hook gives. */
 const MATRIX: readonly (readonly [GroundName, boolean, Expected])[] = [
@@ -297,10 +310,10 @@ const MATRIX: readonly (readonly [GroundName, boolean, Expected])[] = [
     false,
     {
       context: [NONE_OPEN],
-      write: `${NO_OPEN}; open the change's record under .greenline/ledger/ first, once the owner has said yes; no-open-change, greenline's harness hook`,
-      preCommit: `${NO_OPEN}; open the change's record under .greenline/ledger/ first, once the owner has said yes; no-open-change, greenline's pre-commit hook`,
-      // The harness hook leaves the commit to git's hooks, which hold it here.
-      commit: undefined,
+      write: `${NO_OPEN}; open the change's record under ledger/ first, once the owner has said yes; no-open-change, greenline's harness hook`,
+      // A default clone's git hooks refuse nothing for the door; the harness hook holds the agent's commit (J-247 S2).
+      preCommit: undefined,
+      commit: HELD_NO_OPEN,
       hooks: "config",
     },
   ],
@@ -321,8 +334,8 @@ const MATRIX: readonly (readonly [GroundName, boolean, Expected])[] = [
     {
       context: [NO_RECORD, ON_BRANCH],
       write: OWNER_YES,
-      preCommit: WAITS_YES,
-      commit: undefined,
+      preCommit: undefined,
+      commit: HELD_YES,
       hooks: "config",
     },
   ],
@@ -343,8 +356,8 @@ const MATRIX: readonly (readonly [GroundName, boolean, Expected])[] = [
     {
       context: [NO_RECORD, ON_BRANCH],
       write: OWNER_YES,
-      preCommit: WAITS_YES,
-      commit: undefined,
+      preCommit: undefined,
+      commit: HELD_YES,
       hooks: "config",
     },
   ],
@@ -369,12 +382,12 @@ const MATRIX: readonly (readonly [GroundName, boolean, Expected])[] = [
     {
       context: [NONE_OPEN, "orientation: survey"],
       write: OWNER_YES,
-      preCommit: WAITS_YES,
-      commit: undefined,
+      preCommit: undefined,
+      commit: HELD_YES,
       hooks: "config",
     },
   ],
-  // j196t-states-stop-2 (J-200 S1): git runs no hook of greenline's in the clone, so the harness hook holds the commit.
+  // j196t-states-stop-2 (J-200 S1): git runs no hook of greenline's in the clone; the harness hook holds the commit by its own doors (J-247 S2).
   [
     "a clone without greenline's hooks",
     true,
@@ -385,7 +398,8 @@ const MATRIX: readonly (readonly [GroundName, boolean, Expected])[] = [
       ],
       write: undefined,
       preCommit: undefined,
-      commit: UNHOOKED,
+      // The refusal hooks-installed is gone: the guard admits the commit of an open change, which binds late (J-247 S2).
+      commit: undefined,
       hooks: "absent",
     },
   ],
@@ -395,8 +409,8 @@ const MATRIX: readonly (readonly [GroundName, boolean, Expected])[] = [
     {
       context: [NO_RECORD, "git hooks: absent"],
       write: OWNER_YES,
-      preCommit: WAITS_YES,
-      commit: UNHOOKED,
+      preCommit: undefined,
+      commit: HELD_YES,
       hooks: "absent",
     },
   ],

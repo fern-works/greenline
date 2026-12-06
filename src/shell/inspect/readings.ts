@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { INSPECT_SCHEMA } from "../../core/inspector/contract.ts";
 import type {
   RosterSkill,
@@ -34,9 +33,10 @@ import { workingRecord, workspaceManifest } from "../hooks.ts";
 import { owedNow } from "../habits-owed.ts";
 import { changeLoads } from "../skill-loads.ts";
 import { receiptView, type ReceiptRequestView } from "../../core/inspect.ts";
-import { parseManifest } from "../../core/manifest.ts";
+import { settingsFromText } from "../settings.ts";
 import type { CheckStanding } from "../../core/mirror.ts";
 import { renderProjection } from "../../core/render.ts";
+import { projectionHere } from "../personal.ts";
 import { createNodeFileIo } from "../fs/io.ts";
 import { GuidanceRequests } from "../guidance-requests.ts";
 import type { CommandOutcome } from "../cli/command-outcome.ts";
@@ -55,6 +55,8 @@ import { notesReading } from "./captures.ts";
 import { changesList } from "./ledger.ts";
 import { plansList } from "./plans.ts";
 import { picturesDocument } from "./visuals.ts";
+import { STORE, RECORDS, recordsPattern } from "../../core/store.ts";
+import { recordsPath } from "../store.ts";
 
 /*
  * The documents of the contract that no single reader of today's views
@@ -65,7 +67,7 @@ import { picturesDocument } from "./visuals.ts";
  * the readers `greenline status` uses; nothing here writes.
  */
 
-const RECEIPTS = ".greenline/ledger/receipts";
+const RECEIPTS = RECORDS.receipts;
 
 /**
  * Status's diagnostics in the contract's shape.
@@ -319,7 +321,7 @@ export function frameMapDocument(root: string, change: string): Unread<FrameMapD
         ? null
         : renderMarkdown(
             restatement,
-            changeResolver(change, folderNames(root, change), ".greenline/ledger"),
+            changeResolver(change, folderNames(root, change), RECORDS.ledger),
           ),
     // The owner's words that confirmed a careful frame, shown under the restatement on the Overview (J-223 S1).
     confirmed: workingRecord(root, change)?.confirmed ?? null,
@@ -328,7 +330,7 @@ export function frameMapDocument(root: string, change: string): Unread<FrameMapD
 
 /** Every file of a change's folder by its name, which its links resolve against; none where it has none. */
 function folderNames(root: string, change: string): readonly string[] {
-  const folder = join(root, ".greenline", "ledger", change);
+  const folder = recordsPath(root, "ledger", change);
   try {
     return existsSync(folder) ? listFilesRecursive(folder) : [];
   } catch {
@@ -448,14 +450,14 @@ export function rosterDocument(root: string, env: CliEnvironment): Unread<Roster
 /** The skills whose file the installation wrote and that stands, by name. */
 function installedSkills(root: string, env: CliEnvironment): ReadonlySet<string> {
   const io = createNodeFileIo();
-  const text = readInstalledFile(root, io, ".greenline/manifest.json");
+  const text = readInstalledFile(root, io, STORE.settings);
   const manifest =
-    text._tag === "ok"
-      ? parseManifest(text.value, ".greenline/manifest.json", rosterOf(env.installation))
-      : undefined;
+    text._tag === "ok" ? settingsFromText(text.value, rosterOf(env.installation)) : undefined;
   const installed = new Set<string>();
   if (manifest?._tag === "ok")
-    for (const file of renderProjection(manifest.value, env.installation)) {
+    // In this clone's layout, so a personal install counts no skill the team tracks under its name (J-251).
+    for (const file of projectionHere(root, manifest.value, env.installation, new Set())?.files ??
+      renderProjection(manifest.value, env.installation)) {
       const skill = /\/skills\/([^/]+)\/SKILL\.md$/.exec(file.path)?.[1];
       if (skill !== undefined && readInstalledFile(root, io, file.path)._tag === "ok")
         installed.add(skill);
@@ -572,12 +574,17 @@ function receiptReading(root: string): ReceiptsReading {
   };
 }
 
+/** A change's record or a path in its folder, its name captured. */
+const RECORD_OR_FOLDER = new RegExp(String.raw`^${recordsPattern("ledger")}/([^/]+?)(?:\.md$|/)`);
+/** A plan's directory or a path in it, its name captured. */
+const PLAN_FOLDER = new RegExp(`^${recordsPattern("plans")}/([^/]+)`);
+
 /** The page that shows a diagnostic's record: a change's page, or a plan's; null for any other path. */
 function recordAddress(path: string | undefined): string | null {
-  const change = /^\.greenline\/ledger\/([^/]+?)(?:\.md$|\/)/.exec(path ?? "")?.[1];
+  const change = RECORD_OR_FOLDER.exec(path ?? "")?.[1];
   if (change !== undefined && isChangeId(change))
     return pathOf({ page: "change", id: change, part: null });
-  const plan = /^\.greenline\/plans\/([^/]+)/.exec(path ?? "")?.[1];
+  const plan = PLAN_FOLDER.exec(path ?? "")?.[1];
   return plan === undefined ? null : pathOf({ page: "plan", name: plan, part: null });
 }
 
@@ -624,11 +631,9 @@ function healthGroups(diagnostics: readonly DiagnosticEntry[]): readonly HealthG
  * @returns the document
  */
 export function practiceDocument(root: string, env: CliEnvironment): Unread<PracticeDocument> {
-  const text = readInstalledFile(root, createNodeFileIo(), ".greenline/manifest.json");
+  const text = readInstalledFile(root, createNodeFileIo(), STORE.settings);
   const manifest =
-    text._tag === "ok"
-      ? parseManifest(text.value, ".greenline/manifest.json", rosterOf(env.installation))
-      : undefined;
+    text._tag === "ok" ? settingsFromText(text.value, rosterOf(env.installation)) : undefined;
   const diagnosis = statusOutcome(root, env);
   const diagnostics = diagnosticEntries(diagnosis.diagnostics);
   const errors = diagnostics.filter((note) => note.severity === "error").length;

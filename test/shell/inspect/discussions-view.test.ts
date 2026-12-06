@@ -1,5 +1,6 @@
 import { rmSync, writeFileSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { at } from "../../helpers/records.ts";
+import { dirname } from "node:path";
 import type { ComponentChild } from "preact";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -79,17 +80,17 @@ let served: Served | undefined;
 beforeAll(async () => {
   const space = changesWorkspace();
   const write = (path: string, text: string): void => {
-    mkdirSync(dirname(join(space.root, path)), { recursive: true });
-    writeFileSync(join(space.root, path), text);
+    mkdirSync(dirname(at(space.root, path)), { recursive: true });
+    writeFileSync(at(space.root, path), text);
   };
-  write(`.greenline/ledger/discussions/${TALK}.md`, DISCUSSION_RECORD);
-  write(`.greenline/ledger/discussions/${TALK}/frame-research-1.md`, "the cache limits\n");
+  write(`ledger/discussions/${TALK}.md`, DISCUSSION_RECORD);
+  write(`ledger/discussions/${TALK}/frame-research-1.md`, "the cache limits\n");
   write(
-    ".greenline/ledger/discussions/2026-10-23-plugins.md",
+    "ledger/discussions/2026-10-23-plugins.md",
     '---\nidea: "A plugin system"\nstate: open\n---\n',
   );
-  write(".greenline/ledger/discussions/2026-10-22-broken.md", "---\nidea: x\n---\n");
-  write(`.greenline/ledger/${PROMOTED}.md`, CHANGE_RECORD);
+  write("ledger/discussions/2026-10-22-broken.md", "---\nidea: x\n---\n");
+  write(`ledger/${PROMOTED}.md`, CHANGE_RECORD);
   served = { root: space.root, handle: await startInspector(space.root, space.env, 0) };
 });
 

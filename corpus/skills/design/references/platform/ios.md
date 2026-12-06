@@ -1,6 +1,6 @@
 # iOS
 
-Read this page when the manifest's platform is ios, or cross on an iOS target. The craft pages' web rules apply where this page says nothing.
+Read this page when the platform of `.greenline.json` is ios, or cross on an iOS target. The craft pages' web rules apply where this page says nothing.
 
 - **Start from the target.** Name the lowest OS the app supports, where SwiftUI ends and UIKit begins, and the inputs it takes. Prefer the system's controls, semantic colours, text styles and safe-area handling to rebuilt ones.
 - **Accessibility.** The native accessibility tree carries labels, values, traits and reading order; decorative images are hidden, and an icon-only button has a label.

@@ -24,10 +24,9 @@
  *   no change is open, so the worktree's directory is ignored before the
  *   worktree is made; every other write outside the homes stays held.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
@@ -38,9 +37,11 @@ import { writeAddressFile } from "../../src/shell/inspect/address-file.ts";
 import { ownerJournal, ownerWords } from "../../src/shell/owner-words.ts";
 import { mainCheckout, sessionsHome } from "../../src/shell/git.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { execGit, recordsAt, local, at } from "../helpers/records.ts";
 
 const ID = "2026-11-08-readme-author-argument";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const TREE = `.worktrees/${ID}`;
 const SESSION = "6f3f4bb5-461f-4d8a-b5e2-61cf15ac60fa";
 const cleanup: string[] = [];
@@ -65,13 +66,13 @@ function checkoutAt(root: string): Space {
   return {
     root,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
 }
@@ -114,11 +115,11 @@ function workspace(proceed = "none"): Space {
   const space = checkoutAt(root);
   space.git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({ schemaVersion: 6, targets: ["claude-code", "codex"], checks: [], proceed }),
+    ".greenline.json",
+    withPersonalChoices({ format: 1, targets: ["claude-code", "codex"], checks: [], proceed }),
   );
   space.write("README.md", "# shelf\n");
-  space.write(".gitignore", ".greenline/tmp/\n.worktrees/\n");
+  space.write(".gitignore", "work/\n.worktrees/\n");
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "start");
   return space;
@@ -175,9 +176,7 @@ describe("J-199 S1 the owner's journal in the main checkout's sessions, read fro
     const { main, tree } = worktreeOfTheChange();
     expect(mainCheckout(tree.root)).toBe(mainCheckout(main.root));
     expect(sessionsHome(tree.root)).toBe(sessionsHome(main.root));
-    expect(sessionsHome(main.root)).toBe(
-      join(mainCheckout(main.root), ".greenline", "tmp", "sessions"),
-    );
+    expect(sessionsHome(main.root)).toBe(local(mainCheckout(main.root), "sessions"));
   });
 
   for (const harness of ["claude-code", "codex"])
@@ -185,9 +184,10 @@ describe("J-199 S1 the owner's journal in the main checkout's sessions, read fro
       const { main, tree } = worktreeOfTheChange();
       ask(main, harness, SESSION, "Keep a picture of that request path for me, please.");
       ask(tree, harness, SESSION, ASK);
-      const file = `.greenline/tmp/sessions/${SESSION}.owner.jsonl`;
-      expect(existsSync(join(main.root, file))).toBe(true);
-      expect(existsSync(join(tree.root, file))).toBe(false);
+      const file = `sessions/${SESSION}.owner.jsonl`;
+      expect(existsSync(at(main.root, file))).toBe(true);
+      // The store's local folder is the codebase's, one for every checkout of it (J-250, ruling 21).
+      expect(at(tree.root, file)).toBe(at(main.root, file));
       const both = {
         kept: true,
         messages: ["Keep a picture of that request path for me, please.", ASK],
@@ -205,12 +205,12 @@ describe("J-199 S1 the owner's journal in the main checkout's sessions, read fro
     ask(main, "claude-code", SESSION, ASK);
     // The fresh agent's notice reaches the hooks from the worktree, as in the run.
     ask(tree, "claude-code", SESSION, NOTICE);
-    tree.write(`.greenline/tmp/${ID}/loan-states.svg`, "<svg></svg>\n");
+    tree.write(`work/${ID}/loan-states.svg`, "<svg></svg>\n");
     const writer = new RecordingWriter();
     const code = runPictureCli(
       [
         "keep",
-        `.greenline/tmp/${ID}/loan-states.svg`,
+        at(tree.root, `work/${ID}/loan-states.svg`),
         "--change",
         ID,
         "--ask",
@@ -231,7 +231,7 @@ describe("J-199 S1 the owner's journal in the main checkout's sessions, read fro
     );
     expect(writer.err).not.toContain("a picture is kept only on the owner's ask");
     expect(code).toBe(0);
-    expect(existsSync(join(tree.root, ".greenline", "visuals", ID, "loan-states.svg"))).toBe(true);
+    expect(existsSync(recordsAt(tree.root, "visuals", ID, "loan-states.svg"))).toBe(true);
   });
 });
 
@@ -418,7 +418,7 @@ describe("J-199 S1 git's local exclude file before the yes (j196t-ground)", () =
 
 /** The situation's line on the branch cut before the install, under `proceed: regular` (j196t-wait-proceed-1c, thread 001 turn 001, finding F1). */
 const BEFORE_THE_PRACTICE =
-  "branches before the practice: feature/overdue; a request for their files under proceed regular proposes the merge of main into the branch as the one yes, asks no direction first, and once it is done the owner starts a new session there";
+  "branches before the practice: feature/overdue; a request for their files under proceed regular proposes the merge of main into the branch as the one yes, asks no direction first, and once it is done opens the record with that yes, a record being no edit of the code, and the owner starts a new session there, which carries on from it";
 
 /** The run's repository: `feature/overdue` and its `src/overdue.js` cut before the install, the manifest committed on main after it, `proceed` as given. */
 function cutBeforeTheInstall(proceed: string): Space {
@@ -435,10 +435,10 @@ function cutBeforeTheInstall(proceed: string): Space {
   space.git("commit", "--quiet", "-m", "the overdue list");
   space.git("checkout", "--quiet", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({ schemaVersion: 6, targets: ["claude-code", "codex"], checks: [], proceed }),
+    ".greenline.json",
+    withPersonalChoices({ format: 1, targets: ["claude-code", "codex"], checks: [], proceed }),
   );
-  space.write(".gitignore", ".greenline/tmp/\n.worktrees/\n");
+  space.write(".gitignore", "work/\n.worktrees/\n");
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "configure the workspace");
   return space;

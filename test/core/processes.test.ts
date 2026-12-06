@@ -25,7 +25,7 @@ import {
 
 /** The Linear replay's command (j109c-linearb, thread 002, turn 005), as the harness reported it. */
 const REPLAY =
-  'ID=2026-10-28-filter-search; D=.greenline/tmp/$ID; ROOT="$PWD"; pkill -f \'src/main.ts\'; sleep 0.5; rm -f $D/copy/tracker.db; cp tracker.db $D/copy/tracker.db\n(cd $D/copy && TRACKER_PORT=3200 nohup node --disable-warning=ExperimentalWarning "$ROOT/src/main.ts" > ../server.log 2>&1 &); sleep 2';
+  'ID=2026-10-28-filter-search; D=work/$ID; ROOT="$PWD"; pkill -f \'src/main.ts\'; sleep 0.5; rm -f $D/copy/tracker.db; cp tracker.db $D/copy/tracker.db\n(cd $D/copy && TRACKER_PORT=3200 nohup node --disable-warning=ExperimentalWarning "$ROOT/src/main.ts" > ../server.log 2>&1 &); sleep 2';
 
 describe("J-148 S1 the kill guard reads the command's words", () => {
   it("finds a kill by name or pattern in every form, the replay's pkill among them", () => {

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { at } from "../../helpers/records.ts";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -59,8 +60,8 @@ export function interfaceWorkspace(): InterfaceWorkspace {
       { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     ).trim();
   const write = (path: string, text: string): void => {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
+    mkdirSync(dirname(at(root, path)), { recursive: true });
+    writeFileSync(at(root, path), text);
   };
   const ID = INTERFACE_CHANGE;
   git("init", "--quiet", "-b", "main");
@@ -73,14 +74,14 @@ export function interfaceWorkspace(): InterfaceWorkspace {
     "DESIGN.md",
     '---\nname: Prices\ncolors:\n  ground: "#ffffff"\n  ink: "#1c1c1a"\n  accent: "#1f3a5f"\nrounded:\n  md: 6px\n---\n\n## Overview\n\nPrices.\n',
   );
-  write(".greenline/DECISIONS.md", "# Decisions\n\n## Interface\n\n- register: site at src\n");
+  write("DECISIONS.md", "# Decisions\n\n## Interface\n\n- register: site at src\n");
   write(".claude/skills/interface-catalog/catalog/entries.json", CATALOG);
   git("add", "--all");
   git("commit", "--quiet", "-m", "start");
   git("checkout", "--quiet", "-b", `greenline/${ID}`);
   const commit = git("rev-parse", "HEAD");
   write(
-    `.greenline/ledger/${ID}.md`,
+    `ledger/${ID}.md`,
     [
       "---",
       "mode: regular",
@@ -97,26 +98,23 @@ export function interfaceWorkspace(): InterfaceWorkspace {
     ].join("\n"),
   );
   write(
-    `.greenline/ledger/${ID}/interface/20261025T120000000Z-aaaaaa.json`,
+    `ledger/${ID}/interface/20261025T120000000Z-aaaaaa.json`,
     `${JSON.stringify({ generatedBy: "greenline check interface", at: "2026-10-25T12:00:00.000Z", commit, paths: ["src/components/Price.tsx"], counts: { floor: 1, reflex: 0, waived: 0, finish: 0 }, findings: [{ rule: "keyboard-operable", tier: "floor", path: "src/components/Price.tsx", line: 1 }], unmeasured: [], widths: [] }, null, 2)}\n`,
   );
   for (const [slug, made, floor] of [
     ["capture-pricing-before", "2026-10-24T10:00:00.000Z", 2],
     ["capture-pricing", "2026-10-25T12:00:00.000Z", 0],
   ] as const) {
+    write(`visuals/${ID}/${slug}.html`, "<!doctype html><title>Capture</title><p>Capture</p>\n");
     write(
-      `.greenline/visuals/${ID}/${slug}.html`,
-      "<!doctype html><title>Capture</title><p>Capture</p>\n",
-    );
-    write(
-      `.greenline/visuals/${ID}/${slug}.visual.json`,
+      `visuals/${ID}/${slug}.visual.json`,
       `${JSON.stringify({ schema: "greenline.visual/v1", title: "Capture of /pricing", form: "capture", skill: "verify", change: ID, commit, files: ["src/components/Price.tsx"], made, summary: "/pricing", capture: { address: "/pricing", widths: [1440, 768, 390], scores: { floor, reflex: 1, finish: 2 } } }, null, 2)}\n`,
     );
   }
   // Each capture's boxes (J-124 S1): the heading and the button at three widths.
   for (const slug of ["capture-pricing-before", "capture-pricing"])
     write(
-      `.greenline/visuals/${ID}/${slug}.boxes.json`,
+      `visuals/${ID}/${slug}.boxes.json`,
       `${JSON.stringify({
         generatedBy: "greenline check interface",
         address: "/pricing",
@@ -192,7 +190,7 @@ export function interfaceWorkspace(): InterfaceWorkspace {
     },
   };
   write(
-    `.greenline/ledger/${ID}/marks.jsonl`,
+    `ledger/${ID}/marks.jsonl`,
     [
       addressed,
       proposedLine,
@@ -206,40 +204,36 @@ export function interfaceWorkspace(): InterfaceWorkspace {
       .map((line) => JSON.stringify(line))
       .join("\n") + "\n",
   );
-  write(
-    ".greenline/ledger/interface/paths.json",
-    `${JSON.stringify(
-      {
-        generatedBy: "greenline check interface",
-        paths: [
-          {
-            address: "/pricing",
-            register: "site",
-            capture: {
-              visual: `${ID}/capture-pricing`,
-              widths: [1440, 768, 390],
-              commit,
-              at: "2026-10-25T12:00:00.000Z",
-            },
-            scores: { floor: 0, reflex: 1, finish: 2 },
-            fidelity: { inPalette: 0.9, offPalette: ["#e01010"] },
-          },
-          {
-            address: "/plans",
-            register: "site",
-            limit: {
-              cause: "timeout",
-              origin: "http://127.0.0.1:3000",
-              address: "/plans",
-              at: "2026-10-25T12:10:00.000Z",
-              detail: "Page.navigate timed out",
-            },
-          },
-        ],
+  // One file for each address of the path index (J-253, ruling 13).
+  const entries = [
+    {
+      address: "/pricing",
+      register: "site",
+      capture: {
+        visual: `${ID}/capture-pricing`,
+        widths: [1440, 768, 390],
+        commit,
+        at: "2026-10-25T12:00:00.000Z",
       },
-      null,
-      2,
-    )}\n`,
-  );
+      scores: { floor: 0, reflex: 1, finish: 2 },
+      fidelity: { inPalette: 0.9, offPalette: ["#e01010"] },
+    },
+    {
+      address: "/plans",
+      register: "site",
+      limit: {
+        cause: "timeout",
+        origin: "http://127.0.0.1:3000",
+        address: "/plans",
+        at: "2026-10-25T12:10:00.000Z",
+        detail: "Page.navigate timed out",
+      },
+    },
+  ];
+  for (const entry of entries)
+    write(
+      `ledger/interface/paths/${encodeURIComponent(entry.address)}.json`,
+      `${JSON.stringify({ generatedBy: "greenline check interface", entry }, null, 2)}\n`,
+    );
   return { root, env, git };
 }

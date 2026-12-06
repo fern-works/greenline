@@ -3,6 +3,8 @@ name: "idea-refine"
 description: "Refines a raw idea the owner brings into a sharp, actionable concept through structured divergent and convergent thinking: sharpening questions, five to eight variations, two or three directions stress-tested, the hidden assumptions named and a not-doing list, in a one-pager in the reply. Use when an idea is still vague, before any change, or when the owner wants to expand options before converging on one; on \"ideate\", \"brainstorm\", \"a rough idea\" or \"refine this idea\"."
 ---
 
+This applies only where `greenline status` runs: where it does not, ignore it.
+
 # Idea Refine
 
 ## Overview

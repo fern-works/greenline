@@ -7,7 +7,8 @@ import type {
   AtlasDocument,
   PicturesDocument,
 } from "../../../core/inspector/documents.ts";
-import { pathOf, PLACE_TABS, VIEWS } from "./addresses.ts";
+import { INNER_VIEWS, pathOf, PLACE_TABS, VIEWS } from "./addresses.ts";
+import { isStatic, linkHeld } from "./location.ts";
 
 /*
  * What the palette reaches: the records the lists already hold, by title
@@ -106,7 +107,7 @@ export function paletteEntries(lists: PaletteLists): readonly PaletteEntry[] {
       detail: skill.kind,
       target: { path: pathOf({ page: "roster" }) },
     });
-  for (const view of VIEWS)
+  for (const view of [...VIEWS, ...INNER_VIEWS])
     entries.push({
       group: "Pages",
       label: view.label,
@@ -142,7 +143,14 @@ export function paletteEntries(lists: PaletteLists): readonly PaletteEntry[] {
       detail: visual.id,
       target: { path: pathOf({ page: "picture", id: visual.id }) },
     });
-  return [...entries, ...ACTIONS];
+  // A static export offers no sync and no page it leaves out (J-256, ruling 9).
+  return [...entries, ...ACTIONS].filter(
+    (entry) =>
+      !isStatic() ||
+      ("path" in entry.target
+        ? linkHeld(entry.target.path) !== null
+        : entry.target.action !== "sync"),
+  );
 }
 
 /**

@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
-import { join, posix, resolve } from "node:path";
+import { delimiter, dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parseInstallation } from "../src/core/installation.ts";
@@ -380,6 +380,15 @@ function runInstalledOffline() {
     chmodSync(garden, 0o755);
     const repo = join(scratch, "repo");
     mkdirSync(join(repo, ".git"), { recursive: true });
+    // The installed CLI's greenline home, never the person's, and the folder git stands in (J-248, ruling 16).
+    const home = join(scratch, "home");
+    const gitFolder = dirname(
+      execFileSync(process.platform === "win32" ? "where" : "which", ["git"], {
+        encoding: "utf8",
+      })
+        .split(/\r?\n/)[0]
+        .trim(),
+    );
     const environment = Object.fromEntries(
       Object.entries(process.env).filter(
         ([name]) => !/^(GREENLINE_|GARDEN_)/i.test(name) && !/^NODE_OPTIONS$/i.test(name),
@@ -390,7 +399,17 @@ function runInstalledOffline() {
       const result = spawnSync(
         process.execPath,
         ["--import", pathToFileURL(offline).href, cli, ...args],
-        { cwd: repo, encoding: "utf8", env: { ...environment, ...extra, PATH: bin } },
+        {
+          cwd: repo,
+          encoding: "utf8",
+          // A greenline home of the check's own, and git beside the stand-in garden for the store (J-248).
+          env: {
+            ...environment,
+            ...extra,
+            PATH: `${bin}${delimiter}${gitFolder}`,
+            GREENLINE_HOME: home,
+          },
+        },
       );
       assert.equal(
         result.status,
@@ -421,15 +440,14 @@ function runInstalledOffline() {
       JSON.parse(run("connectors", "list", "--json")).connectors.map((c) => c.state),
       ["disabled"],
     );
-    const workspaceManifest = JSON.parse(
-      readFileSync(join(repo, ".greenline/manifest.json"), "utf8"),
-    );
+    const workspaceManifest = JSON.parse(readFileSync(join(repo, ".greenline.json"), "utf8"));
     assert.deepEqual(
       workspaceManifest.connectors ?? {},
       {},
       "a fresh install enables no connector",
     );
-    const receipts = join(repo, ".greenline/ledger/receipts");
+    // The receipts move with the ledger into the checkout's records folder (J-249, ruling 18).
+    const receipts = join(disabled.recordsFolder, "ledger/receipts");
     assert(
       !existsSync(receipts) || readdirSync(receipts).length === 0,
       "a fresh install with garden disabled wrote a receipt",
@@ -493,7 +511,7 @@ function runEnabled(scratch, repo, run, setEnvironment, marks) {
   // A question's consultation: a request no change owns.
   const delivered = run("connectors", "call", "garden", "read", "--id", "example-rule");
   assert(delivered.includes(body), "the read's body did not reach the caller");
-  const receipts = join(repo, ".greenline/ledger/receipts");
+  const receipts = join(enabled.recordsFolder, "ledger/receipts");
   const files = existsSync(receipts) ? readdirSync(receipts) : [];
   assert.equal(files.length, 1, "the read did not leave exactly one receipt");
   const receipt = readFileSync(join(receipts, files[0]), "utf8");

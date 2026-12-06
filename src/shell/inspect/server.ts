@@ -1,12 +1,11 @@
 import type { CaptureLimit } from "../../core/interface-check.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { join } from "node:path";
-import { lstatSync, existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { parseJson } from "../../core/contract.ts";
 import { sha256Hex } from "../../commons/hash.ts";
-import { parseManifest, serializeManifest } from "../../core/manifest.ts";
+import { parseManifest, personalChoicesOf, serializeManifest } from "../../core/manifest.ts";
 import type { SkillChoices } from "../../core/connectors/registry.ts";
 import { parseDecisionDocument } from "../../core/root-statements.ts";
 import { withStanza } from "../../core/inspect.ts";
@@ -14,6 +13,7 @@ import { createNodeFileIo } from "../fs/io.ts";
 import { applyFilePlan } from "../fs/apply.ts";
 import { withWorkspaceWrite } from "../fs/workspace-write.ts";
 import { rosterOf } from "../repository-state.ts";
+import { savePersonalChoices, settingsFromText } from "../settings.ts";
 import type { Installation } from "../../core/installation.ts";
 import { runCommand } from "../cli/commands.ts";
 import type { CliEnvironment } from "../cli/command-environment.ts";
@@ -21,7 +21,6 @@ import type { CommandOutcome } from "../cli/command-outcome.ts";
 import { placeOf } from "./app/addresses.ts";
 import { CLIENT_ASSET, renderShellPage } from "./page.ts";
 import { readInstalledFile } from "./repository-read.ts";
-import type { DesignPick } from "../../core/design-pick.ts";
 import { captureAt, closeFromViewer, markFromViewer } from "./captures.ts";
 import { markedCaptures } from "../marks.ts";
 import { savePick } from "./interface.ts";
@@ -38,6 +37,9 @@ import {
 } from "./answers.ts";
 import { BuilderPool, buildHere, type Built } from "./builder.ts";
 import { DocumentReader, fsWatchSource, type Reading } from "./readers.ts";
+import { RECORDS } from "../../core/store.ts";
+import { saveToTwin, type SendStarter } from "./twin-save.ts";
+import { storePath, placeOf as practicePlace } from "../store.ts";
 
 export const INSPECT_DEFAULT_PORT = 7433;
 const settings = z
@@ -85,11 +87,8 @@ function save(
 ): { outcome: CommandOutcome } | { error: string; conflict?: boolean } {
   const io = createNodeFileIo();
   try {
-    const base = join(root, ".greenline");
-    if (
-      lstatSync(base).isSymbolicLink() ||
-      (existsSync(join(base, "tmp")) && lstatSync(join(base, "tmp")).isSymbolicLink())
-    )
+    const settings = storePath(root, "settings");
+    if (lstatSync(settings).isSymbolicLink())
       return { error: "Redirected policy writer is refused." };
   } catch {
     return { error: "Policy writer is unavailable." };
@@ -127,7 +126,7 @@ function save(
     let after: string;
     if (endpoint === "/api/manifest") {
       const write = settings.parse(json),
-        current = parseManifest(before, path);
+        current = settingsFromText(before);
       if (current._tag === "err") return { error: current.error.message };
       const next = {
         ...current.value,
@@ -140,9 +139,17 @@ function save(
         trials: write.trials ?? current.value.trials,
       };
       // The settings are checked against the installation's modes, as sync checks them.
-      const checked = parseManifest(serializeManifest(next), path, rosterOf(installation));
+      const checked = parseManifest(
+        serializeManifest(next),
+        path,
+        rosterOf(installation),
+        personalChoicesOf(next),
+      );
       if (checked._tag === "err") return { error: checked.error.message };
       after = serializeManifest(checked.value);
+      // Each setting is saved where it belongs: `proceed` in the person's settings, the rest in the project's (J-248, ruling 13).
+      const saved = savePersonalChoices(checked.value);
+      if (saved._tag === "err") return { error: saved.error.message };
     } else {
       const write = prose.parse(json);
       after = endpoint === "/api/rulings" ? withStanza(before, write.body) : write.body;
@@ -152,7 +159,7 @@ function save(
       }
     }
     if (before === after) return { outcome: { ok: true, effects: [], diagnostics: [] } };
-    const markerPath = ".greenline/policy-changes.json",
+    const markerPath = RECORDS.policyChanges,
       previous = readInstalledFile(root, io, markerPath);
     if (previous._tag === "err" && previous.error.step !== "absent")
       return { error: previous.error.message };
@@ -173,8 +180,8 @@ function save(
     };
     const written = applyFilePlan(
       [
-        { path: join(root, markerPath), content: JSON.stringify(next, null, 2) + "\n" },
-        { path: join(root, path), content: after },
+        { path: practicePlace(root, markerPath), content: JSON.stringify(next, null, 2) + "\n" },
+        { path: practicePlace(root, path), content: after },
       ],
       io,
     );
@@ -189,7 +196,6 @@ function send(
   status: number,
   body:
     | { error: string }
-    | { pick: DesignPick }
     | { captured: string | null; limit: string | null; detail: CaptureLimit | null },
 ): void {
   response.writeHead(status, {
@@ -219,9 +225,16 @@ function sendReading(request: IncomingMessage, response: ServerResponse, reading
   response.writeHead(200, headers);
   response.end(reading.body);
 }
-/** A write's answer with the settings as they now stand, read through the cache. */
-function sendWithState(response: ServerResponse, outcome: CommandOutcome, state: Reading): void {
-  sendJoined(response, { outcome: JSON.stringify(outcome), settings: state.body });
+/** A write's answer with the settings as they now stand, read through the cache, and the save to the twin where one ran. */
+function sendWithState(
+  response: ServerResponse,
+  outcome: CommandOutcome,
+  state: Reading,
+  twin?: string,
+): void {
+  const parts = { outcome: JSON.stringify(outcome), settings: state.body };
+  if (twin === undefined) sendJoined(response, parts);
+  else sendJoined(response, { ...parts, twin });
 }
 /** A write's answer of several parts, each already JSON text, as one object. */
 function sendJoined(response: ServerResponse, parts: Readonly<Record<string, string>>): void {
@@ -282,6 +295,12 @@ export interface InspectorOptions {
    * own next write.
    */
   readonly watch?: boolean;
+  /**
+   * How the send a save to the twin owes starts, detached, as `greenline
+   * save` starts it (J-256, ruling 15); `greenline inspect` gives the CLI's
+   * own, and another caller's server, a test's, starts none.
+   */
+  readonly start?: SendStarter | undefined;
 }
 
 /** A loopback inspector with explicit saves and sync; no guidance API requests. */
@@ -322,6 +341,8 @@ export function startInspector(
     reader.moveState();
     return reader.read("/api/settings", new URLSearchParams());
   };
+  /** The records folder's write saved on this checkout's twin at once (J-256, ruling 15), as JSON text for the answer. */
+  const toTwin = (): string => JSON.stringify(saveToTwin(root, env.installation, options.start));
   const server = createServer((request, response) => {
     void serve(request, response)
       .catch(() => {
@@ -406,7 +427,11 @@ export function startInspector(
     ) {
       const result = save(root, url.pathname, await readBody(request), env.installation);
       if ("error" in result) send(response, result.conflict ? 409 : 400, { error: result.error });
-      else sendWithState(response, result.outcome, await stateAfterWrite());
+      // The decisions book is the records folder's, so its save is on the twin at once; a settings save, the manifest's or the house rulings', commits nothing (ruling 15).
+      else if (url.pathname === "/api/policy" && result.outcome.effects.length > 0) {
+        const twin = toTwin();
+        sendWithState(response, result.outcome, await stateAfterWrite(), twin);
+      } else sendWithState(response, result.outcome, await stateAfterWrite());
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/pictures/delete") {
@@ -414,9 +439,14 @@ export function startInspector(
       if ("error" in result)
         send(response, result.conflict === true ? 409 : 400, { error: result.error });
       else {
+        const twin = toTwin();
         reader.moveState();
         const pictures = await reader.read("/api/pictures", new URLSearchParams());
-        sendJoined(response, { removed: JSON.stringify(result.removed), pictures: pictures.body });
+        sendJoined(response, {
+          removed: JSON.stringify(result.removed),
+          pictures: pictures.body,
+          twin,
+        });
       }
       return;
     }
@@ -446,9 +476,10 @@ export function startInspector(
       if (written.kind === "refused")
         send(response, written.conflict ? 409 : 400, { error: written.error });
       else {
+        const twin = toTwin();
         reader.moveState();
         const facing = await reader.read("/api/interface", new URLSearchParams());
-        sendJoined(response, { mark: JSON.stringify(written.mark), interface: facing.body });
+        sendJoined(response, { mark: JSON.stringify(written.mark), interface: facing.body, twin });
       }
       return;
     }
@@ -458,7 +489,7 @@ export function startInspector(
       const result = savePick(root, decodedPart(picked), await readBody(request));
       if (result.kind === "refused")
         send(response, result.conflict ? 409 : 400, { error: result.error });
-      else send(response, 200, { pick: result.pick });
+      else sendJoined(response, { pick: JSON.stringify(result.pick), twin: toTwin() });
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/sync") {

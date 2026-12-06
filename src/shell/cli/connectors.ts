@@ -1,4 +1,3 @@
-import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { parseGardenConfiguration } from "../../core/connectors/garden.ts";
 import {
@@ -8,11 +7,11 @@ import {
   enableConnector,
   type ConnectorStatus,
 } from "../../core/connectors/registry.ts";
-import { serializeManifest, type Manifest } from "../../core/manifest.ts";
+import type { Manifest } from "../../core/manifest.ts";
 import { renderProjection } from "../../core/render.ts";
 import { createNodeFileIo, type FileIo } from "../fs/io.ts";
 import { withWorkspaceWrite } from "../fs/workspace-write.ts";
-import { findGitRoot } from "../git.ts";
+import { findGitRoot, greenlineHome, homeInsideRepository } from "../store.ts";
 import { readRepositoryManifest, rosterOf } from "../repository-state.ts";
 import type { ConnectorsRequest } from "./args.ts";
 import { envRead, type CliEnvironment, type RepositoryEnvironment } from "./command-environment.ts";
@@ -25,6 +24,7 @@ import {
 } from "./command-outcome.ts";
 import { GL, diagnostic, effectSummary, noRepositoryMessage } from "./output.ts";
 import { reconcileWorkspace } from "./sync.ts";
+import { STORE } from "../../core/store.ts";
 
 /**
  * The `greenline connectors` operations (contract T2's greenline side).
@@ -38,7 +38,7 @@ import { reconcileWorkspace } from "./sync.ts";
 type ReportRequest = Extract<ConnectorsRequest, { readonly operation: "list" | "status" }>;
 type ChangeRequest = Extract<ConnectorsRequest, { readonly operation: "enable" | "disable" }>;
 
-const MANIFEST = ".greenline/manifest.json";
+const MANIFEST = STORE.settings;
 
 /** The workspace an operation acts on: its root, or the refusal that stops it before any read. */
 function workspaceRoot(cwd: string, io: FileIo): { root: string } | { refused: CommandOutcome } {
@@ -91,14 +91,13 @@ export function runConnectorsChange(request: ChangeRequest, env: CliEnvironment)
   const workspace = workspaceRoot(env.cwd, io);
   if ("refused" in workspace) return workspace.refused;
   const root = workspace.root;
-  // The writer lock and every write stay inside the repository.
-  if ([".greenline", ".greenline/tmp"].some((path) => isLink(join(root, path))))
+  // The check turned around (J-248, ruling 6): the home the executable's path is saved in, and the writer lock in the store's local folder, stand outside the repository.
+  if (homeInsideRepository(root))
     return fail([
       diagnostic(
         GL.repositoryStateInvalid,
         "error",
-        ".greenline and its tmp directory must remain inside the repository without redirection",
-        MANIFEST,
+        `the greenline home, ${greenlineHome()}, stands inside the repository; GREENLINE_HOME must name a folder outside it`,
       ),
     ]);
   const configuration =
@@ -109,13 +108,10 @@ export function runConnectorsChange(request: ChangeRequest, env: CliEnvironment)
     return fail([diagnostic(GL.connectorConfiguration, "error", configuration.error.message)]);
   const change = (): CommandOutcome => {
     const current = readRepositoryManifest(root, io, rosterOf(env.installation));
-    const bytes = io.read(join(root, MANIFEST));
     if (current._tag === "err")
       return fail(
         contractDiagnostics(GL.manifestInvalid, current.error.issues, current.error.source),
       );
-    if (bytes._tag === "err")
-      return fail([diagnostic(GL.ioFailure, "error", bytes.error.message, MANIFEST)]);
     const unchanged = connectorStatus(request.id, current.value.connectors);
     let next: Manifest;
     if (configuration === undefined) {
@@ -146,11 +142,7 @@ export function runConnectorsChange(request: ChangeRequest, env: CliEnvironment)
         .map((file) => file.path)
         .filter((path) => !after.has(path)),
     );
-    const outcome = reconcileWorkspace(root, io, env, request, {
-      manifest: next,
-      manifestChange: { next: serializeManifest(next), current: bytes.value },
-      retired,
-    });
+    const outcome = reconcileWorkspace(root, io, env, request, { manifest: next, retired });
     const reported =
       outcome.ok && !request.dryRun ? connectorStatus(request.id, next.connectors) : unchanged;
     return {
@@ -167,15 +159,6 @@ export function runConnectorsChange(request: ChangeRequest, env: CliEnvironment)
       ? written.value
       : fail([diagnostic(GL.repositoryStateInvalid, "error", written.error.message)]),
   );
-}
-
-/** Whether a path is a symbolic link; an absent path redirects nothing. */
-function isLink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 /** One connector as a listing names it. */

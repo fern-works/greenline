@@ -1,5 +1,5 @@
-/** `greenline init` on a workspace that already has its manifest: refused, never initialized again, and never through a redirected path. */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+/** `greenline init` on a workspace that already has its settings: refused while paired, never initialized again, and never through a redirected path. */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -34,34 +34,16 @@ function refusal(out: string) {
 it("refuses a plain init on an initialized workspace and leaves the manifest as it was", () => {
   const { root, run } = workspace();
   expect(run(["init", "--yes"]).code).toBe(0);
-  const before = readFileSync(join(root, ".greenline/manifest.json"), "utf8");
+  const before = readFileSync(join(root, ".greenline.json"), "utf8");
   const again = run(["init", "--yes", "--json"]);
   expect(again.code).toBe(1);
   expect(refusal(again.out)).toEqual([
     {
       code: "GL0124",
       severity: "error",
-      path: ".greenline/manifest.json",
+      path: ".greenline.json",
       message: expect.stringContaining("Workspace already initialized"),
     },
   ]);
-  expect(readFileSync(join(root, ".greenline/manifest.json"), "utf8")).toBe(before);
-});
-
-it("refuses an init whose write-lock directory is redirected outside the repository", () => {
-  const { root, run } = workspace();
-  expect(run(["init", "--yes"]).code).toBe(0);
-  const outside = mkdtempSync(join(tmpdir(), "gl-init-existing-outside-"));
-  roots.push(outside);
-  rmSync(join(root, ".greenline/tmp"), { recursive: true, force: true });
-  symlinkSync(outside, join(root, ".greenline/tmp"));
-  const refused = run(["init", "--yes", "--json"]);
-  expect(refused.code).toBe(1);
-  expect(refusal(refused.out)).toEqual([
-    expect.objectContaining({
-      code: "GL0124",
-      message:
-        "Manifest and write-lock paths must remain inside the repository without redirection.",
-    }),
-  ]);
+  expect(readFileSync(join(root, ".greenline.json"), "utf8")).toBe(before);
 });

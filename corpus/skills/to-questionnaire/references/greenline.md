@@ -4,4 +4,4 @@ This page holds where to-questionnaire's work lands in the workspace and the com
 
 ## Where its work lands
 
-The questionnaire is `.greenline/tmp/<id>/to-questionnaire-<slug>.md`, in the open change's working files.
+The questionnaire is `to-questionnaire-<slug>.md` in the open change's working folder.

@@ -12,8 +12,9 @@ import {
   GARDEN_SKILL,
   GARDEN_STDOUT_LIMIT_BYTES,
   GARDEN_SUMMARY,
-  gardenConfigurationSchema,
+  gardenEntrySchema,
   type GardenConfiguration,
+  type GardenEntry,
 } from "./garden.ts";
 
 /**
@@ -98,9 +99,18 @@ export function parseConnectorId(input: string): Result<ConnectorId, UnknownConn
   return id === undefined ? err(new UnknownConnector(input)) : ok(id);
 }
 
-/** The manifest's `connectors` grammar: registered ids only, each entry its connector's own. */
-export const connectorsSchema: z.ZodType<ConnectorsConfiguration> = z.strictObject(
-  { garden: gardenConfigurationSchema.optional() },
+/** The connectors as the project's settings hold them: each entry without the person's executable. */
+export interface ConnectorEntries {
+  readonly garden?: GardenEntry | undefined;
+}
+
+/**
+ * The project settings' `connectors` grammar: registered ids only, each
+ * entry its connector's own, the executable's path left to the person's
+ * settings (J-248, ruling 13).
+ */
+export const connectorsSchema: z.ZodType<ConnectorEntries> = z.strictObject(
+  { garden: gardenEntrySchema.optional() },
   {
     error: (issue) =>
       issue.code === "unrecognized_keys"
@@ -110,7 +120,7 @@ export const connectorsSchema: z.ZodType<ConnectorsConfiguration> = z.strictObje
 );
 
 /** Whether the manifest holds an entry for the connector. */
-function isConnectorEnabled(id: ConnectorId, connectors: ConnectorsConfiguration): boolean {
+function isConnectorEnabled(id: ConnectorId, connectors: ConnectorEntries): boolean {
   return connectors[id] !== undefined;
 }
 
@@ -122,7 +132,7 @@ function isConnectorEnabled(id: ConnectorId, connectors: ConnectorsConfiguration
  */
 export function connectorChoiceIssues(
   skills: SkillChoices,
-  connectors: ConnectorsConfiguration,
+  connectors: ConnectorEntries,
 ): readonly InvalidField[] {
   return CONNECTOR_IDS.flatMap((id) => {
     const { skill } = REGISTRY[id];

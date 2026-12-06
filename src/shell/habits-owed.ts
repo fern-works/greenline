@@ -38,23 +38,28 @@ import {
   type SessionNamings,
 } from "./skill-loads.ts";
 import { changeTouched } from "./visuals.ts";
+import { RECORDS, recordsPattern } from "../core/store.ts";
+import { openedInStore } from "./binder.ts";
+import { recordsGitAt, recordsHere, recordsRoot, localPath } from "./store.ts";
 
 /**
  * The skills a change owes and the situation its proposal answers, read in
  * a workspace (J-134 S3, J-176 S1; `../core/habits-owed.ts`): the request's
  * words from the owner's journaled messages before a change opens, and
- * from the record's why line and the messages of the sessions that loaded
- * for it once it opens; the classes of the files the change touched
- * and the hooks saw read or written; the step and the mode; the trigger
- * rows and the costs from the installation. A change's first code write is
- * noted once, `.greenline/tmp/<id>/first-code-write.json`, a working file
- * no commit carries, so the after-tool line comes at that write alone.
+ * from the messages of the sessions that loaded for it once it opens, the
+ * record's why line where the message that opened it is not journaled
+ * here (J-299); the classes of the
+ * files the change touched and the hooks saw read or written; the step and
+ * the mode; the trigger rows and the costs from the installation. A
+ * change's first code write is noted once, `first-code-write.json` in the
+ * change's working folder, a working file no commit carries, so the
+ * after-tool line comes at that write alone.
  */
 
 /** A record's text, empty where it stands nowhere. */
 function recordText(root: string, id: string): string {
   try {
-    return readFileSync(join(root, recordPath(id)), "utf8");
+    return readFileSync(join(recordsRoot(root), recordPath(id)), "utf8");
   } catch {
     return "";
   }
@@ -66,12 +71,17 @@ function restated(text: string): string {
 }
 
 /**
- * The words a change's request said (J-189 S1): its record's why line, and
- * the owner's own messages the hooks journaled that belong to the change,
- * from each session that named it or noted a load in it, a harness's
- * notice taken out and another change's request left to that change. A
- * session that named no change at all gives the change its loads went to
- * every message it journaled.
+ * The words a change's request said (J-189 S1, J-299 ruling 3): the
+ * owner's own messages the hooks journaled that belong to the change, from
+ * each session that named it or noted a load in it, a harness's notice
+ * taken out and another change's request left to that change; and the
+ * record's why line beside them where the owner's message that opened the
+ * change is not journaled on this machine, a change carried on from
+ * another, a clone without the journal or the hooks off, so a word only
+ * the agent's restatement holds owes nothing where the request was heard
+ * here and the request's words stand where it was not. A session that
+ * named no change at all gives the change its loads went to every message
+ * it journaled.
  * @param root the repository root
  * @param id the change
  * @returns the words, one text
@@ -98,7 +108,49 @@ function changeWords(root: string, id: string): string {
       };
     }),
   );
-  return [restated(recordText(root, id)), ...heard].join("\n");
+  const why = restated(recordText(root, id));
+  if (heard.length === 0) return why;
+  // The why line stands in for a request this machine never heard (J-299, ruling 3).
+  return openedHere(root, id) ? heard.join("\n") : [why, ...heard].join("\n");
+}
+
+/**
+ * Whether a change's record was ever saved, read by one git process in the
+ * records folder; undefined where git cannot say.
+ * @param root the repository root
+ * @param id the change
+ * @returns true where a commit added it
+ */
+function everSaved(root: string, id: string): boolean | undefined {
+  try {
+    return (
+      recordsGitAt(recordsRoot(root))
+        .text(["log", "--diff-filter=A", "--format=%H", "-1", "--", recordPath(id)], {
+          stdio: ["pipe", "pipe", "pipe"],
+        })
+        .trim() !== ""
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the owner's message that opened a change is journaled on this
+ * machine (J-299, ruling 3, read at verify): the change opened here, its
+ * record first saved open by a save of this store, as the openings' notes
+ * hold it, or never saved at all, the record written here and not yet
+ * carried anywhere. A change saved first on another machine and carried
+ * here is not opened here, whatever the clocks say, nor one whose history
+ * git cannot read.
+ * @param root the repository root
+ * @param id the change
+ * @returns true where it opened here
+ */
+function openedHere(root: string, id: string): boolean {
+  const here = recordsHere(root);
+  if (here !== undefined && openedInStore(here.store).has(id)) return true;
+  return everSaved(root, id) === false;
 }
 
 /** The words of a SKILL.md or a page, as the corpus counts them: runs of letters and digits. */
@@ -180,12 +232,14 @@ const SEEN = z.object({
   lists: z.array(z.string()).optional(),
 });
 
-/** The invariants start's list of a change, `.greenline/ledger/<id>/invariants.md` (J-195 S1). */
-const INVARIANTS_LIST = /^\.greenline\/ledger\/([^/]+)\/invariants\.md$/;
+/** The invariants start's list of a change, `ledger/<id>/invariants.md` (J-195 S1). */
+const INVARIANTS_LIST = new RegExp(
+  String.raw`^${recordsPattern("ledger")}/([^/]+)/invariants\.md$`,
+);
 
 /** The path of a change's invariants list, from the root. */
 function invariantsListPath(id: string): string {
-  return join(".greenline", "ledger", id, "invariants.md");
+  return join(RECORDS.ledger, id, "invariants.md");
 }
 
 function seenFile(root: string, session: string): string | undefined {
@@ -237,7 +291,7 @@ function invariantsFloorsOf(root: string, ids: readonly string[]): readonly Inva
   for (const id of new Set(ids)) {
     let text: string;
     try {
-      text = readFileSync(join(root, invariantsListPath(id)), "utf8");
+      text = readFileSync(join(recordsRoot(root), invariantsListPath(id)), "utf8");
     } catch {
       continue;
     }
@@ -508,7 +562,7 @@ function owedFromWords(input: OwedInput): string | undefined {
  * @returns whether this write is the change's first outside the homes
  */
 export function firstCodeWrite(root: string, id: string, at: string): boolean {
-  const path = join(root, ".greenline", "tmp", id, "first-code-write.json");
+  const path = localPath(root, "work", id, "first-code-write.json");
   if (existsSync(path)) return false;
   mkdirSync(dirname(path), { recursive: true });
   atomicWriteFile(path, `${JSON.stringify({ at })}\n`);

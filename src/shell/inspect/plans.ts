@@ -1,5 +1,7 @@
 import type { ContractParseFailed } from "../../core/contract.ts";
+import { originsOf } from "./origins.ts";
 import type { ParsedFile, PlanView } from "../../core/status.ts";
+import { recordsRoot } from "../store.ts";
 import { changeRef, planRef, ticketRef } from "./refs.ts";
 import { waitingOn } from "./waiting.ts";
 import type { PlanDocument, TicketProgress, TicketsFile } from "../../core/plan-documents.ts";
@@ -16,9 +18,10 @@ import { formOf, listedStatus } from "./ledger.ts";
 import { planHref, repositoryResolver } from "./links.ts";
 import { renderDocument } from "./markdown.ts";
 import { readShownFile, resolvesOutside } from "./repository-read.ts";
+import { RECORDS } from "../../core/store.ts";
 
 /*
- * The plans view's data: each plan directory under `.greenline/plans/` as
+ * The plans view's data: each plan directory under `plans/` as
  * `readChangesOnDisk` reads it (the tickets file parsed against the modes,
  * the other plan documents with their mark), each ticket's progress and the
  * ready frontier exactly as `greenline status` derives them, and the change
@@ -29,7 +32,7 @@ import { readShownFile, resolvesOutside } from "./repository-read.ts";
  * written, only derived.
  */
 
-const PLANS = ".greenline/plans";
+const PLANS = RECORDS.plans;
 const TICKETS = "tickets.md";
 const OUTSIDE = "it resolves outside the repository";
 /** The plan documents the work guide names, in the order a reader takes them; any other follows by name. */
@@ -63,7 +66,7 @@ function documentOrder(a: string, b: string): number {
 
 /** The plans, contained, the records naming them and the status derivations, read once for a request. */
 function readPlans(root: string, env: CliEnvironment) {
-  if (resolvesOutside(root, PLANS)) return { error: `the plans folder: ${OUTSIDE}` };
+  if (resolvesOutside(recordsRoot(root), PLANS)) return { error: `the plans folder: ${OUTSIDE}` };
   const disk = readChangesOnDisk(root, env.installation.modes);
   if (disk._tag === "err") return { error: issuesText(disk.error) };
   const plans = disk.value.plans.map((plan): ContainedPlan => {
@@ -143,6 +146,7 @@ const newest = (a: PlanRecord, b: PlanRecord): number => (a.id < b.id ? 1 : a.id
 export function plansList(root: string, env: CliEnvironment): PlansList {
   const read = readPlans(root, env);
   if ("error" in read) return { plans: [], unavailable: read.error, derived: false };
+  const origins = originsOf(root);
   return {
     plans: read.plans.map((plan): PlanListEntry => {
       const view = read.viewOf(plan);
@@ -181,6 +185,7 @@ export function plansList(root: string, env: CliEnvironment): PlansList {
           (tickets?._tag === "err"
             ? `${TICKETS} does not parse: ${issuesText(tickets.error)}`
             : null),
+        origin: origins.of([plan.path.endsWith("/") ? plan.path : `${plan.path}/`]),
       };
     }),
     unavailable: null,

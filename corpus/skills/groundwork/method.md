@@ -60,7 +60,7 @@ not an obligation to install a dependency or invent a service.
 Run the actual pinned tools and frozen dependency resolution as the check
 will use them, each recorded as a check, so the change's record keeps
 the facts of every run. Preserve failed runs and fix their causes. Commit a
-coherent result, each commit carrying the change's trailer, for the review
+coherent result, each commit carrying the change's trailer but on a personal install, for the review
 step at the depth its mode gives, then verify the change's acceptance against
 that result at the verify step's depth. Shared measurements are cited, not
 represented as separate runs.

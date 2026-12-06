@@ -17,6 +17,13 @@
       "path": "SKILL.md",
       "passages": [
         {
+          "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
           "passage": "taken",
           "source": "tjcages",
           "file": "progress-check/SKILL.md",
@@ -93,7 +100,7 @@
           "passage": "written",
           "text": "- **Persist a preference:** only when the owner asks for a lasting rule. The\n  greenline CLI installs this skill, so there is no install-globally mode here.",
           "kind": "home",
-          "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format .greenline/WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it. (carried from fold-2026-09-11; the word operator became owner where the copy names the workspace's person, and request owner became request holder (the internal refactor's step 1, ruling 10, 2026-09-12))",
+          "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it. (carried from fold-2026-09-11; the word operator became owner where the copy names the workspace's person, and request owner became request holder (the internal refactor's step 1, ruling 10, 2026-09-12))",
           "gist": "Preferences last the task; a lasting rule needs the owner's request",
           "join": "\n"
         },
@@ -183,14 +190,14 @@
           "passage": "written",
           "text": "## Persist a preference",
           "kind": "home",
-          "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format .greenline/WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it.",
+          "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it.",
           "gist": "A lasting reporting rule goes in the repository, never a machine-global file"
         },
         {
           "passage": "written",
           "text": "The greenline CLI installs this skill; there is no global installation step\nhere and no machine-global instruction write. A request to change how or how\noften you report is followed within the current task and saved nowhere.\nPersist a preference only when the owner asks for a lasting repository\nrule, as a house ruling in the repository's user-owned instruction home, in the\nformat the work guide defines. The next context reads that rule without\ndemanding a second confirmation.",
           "kind": "home",
-          "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format .greenline/WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it. (carried from fold-2026-09-11; the word operator became owner where the copy names the workspace's person, and request owner became request holder (the internal refactor's step 1, ruling 10, 2026-09-12)) Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+          "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it. (carried from fold-2026-09-11; the word operator became owner where the copy names the workspace's person, and request owner became request holder (the internal refactor's step 1, ruling 10, 2026-09-12)) Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
           "gist": "Preferences last the task; a lasting rule needs the owner's request"
         }
       ]
@@ -334,7 +341,7 @@
           "passage": "written",
           "text": "## 5. Installation and persistence",
           "kind": "home",
-          "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format .greenline/WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it.",
+          "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it.",
           "gist": "A lasting reporting rule goes in the repository, never a machine-global file"
         },
         {
@@ -424,7 +431,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe checks a change recorded are those `greenline check` wrote. A house ruling follows the format the work guide, `.greenline/WORK.md`, defines.",
+          "text": "## Where its work lands\n\nThe checks a change recorded are those `greenline check` wrote. A house ruling follows the format the work guide, `WORK.md` beside the skills, defines.",
           "kind": "home",
           "reason": "progress-check's mechanics: the recorder and the work guide whose format a house ruling follows, held apart since J-93 S2.",
           "gist": "The recorder and the work guide's ruling format"
@@ -440,7 +447,7 @@
       "file": "progress-check/SKILL.md",
       "segment": "dd6d61be711d",
       "kind": "home",
-      "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format .greenline/WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it. (carried from fold-2026-09-11; the word operator became owner where the copy names the workspace's person, and request owner became request holder (the internal refactor's step 1, ruling 10, 2026-09-12))",
+      "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it. (carried from fold-2026-09-11; the word operator became owner where the copy names the workspace's person, and request owner became request holder (the internal refactor's step 1, ruling 10, 2026-09-12))",
       "gist": "Preferences last the task; a lasting rule needs the owner's request"
     },
     {
@@ -460,7 +467,7 @@
       "file": "progress-check/SKILL.md",
       "segment": "ae16e53c56d5",
       "kind": "home",
-      "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format .greenline/WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it.",
+      "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it.",
       "gist": "A lasting reporting rule goes in the repository, never a machine-global file"
     },
     {
@@ -468,7 +475,7 @@
       "file": "progress-check/SKILL.md",
       "segment": "52004144f78f",
       "kind": "home",
-      "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format .greenline/WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it. (carried from fold-2026-09-11; the word operator became owner where the copy names the workspace's person, and request owner became request holder (the internal refactor's step 1, ruling 10, 2026-09-12))",
+      "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it. (carried from fold-2026-09-11; the word operator became owner where the copy names the workspace's person, and request owner became request holder (the internal refactor's step 1, ruling 10, 2026-09-12))",
       "gist": "Preferences last the task; a lasting rule needs the owner's request"
     },
     {
@@ -556,7 +563,7 @@
       "file": "progress-check/METHODOLOGY.md",
       "segment": "735e74f6fc1e",
       "kind": "home",
-      "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format .greenline/WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it.",
+      "reason": "A reporting preference is followed within the current task and saved nowhere; a lasting rule is recorded only on the operator's request as a house ruling in the repository's user-owned instruction home in the format WORK.md defines, never in a machine-global instruction file, and the next context reads it without a second confirmation; the section that described the global install (SKILL.md and METHODOLOGY.md section 5) now carries this rule under a heading that names it.",
       "gist": "A lasting reporting rule goes in the repository, never a machine-global file"
     },
     {

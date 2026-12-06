@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Result } from "../commons/result.ts";
-import { contractFailure, type ContractParseFailed } from "../core/contract.ts";
+import { z } from "zod";
+import { contractFailure, parseJson, type ContractParseFailed } from "../core/contract.ts";
 import { buildInstallation, parseInstallation, type Installation } from "../core/installation.ts";
 import { parseTriggers, type Triggers } from "../core/habits-owed.ts";
-import { parseModes } from "../core/modes.ts";
+import { modesOf, parseModes, type ModesDefinition } from "../core/modes.ts";
 import { loadCorpus, loadCorpusIntents, loadLedgerGuide, loadSourcePins } from "./corpus.ts";
 
 /** Compile only governed skill compositions and shared runtime instructions. */
@@ -62,6 +63,31 @@ export function compileInstallation(root: string): Result<Installation, Contract
     return contractFailure(root, [
       { path: "runtime", message: "Runtime instructions are unavailable." },
     ]);
+  }
+}
+
+/** An installation payload read for its modes alone. */
+const withModes = z.looseObject({ modes: z.json() });
+
+/**
+ * The modes definition alone from the installation asset, its JSON read and
+ * the definition's own schema checked, the rest of the installation left
+ * unbuilt: for a command that needs the line and nothing else, as a save's
+ * claims do (J-249, the save's budget).
+ * @param directory the folder holding `installation.json`
+ * @returns the definition, or undefined where it cannot be read
+ */
+export function loadModes(directory: string): ModesDefinition | undefined {
+  const path = join(directory, "installation.json");
+  try {
+    // The payload's modes alone, its JSON parsed at this boundary; the definition's own schema reads it below.
+    const payload = withModes.safeParse(parseJson(readFileSync(path, "utf8")));
+    const modes = payload.success ? payload.data.modes : undefined;
+    if (modes === undefined) return undefined;
+    const read = modesOf(modes, `${path}#modes`);
+    return read._tag === "ok" ? read.value : undefined;
+  } catch {
+    return undefined;
   }
 }
 

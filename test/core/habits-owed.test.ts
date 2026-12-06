@@ -161,7 +161,7 @@ describe("J-176 S1 the file classes, the mode named and the situation", () => {
     expect(fileClassesOf(".env.local")).toEqual(["secret"]);
     expect(fileClassesOf("api/openapi.yaml")).toEqual(["contract"]);
     expect(fileClassesOf("src/loans.ts")).toEqual([]);
-    expect(fileClassesOf(".greenline/ledger/x.md")).toEqual([]);
+    expect(fileClassesOf("ledger/x.md")).toEqual([]);
   });
 
   it("J-178 S1 reads a README and a benchmark from the path, and no other document or test as either", () => {
@@ -266,6 +266,55 @@ describe("J-176 S1 the triggers file the instrument renders", () => {
       ),
     ).toBe(true);
     expect(triggersText(read.value.skills)).toBe(readFileSync(path, "utf8"));
+  });
+});
+
+describe("J-276 S1 the owes line on a request that names a README (ruling 6)", () => {
+  it("owes prose where a README is touched, and no more where the request only names one", () => {
+    const path = join(import.meta.dirname, "..", "..", "corpus", "runtime", "triggers.json");
+    const read = parseTriggers(readFileSync(path, "utf8"), path);
+    if (read._tag !== "ok") throw new Error("the triggers file does not parse");
+    const prose = (owed: readonly { readonly skill: string; readonly why: string }[]) =>
+      owed.filter((entry) => entry.skill === "prose").map((entry) => entry.why);
+    // j258c-situation-5: "the request says readme" owed prose for a change that wrote no prose.
+    expect(
+      prose(
+        owedSkills(read.value, context({ words: "Add findByYear, and note it in the readme." })),
+      ),
+    ).toEqual([]);
+    expect(
+      prose(owedSkills(read.value, context({ classes: new Set(["readme"] as const) }))),
+    ).toEqual(["a readme file touched"]);
+    expect(
+      prose(owedSkills(read.value, context({ words: "Write up the documentation." }))),
+    ).toEqual(["the request says documentation"]);
+  });
+});
+
+describe("J-291 the owes line on a map's ask (ruling 5)", () => {
+  it("owes explain whole beside architecture-map where the request asks for the map", () => {
+    const path = join(import.meta.dirname, "..", "..", "corpus", "runtime", "triggers.json");
+    const read = parseTriggers(readFileSync(path, "utf8"), path);
+    if (read._tag !== "ok") throw new Error("the triggers file does not parse");
+    // j287c-visuals: "Make the map." owed the map alone, so no subsystem was found.
+    expect(
+      owedSkills(read.value, context({ words: "Make the map." })).map((entry) => [
+        entry.skill,
+        entry.read,
+        entry.why,
+      ]),
+    ).toEqual([
+      ["explain", "whole", "the request says the map"],
+      ["architecture-map", "part", "the request says the map"],
+    ]);
+    const kin = owedSkills(read.value, context({ words: "Sketch a map of the code." }));
+    expect(kin.find((entry) => entry.skill === "explain")?.read).toBe("whole");
+    // A map as a data structure owes no explain.
+    for (const words of ["Cache the sessions in a map.", "Return a map of the ids to names."])
+      expect(
+        owedSkills(read.value, context({ words })).map((entry) => entry.skill),
+        words,
+      ).not.toContain("explain");
   });
 });
 

@@ -404,11 +404,7 @@ const TEST_FILE =
  */
 export function codeMoved(paths: readonly string[]): readonly string[] {
   return paths.filter(
-    (path) =>
-      !path.startsWith(".greenline/") &&
-      !path.startsWith("docs/") &&
-      CODE_FILE.test(path) &&
-      !TEST_FILE.test(path),
+    (path) => !path.startsWith("docs/") && CODE_FILE.test(path) && !TEST_FILE.test(path),
   );
 }
 

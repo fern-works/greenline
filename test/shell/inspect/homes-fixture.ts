@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { at } from "../../helpers/records.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -16,9 +17,9 @@ import { RecordingWriter } from "../../helpers/writer.ts";
  */
 
 export const VERSION = "0.1.0";
-export const PLAN = "004-search";
-export const DRAFT_PLAN = "005-later";
-export const BROKEN_PLAN = "006-broken";
+export const PLAN = "2026-10-04-search";
+export const DRAFT_PLAN = "2026-10-05-later";
+export const BROKEN_PLAN = "2026-10-06-broken";
 export const PLANNING = "2026-10-10-search";
 export const DONE_TICKET = "2026-10-11-index";
 export const OVERRIDDEN_TICKET = "2026-10-12-ranking";
@@ -129,7 +130,7 @@ const decisions = [
   "",
   "## API",
   "",
-  "The owner settled TypeScript for the API; [the record](../docs/adr/0001-typescript.md) holds the reasons.",
+  "The owner settled TypeScript for the API; [the record](docs/adr/0001-typescript.md) holds the reasons.",
   "",
   "```greenline-roots",
   JSON.stringify(
@@ -188,8 +189,8 @@ export function homesWorkspace(homes = true): HomesWorkspace {
       { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     ).trim();
   const write = (path: string, text: string): void => {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
+    mkdirSync(dirname(at(root, path)), { recursive: true });
+    writeFileSync(at(root, path), text);
   };
   mkdirSync(join(root, ".git"));
   const writer = new RecordingWriter();
@@ -202,10 +203,10 @@ export function homesWorkspace(homes = true): HomesWorkspace {
   if (runCli(["init", "--yes"], writer.writer, VERSION, env) !== 0) throw new Error(writer.err);
   rmSync(join(root, ".git"), { recursive: true });
   git("init", "--quiet");
-  for (const [id, text] of Object.entries(records)) write(`.greenline/ledger/${id}.md`, text);
-  write(`.greenline/plans/${PLAN}/tickets.md`, tickets);
+  for (const [id, text] of Object.entries(records)) write(`ledger/${id}.md`, text);
+  write(`plans/${PLAN}/tickets.md`, tickets);
   write(
-    `.greenline/plans/${PLAN}/spec.md`,
+    `plans/${PLAN}/spec.md`,
     [
       ...front(["status: complete"]),
       "# Search",
@@ -219,11 +220,11 @@ export function homesWorkspace(homes = true): HomesWorkspace {
     ].join("\n"),
   );
   write(
-    `.greenline/plans/${PLAN}/decisions.md`,
+    `plans/${PLAN}/decisions.md`,
     [...front(["status: draft"]), "# Decisions", "", "The index lives in memory.", ""].join("\n"),
   );
   write(
-    `.greenline/plans/${DRAFT_PLAN}/tickets.md`,
+    `plans/${DRAFT_PLAN}/tickets.md`,
     [
       ...front(["status: draft"]),
       "## T1",
@@ -238,7 +239,7 @@ export function homesWorkspace(homes = true): HomesWorkspace {
     ].join("\n"),
   );
   write(
-    `.greenline/plans/${BROKEN_PLAN}/tickets.md`,
+    `plans/${BROKEN_PLAN}/tickets.md`,
     [
       ...front(["status: complete"]),
       "## T1",
@@ -249,7 +250,7 @@ export function homesWorkspace(homes = true): HomesWorkspace {
     ].join("\n"),
   );
   if (homes) {
-    write(".greenline/DECISIONS.md", decisions);
+    write("DECISIONS.md", decisions);
     write(
       "docs/adr/0001-typescript.md",
       [
@@ -288,7 +289,7 @@ export function homesWorkspace(homes = true): HomesWorkspace {
         "",
         "## Ticket",
         "",
-        "One entry of a plan's `tickets.md`; see [the decisions](.greenline/DECISIONS.md#storage).",
+        "One entry of a plan's `tickets.md`; see [the decisions](DECISIONS.md#storage).",
         "",
       ].join("\n"),
     );

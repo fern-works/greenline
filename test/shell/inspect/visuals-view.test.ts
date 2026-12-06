@@ -5,10 +5,9 @@
  * bands and pages; the drift on the Now desk; the change's links; and the
  * view's one write, the delete, refused on a stale revision.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isJsonObject, parseJson } from "../../../src/core/contract.ts";
 import { parseInspectorDocument } from "../../../src/core/inspector/contract.ts";
@@ -23,6 +22,7 @@ import {
   VISUAL_POLICY,
 } from "../../../src/shell/inspect/visuals.ts";
 import { CHANGE, OLDER, visualsWorkspace, type VisualsWorkspace } from "./visuals-fixture.ts";
+import { execGit, recordsAt } from "../../helpers/records.ts";
 
 let space: VisualsWorkspace | undefined;
 let handle: InspectorHandle | undefined;
@@ -68,7 +68,7 @@ describe("J-110 S2 the Visuals view's documents", () => {
     const drawing = list.pictures.items[2];
     expect(drawing?.commitsSince).toBe(1);
     expect(drawing?.file).toEqual({
-      path: `.greenline/visuals/${CHANGE}/request-path.svg`,
+      path: `visuals/${CHANGE}/request-path.svg`,
       kind: "svg",
     });
     expect(list.pictures.items[3]?.commitsSince).toBeNull();
@@ -159,7 +159,7 @@ describe("J-147 S5 the atlas's empty state, the documents and the refreshes, no 
     expect(atlas.standing).toEqual({
       pages: 2,
       major: "1 of the atlas's 2 pages drift",
-      mapBehind: 1,
+      map: "drifting",
     });
     expect(atlas.documents.items).toEqual([
       expect.objectContaining({
@@ -167,7 +167,6 @@ describe("J-147 S5 the atlas's empty state, the documents and the refreshes, no 
         author: "owner",
         files: ["src/cache.ts"],
         tier: "drifting",
-        commitsSince: 1,
       }),
     ]);
     expect(atlas.refreshes).toEqual([
@@ -191,9 +190,9 @@ describe("J-147 S5 the atlas's empty state, the documents and the refreshes, no 
     // A plain repository with no visual home: the document is read straight from the builder, no server.
     const bare = mkdtempSync(join(tmpdir(), "greenline-atlas-empty-"));
     try {
-      execFileSync("git", ["init", "--quiet"], { cwd: bare });
+      execGit("git", ["init", "--quiet"], { cwd: bare });
       const atlas = atlasDocument(bare);
-      expect(atlas.standing).toEqual({ pages: 0, major: null, mapBehind: null });
+      expect(atlas.standing).toEqual({ pages: 0, major: null, map: null });
       expect(atlas.documents).toEqual({ available: true, items: [] });
     } finally {
       rmSync(bare, { recursive: true, force: true });
@@ -202,7 +201,7 @@ describe("J-147 S5 the atlas's empty state, the documents and the refreshes, no 
 
   it("draws the empty state as the owner's ask, and a major change as a fact", () => {
     const words = (node: ComponentChild): string => JSON.stringify(node);
-    const empty = words(AtlasEmpty({ standing: { pages: 0, major: null, mapBehind: null } }));
+    const empty = words(AtlasEmpty({ standing: { pages: 0, major: null, map: null } }));
     // Named Atlas, so the Maps tab's "No map yet" is never the atlas's (J-221 S1).
     expect(empty).toContain("No atlas yet.");
     expect(empty).not.toContain("No map yet.");
@@ -215,7 +214,7 @@ describe("J-147 S5 the atlas's empty state, the documents and the refreshes, no 
           standing: {
             pages: 0,
             major: "a new top-level module, billing/, holds code",
-            mapBehind: null,
+            map: null,
           },
         }),
       ),
@@ -225,7 +224,7 @@ describe("J-147 S5 the atlas's empty state, the documents and the refreshes, no 
   it("lists a record's refreshes on its change's page", async () => {
     if (space === undefined) throw new Error("no workspace");
     writeFileSync(
-      join(space.root, `.greenline/ledger/${CHANGE}.md`),
+      recordsAt(space.root, `ledger/${CHANGE}.md`),
       [
         "---",
         "mode: quick",
@@ -249,7 +248,7 @@ describe("J-147 S5 the atlas's empty state, the documents and the refreshes, no 
         { by: "explain", pages: "http, map", cost: "one agent, four minutes" },
       ]);
     } finally {
-      rmSync(join(space.root, `.greenline/ledger/${CHANGE}.md`), { force: true });
+      rmSync(recordsAt(space.root, `ledger/${CHANGE}.md`), { force: true });
     }
   });
 });
@@ -277,13 +276,11 @@ describe("J-110 S2 the delete, the view's one write", () => {
     if (read.kind !== "picture") throw new Error("not a visual");
     const done = await remove({ id, expectedRevision: read.picture.revision });
     expect(done.status).toBe(200);
-    expect(existsSync(join(root, `.greenline/visuals/${CHANGE}/request-path.svg`))).toBe(false);
-    expect(existsSync(join(root, `.greenline/visuals/${CHANGE}/request-path.visual.json`))).toBe(
-      false,
-    );
+    expect(existsSync(recordsAt(root, `visuals/${CHANGE}/request-path.svg`))).toBe(false);
+    expect(existsSync(recordsAt(root, `visuals/${CHANGE}/request-path.visual.json`))).toBe(false);
     expect((await fetch(url(`api/pictures/${id}`))).status).toBe(404);
     expect((await remove({ id, expectedRevision: read.picture.revision })).status).toBe(409);
-    const links = readFileSync(join(root, `.greenline/ledger/${CHANGE}/visuals.json`), "utf8");
+    const links = readFileSync(recordsAt(root, `ledger/${CHANGE}/visuals.json`), "utf8");
     expect(links).toContain('"generatedBy": "greenline inspect"');
     expect(links).not.toContain("request-path");
   });
@@ -304,7 +301,7 @@ describe("J-129 S6 the visual's maker on the view", () => {
     const before = await document("api/pictures/map/architecture");
     if (before.kind !== "picture") throw new Error("no visual");
     expect(before.picture.madeBy).toBeNull();
-    const path = join(space.root, ".greenline/visuals/map/architecture.visual.json");
+    const path = recordsAt(space.root, "visuals/map/architecture.visual.json");
     writeFileSync(path, manifestWithMaker(readFileSync(path, "utf8"), "session") ?? "");
     const after = await document("api/pictures/map/architecture");
     if (after.kind !== "picture") throw new Error("no visual");
@@ -320,7 +317,7 @@ describe("J-144 S7 the picture page embeds every kept visual as its raw route se
   /** Plants the looks page and its manifest, so each test of this block stands alone. */
   const plantLooks = (): string => {
     if (space === undefined) throw new Error("no workspace");
-    const folder = join(space.root, ".greenline", "visuals", CHANGE);
+    const folder = recordsAt(space.root, "visuals", CHANGE);
     writeFileSync(join(folder, "looks.html"), LOOKS);
     writeFileSync(
       join(folder, "looks.visual.json"),
@@ -340,7 +337,7 @@ describe("J-144 S7 the picture page embeds every kept visual as its raw route se
     const page = await document(`api/pictures/${CHANGE}/looks`);
     if (page.kind !== "picture") throw new Error("not a visual");
     expect(page.picture.file).toEqual({
-      path: `.greenline/visuals/${CHANGE}/looks.html`,
+      path: `visuals/${CHANGE}/looks.html`,
       kind: "html",
     });
     // A capture runs nothing of the owner's page, by the route's own policy.
@@ -375,7 +372,7 @@ describe("J-204 S1 the picture's card shows its brief's question and finish", ()
     const before = await document(`api/pictures/${OLDER}/login-states`);
     if (before.kind !== "picture") throw new Error("no visual");
     expect([before.picture.question, before.picture.finish]).toEqual([null, null]);
-    const path = join(space.root, `.greenline/visuals/${OLDER}/login-states.visual.json`);
+    const path = recordsAt(space.root, `visuals/${OLDER}/login-states.visual.json`);
     const fields = parseJson(readFileSync(path, "utf8"));
     if (fields === undefined || !isJsonObject(fields)) throw new Error("no manifest");
     const brief = {

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { Result } from "../commons/result.ts";
-import { CHANGE_ID } from "./change.ts";
 import {
   contractFailure,
   contractOk,
@@ -10,9 +9,11 @@ import {
   type ContractParseFailed,
 } from "./contract.ts";
 import type { Tier } from "./inspector/documents.ts";
+import { STAMPED_FIELDS, type Stamped } from "./pages.ts";
+import { CHANGE_ID, CHANGE_ID_SOURCE, RECORDS } from "./store.ts";
 
 /**
- * The visual home, `.greenline/visuals/` (`docs/SPEC.md` §3; the visual
+ * The visual home, `visuals/` (`docs/SPEC.md` §3; the visual
  * system, `workshop/components/visual-system.md`): every durable picture
  * the practice keeps, a change's under its id, the architecture map under
  * `map/`, the atlas's subsystem journeys under `subsystems/<name>/`. Beside
@@ -24,7 +25,7 @@ import type { Tier } from "./inspector/documents.ts";
  */
 
 /** The home of every durable visual, from the repository root. */
-export const VISUALS_HOME = ".greenline/visuals";
+export const VISUALS_HOME: string = RECORDS.visuals;
 
 /** The folder of the captures the owner takes from the viewer while no change is open (J-124 S1). */
 export const INTERFACE_VISUALS = "interface";
@@ -45,7 +46,7 @@ export type VisualExtension = (typeof VISUAL_EXTENSIONS)[number];
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** A change's picture's id, `<change>/<slug>`, as a remake's `replaces` names it (J-227 S1). */
-const CHANGE_PICTURE = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const CHANGE_PICTURE = new RegExp(`^${CHANGE_ID_SOURCE}/[a-z0-9]+(?:-[a-z0-9]+)*$`);
 
 /** A repository path a manifest may cover: relative, `/`-separated, never leaving the root, a trailing `/` naming a directory. */
 const COVERED = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[^\0\\]+$/;
@@ -86,6 +87,7 @@ const manifestSchema = z
     replaces: z.string().regex(CHANGE_PICTURE, "a change's picture, as <change>/<slug>").optional(),
     brief: briefSchema.optional(),
     reaches: z.array(z.string().regex(/^https?:\/\//, "an http or https address")).optional(),
+    ...STAMPED_FIELDS,
     capture: z
       .object({
         address: z.string().regex(/^\//, "a address starts with '/'"),
@@ -182,6 +184,19 @@ export interface DrawingEvent {
   readonly command: string | null;
   /** The paths a write tool wrote, from the root, none for any other tool. */
   readonly written: readonly string[];
+  /**
+   * The visual files under the change's pictures folder the tool wrote,
+   * each with the digest of the bytes it left (J-292, ruling 2): empty for a
+   * shell command the hooks read and found wrote none there, undefined
+   * where they did not read it.
+   */
+  readonly drawn?: readonly DrawnFile[] | undefined;
+}
+
+/** A visual file a tool wrote, keyed as the keep keys a picture, and the digest of the bytes the write left. */
+export interface DrawnFile {
+  readonly path: string;
+  readonly digest: string;
 }
 
 /** How far a file's time may stand outside its command's run and still be its write, in milliseconds. */
@@ -196,50 +211,74 @@ const WRITE_SLACK_MS = 2000;
  * fresh agent's write makes the picture the agent's, and the session's the
  * session's. A shell command that names the file outside the file's time
  * wrote nothing of it, such as the session's own keep refused a moment
- * before (J-198 S1, j196t-conduct-empty finding 2). Where the hooks logged
- * no write of the file, or nothing for the change, a harness without them,
- * there are no facts, and the manifest names no maker.
+ * before (J-198 S1, j196t-conduct-empty finding 2). For a picture under
+ * the change's pictures folder, whose writes the hooks log with the digest
+ * of the bytes each left, a command the hooks read wrote the file exactly
+ * where its log names it, whatever the file's time, and a write that leaves
+ * the bytes as an earlier write made them keeps that earlier write's maker,
+ * so the maker of the write that made the kept bytes stands (J-292, ruling
+ * 2, j287c-visuals finding 3). Where the
+ * hooks logged no write of the file, or nothing for the change, a harness
+ * without them, there are no facts, and the manifest names no maker.
  * @param source the picture's file, from the root, `/`-separated
  * @param modifiedMs the file's modification time
  * @param events the change's logged events, oldest first
+ * @param digested whether the file lies under the change's pictures folder, whose writes the hooks log with their digests
  * @returns the maker, or undefined where no logged write of the file stands
  */
 export function pictureMaker(
   source: string,
   modifiedMs: number,
   events: readonly DrawingEvent[],
+  digested = false,
 ): VisualMaker | undefined {
   if (events.length === 0) return undefined;
   const name = source.slice(source.lastIndexOf("/") + 1);
   const started = new Map<string, number>();
-  let last:
-    | { readonly agent: string | null; readonly named: boolean; readonly at: number }
-    | undefined;
+  type Holder = { readonly agent: string | null; readonly named: boolean; readonly at: number };
+  let last: Holder | undefined;
+  // Each digest of the file's bytes with the write that first made them (J-292, ruling 2).
+  const makers = new Map<string, Holder>();
   for (const event of events) {
     const at = Date.parse(event.at);
     if (Number.isNaN(at)) continue;
     if (event.kind === "before-tool" && event.call !== null) started.set(event.call, at);
     if (event.kind !== "after-tool") continue;
+    const digest = event.drawn?.find((file) => file.path === source)?.digest;
     const wrote = event.written.includes(source);
     const from = event.call === null ? undefined : started.get(event.call);
+    // A command the hooks read for the pictures it wrote wrote the file exactly where its log names it, whatever the file's time (J-292, ruling 2).
+    const read = digested && event.drawn !== undefined;
     const during =
       event.command !== null &&
-      modifiedMs >= (from ?? at) - WRITE_SLACK_MS &&
-      modifiedMs <= at + WRITE_SLACK_MS;
+      (read
+        ? digest !== undefined
+        : modifiedMs >= (from ?? at) - WRITE_SLACK_MS && modifiedMs <= at + WRITE_SLACK_MS);
     // A command that names the file is its write only while its run holds the file's time.
     const named = during && event.command.includes(name);
     if (!wrote && !during) continue;
+    // A write that leaves the bytes as an earlier write made them keeps that write's maker (J-292, ruling 2).
+    const earlier = digest === undefined ? undefined : makers.get(digest);
+    if (earlier !== undefined) {
+      last = earlier;
+      continue;
+    }
     // A write that names the file outranks a run that only holds its time.
     const strong = wrote || named;
     if (last === undefined || strong || !last.named)
       last = { agent: event.agent, named: strong, at };
+    if (digest !== undefined) makers.set(digest, last);
   }
   if (last === undefined) return undefined;
   return last.agent === null ? "session" : "agent";
 }
 
-/** A visual's manifest, as its maker wrote it. */
-export interface VisualManifest {
+/**
+ * A visual's manifest, as its maker wrote it. The map's and a journey's
+ * carry the stamp of the content they cover (J-253, ruling 13), and their
+ * staleness reads it; a change's picture keeps its commit's arithmetic.
+ */
+export interface VisualManifest extends Stamped {
   readonly schema: typeof VISUAL_SCHEMA;
   readonly title: string;
   /** The kind of picture, such as `sequence`, `state`, `map`, `journey` or `figure`. */
@@ -305,9 +344,9 @@ export interface PictureBrief {
   readonly reader: string;
 }
 
-/** A brief's file beside the picture its skill draws: `.greenline/tmp/<id>/pictures/<slug>.brief.md`. */
-export function briefPath(change: string, slug: string): string {
-  return `.greenline/tmp/${change}/pictures/${slug}.brief.md`;
+/** A brief's file beside the picture its skill draws, by its path in the change's working folder: `pictures/<slug>.brief.md`. */
+export function briefPath(slug: string): string {
+  return `pictures/${slug}.brief.md`;
 }
 
 /** The brief's fields, in its file's order. */
@@ -476,11 +515,11 @@ export interface ChangeVisualLink {
   readonly manifest: string;
 }
 
-/** The links file's name in the change's folder, `.greenline/ledger/<id>/`. */
+/** The links file's name in the change's folder, `ledger/<id>/`. */
 export const LINKS_FILE = "visuals.json";
 
 /**
- * A change's links file, `.greenline/ledger/<id>/visuals.json`: the visuals
+ * A change's links file, `ledger/<id>/visuals.json`: the visuals
  * its folder in the home holds, in id order, opening with its `generatedBy`
  * key, the command that wrote it, as every generated JSON file beside a
  * record does.
@@ -502,119 +541,107 @@ export function linksFileText(
 export type LinksWriter = "greenline event" | "greenline inspect";
 
 /**
- * The documents index (J-147 S1; the register's row of 2026-10-28 on the
- * documents' drift): the repository's own documents, a README or a page
- * under `docs/`, each with the files it covers, read by the visuals' own
- * arithmetic, so a document drifts as an atlas page does. The `explain`
- * start seeds it at discovery from the top level and `docs/`, and the event
- * hook keeps a listed document's commit when a change writes it. A document
+ * The documents (J-147 S1; J-253, ruling 13): the repository's own
+ * documents, a README or a page under `docs/`, one file for each under
+ * `visuals/documents/`, at the document's own path with `.json` after it.
+ * Each names its author, the files it covers and the change that kept it,
+ * and greenline stamps the content of those files beside the blob of the
+ * document itself (`src/core/pages.ts`), so a document drifts as an atlas
+ * page does and is stamped again once a commit changes it. The `explain`
+ * start seeds them at discovery from the top level and `docs/`. A document
  * the owner wrote is offered for its refresh and never rewritten unasked.
  */
-export const DOCUMENTS_INDEX: string = `${VISUALS_HOME}/documents.json`;
+export const DOCUMENTS_HOME: string = `${VISUALS_HOME}/documents`;
 
-/** The documents index's schema identifier. */
-export const DOCUMENTS_SCHEMA = "greenline.documents/v1";
+/** A document's entry's schema identifier. */
+const DOCUMENT_SCHEMA = "greenline.document/v1";
 
 /** Who wrote a document: the practice, which may refresh it at a close, or the owner, whose page is only offered. */
 export type DocumentAuthor = "practice" | "owner";
 
 const documentSchema = z
   .object({
-    path: z.string().regex(COVERED, "a path inside the repository"),
+    schema: z.literal(DOCUMENT_SCHEMA),
     author: z.enum(["practice", "owner"]),
     files: z.array(z.string().regex(COVERED, "a path inside the repository")).min(1),
-    commit: z.string().regex(/^[0-9a-f]{7,40}$/, "a commit's hash, 7 to 40 hex characters"),
     change: z.string().regex(CHANGE_ID, "a change's id").nullable(),
+    ...STAMPED_FIELDS,
   })
   .strict();
 
-const documentsSchema = z
-  .object({
-    schema: z.literal(DOCUMENTS_SCHEMA),
-    documents: z.array(documentSchema),
-  })
-  .strict()
-  .superRefine((index, context) => {
-    const paths = index.documents.map((entry) => entry.path);
-    index.documents.forEach((entry, at) => {
-      if (paths.indexOf(entry.path) !== at)
-        context.addIssue({
-          code: "custom",
-          path: ["documents", at, "path"],
-          message: `the document '${entry.path}' is listed twice`,
-        });
-    });
-  });
-
-/** One document the index lists. */
-export interface IndexedDocument {
+/** One document, as its entry holds it. */
+export interface IndexedDocument extends Stamped {
   /** The document's path from the root. */
   readonly path: string;
   readonly author: DocumentAuthor;
   /** The repository paths it covers; a path ending in `/` covers a directory. */
   readonly files: readonly string[];
-  /** The commit it was kept at. */
-  readonly commit: string;
   /** The change that kept it last; null for the discovery that listed it. */
   readonly change: string | null;
 }
 
-/** The documents index. */
+/** The documents, as their entries give them. */
 export interface DocumentsIndex {
-  readonly schema: typeof DOCUMENTS_SCHEMA;
   readonly documents: readonly IndexedDocument[];
 }
 
 /**
- * Parse the documents index.
- * @param input the index's text
- * @param source where it was read, for the refusal
- * @returns the index, or every field it gets wrong
+ * A document's entry, from the records folder's root.
+ * @param path the document's path from the code's root
+ * @returns the entry's path
  */
-export function parseDocuments(
+export function documentEntryPath(path: string): string {
+  return `${DOCUMENTS_HOME}/${path}.json`;
+}
+
+/**
+ * The document an entry's path names, or undefined for any other path.
+ * @param path the entry's path from the records folder's root
+ * @returns the document's path from the code's root
+ */
+export function documentOfEntry(path: string): string | undefined {
+  const prefix = `${DOCUMENTS_HOME}/`;
+  if (!path.startsWith(prefix) || !path.endsWith(".json")) return undefined;
+  const document = path.slice(prefix.length, -".json".length);
+  return COVERED.test(document) ? document : undefined;
+}
+
+/**
+ * Parse a document's entry.
+ * @param input the entry's text
+ * @param path the document's path from the code's root
+ * @param source the entry's path, for the refusal
+ * @returns the document, or every field it gets wrong
+ */
+export function parseDocumentEntry(
   input: string,
+  path: string,
   source: string,
-): Result<DocumentsIndex, ContractParseFailed> {
+): Result<IndexedDocument, ContractParseFailed> {
   const json = parseJson(input);
   if (json === undefined) return contractFailure(source, [{ path: "", message: "not JSON" }]);
-  const parsed = documentsSchema.safeParse(json);
+  const parsed = documentSchema.safeParse(json);
   if (!parsed.success) return contractFailure(source, issuesFrom(parsed.error.issues));
-  return contractOk(parsed.data);
+  const { schema: _schema, ...entry } = parsed.data;
+  return contractOk({ path, ...entry });
 }
 
 /**
- * The index's text with the documents a change wrote kept at a commit: each
- * listed path among the written takes the commit and the change, the rest
- * stand as they are (J-147 S1).
- * @param index the index as it stands
- * @param written the paths the change wrote, from the root
- * @param commit the commit the documents are kept at
- * @param change the change that wrote them
- * @returns the new text, or undefined where no listed document was written or none moves
+ * A document's entry with the change that wrote it named and its stamp
+ * dropped, so the next command stamps it at the code's HEAD (J-147 S1, the
+ * event hook's keep); undefined where it is no JSON object or nothing moves.
+ * @param text the entry's text
+ * @param change the change that wrote the document
+ * @returns the new text
  */
-export function documentsKept(
-  index: DocumentsIndex,
-  written: readonly string[],
-  commit: string,
-  change: string,
-): string | undefined {
-  let moved = false;
-  const documents = index.documents.map((entry) => {
-    if (!written.includes(entry.path)) return entry;
-    if (entry.commit === commit && entry.change === change) return entry;
-    moved = true;
-    return { ...entry, commit, change };
-  });
-  return moved ? documentsText({ ...index, documents }) : undefined;
-}
-
-/**
- * The documents index as its file holds it.
- * @param index the index
- * @returns the text, two-space indented with a closing newline
- */
-function documentsText(index: DocumentsIndex): string {
-  return `${JSON.stringify(index, null, 2)}\n`;
+export function documentKept(text: string, change: string): string | undefined {
+  const json = parseJson(text);
+  if (json === undefined || !isJsonObject(json)) return undefined;
+  if (json["change"] === change && json["content"] === undefined) return undefined;
+  const kept = Object.entries(json).filter(
+    ([key]) => key !== "content" && key !== "drawn" && key !== "redraw",
+  );
+  return `${JSON.stringify({ ...Object.fromEntries(kept), change }, null, 2)}\n`;
 }
 
 /**
@@ -682,7 +709,7 @@ export function closePinLine(pin: ChangePin, commit: string): string | undefined
   const commitIt =
     pin.moved.length === 0
       ? []
-      : [`commit ${pin.moved.length === 1 ? "its manifest" : "their manifests"} with the record`];
+      : [`save ${pin.moved.length === 1 ? "its manifest" : "their manifests"} with the record`];
   const drift =
     pin.kept.length === 0
       ? []

@@ -10,13 +10,14 @@ import {
 } from "./contract.ts";
 import { frameMapOf } from "./frame-map.ts";
 import { bodyLines, fieldData, parseFrontMatter } from "./front-matter.ts";
+import { LEDGER_GUIDE_NAME, RECORDS } from "./store.ts";
 
 /**
  * The discussion record (J-118; the register's rows of 2026-10-23 on the
  * discussion and on its promotion): an idea explored with
  * frame's engine at the written depth before it is work, beside a change or
  * instead of one, with no mode, no ground, no branch and no checks. It is
- * one Markdown record, `.greenline/ledger/discussions/<id>.md`, with a
+ * one Markdown record, `ledger/discussions/<id>.md`, with a
  * folder of the same name for the research reports it cites; its id is a
  * real date and a slug, as a change's is, and never one a change holds. Its
  * front matter holds the idea in one line and the state the owner's word
@@ -29,10 +30,10 @@ import { bodyLines, fieldData, parseFrontMatter } from "./front-matter.ts";
  */
 
 /** The discussions' folder from the repository root. */
-export const DISCUSSIONS_FOLDER = ".greenline/ledger/discussions";
+export const DISCUSSIONS_FOLDER: string = RECORDS.discussions;
 
 /** The ledger guide's section every refusal of the form cites. */
-const GUIDE = '.greenline/ledger/README.md, "Discussions"';
+const GUIDE = `${LEDGER_GUIDE_NAME}, "Discussions"`;
 
 /** A discussion's states, each set on the owner's word. */
 export const DISCUSSION_STATES = ["open", "parked", "declined", "promoted", "merged"] as const;
@@ -90,7 +91,7 @@ type Declared = z.infer<typeof declared>;
 /**
  * A discussion record's path from the repository root.
  * @param id the discussion's id
- * @returns `.greenline/ledger/discussions/<id>.md`
+ * @returns `ledger/discussions/<id>.md`
  */
 export function discussionPath(id: string): string {
   return `${DISCUSSIONS_FOLDER}/${id}.md`;
@@ -109,20 +110,6 @@ export function discussionOfPath(path: string): string | undefined {
   const name =
     slash === -1 ? (rest.endsWith(".md") ? rest.slice(0, -3) : "") : rest.slice(0, slash);
   return isChangeId(name) ? name : undefined;
-}
-
-/**
- * The discussions a commit is made for: when every path it stages lies under
- * a discussion's record or folder, the discussions it touches; a commit
- * that stages any other path, or none, is no discussion's.
- * @param paths the staged paths from the repository root
- * @returns the discussions' ids, sorted, or undefined
- */
-export function discussionCommit(paths: readonly string[]): readonly string[] | undefined {
-  if (paths.length === 0) return undefined;
-  const ids = paths.map(discussionOfPath);
-  if (ids.some((id) => id === undefined)) return undefined;
-  return [...new Set(ids.flatMap((id) => (id === undefined ? [] : [id])))].sort();
 }
 
 /** The ids a list names, each checked to be a discussion's or a change's id. */
@@ -469,7 +456,7 @@ export function researchReports(names: readonly string[]): readonly string[] {
  * @returns the folder from the repository root
  */
 export function copiedResearchFolder(change: string, discussion: string): string {
-  return `.greenline/ledger/${change}/discussions/${discussion}`;
+  return `${RECORDS.ledger}/${change}/discussions/${discussion}`;
 }
 
 /**

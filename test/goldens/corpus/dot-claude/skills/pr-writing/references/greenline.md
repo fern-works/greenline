@@ -4,7 +4,7 @@ This page holds where pr-writing's work lands in the workspace and the commands 
 
 ## Where its work lands
 
-`greenline status --change <id>` lists a change's commits by their trailer, `Greenline-Change: <id>`, the last line of every commit of the change, with `Greenline-Agent: <harness>/<model>`, the record's `agent` line, just above it; the checks the change recorded are those `greenline check` wrote. A change's durable visuals stand under `.greenline/visuals/<id>/`, listed in `.greenline/ledger/<id>/visuals.json`.
+`greenline status --change <id>` lists a change's commits by their bindings; `Greenline-Change: <id>` is the last line of every commit of the change, with `Greenline-Record: <commit>`, the record's commit, just above it and `Greenline-Agent: <harness>/<model>`, the record's `agent` line, above that, but on a personal install, whose commits carry none of the three; the checks the change recorded are those `greenline check` wrote. A change's durable visuals stand under `visuals/<id>/`, listed in `ledger/<id>/visuals.json`.
 
 ## An interface change
 

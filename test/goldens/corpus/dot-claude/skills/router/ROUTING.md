@@ -36,7 +36,7 @@ edit, and `close` opens a quick record first.
 ## Resuming
 
 An open or stopped change resumes at the step its "next" line names, on
-the branch its record's commit sits on, under the record's mode, and the session that resumes it sets
+the branch whose twin holds its record, under the record's mode, and the session that resumes it sets
 it `open`. Its earlier sections record what was done, and the builder's
 sections are the builder's claims, not evidence. A ticket of a plan
 directory opens its own change record under the mode beside it in the

@@ -3,26 +3,39 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Result } from "../commons/result.ts";
 import {
-  ATLAS_INDEX,
+  ATLAS_LAYERS,
+  ATLAS_PAGES,
+  ATLAS_REFRESHES,
+  assembleAtlas,
   atlasLine,
+  atlasPagePath,
   isModelFile,
   majorChange,
-  parseAtlas,
+  parseAtlasLayers,
+  parseAtlasPage,
+  parseAtlasRefresh,
   subsystemPage,
   type Atlas,
+  type AtlasRead,
   type AtlasStanding,
+  type AtlasUnread,
   type MajorFacts,
 } from "../core/atlas.ts";
+import { contentStaleness, type Stamped } from "../core/pages.ts";
+import type { Tier } from "../core/inspector/documents.ts";
 import { isChangeId } from "../core/change.ts";
 import { parseJson, type ContractParseFailed, type JsonValue } from "../core/contract.ts";
-import { recordFacts, ruled, TRAILER_KEY } from "../core/git-hooks.ts";
+import { recordFacts, ruled } from "../core/git-hooks.ts";
+import { bindingCommitsOf } from "./bindings.ts";
 import type { LostPicture } from "../core/pictures.ts";
 import {
-  DOCUMENTS_INDEX,
-  documentsKept,
+  DOCUMENTS_HOME,
+  documentEntryPath,
+  documentKept,
+  documentOfEntry,
   manifestAtCommit,
   manifestWithReaches,
-  parseDocuments,
+  parseDocumentEntry,
   reachesOf,
   LINKS_FILE,
   linksFileText,
@@ -37,8 +50,8 @@ import {
   type ChangePin,
   type ChangeVisualLink,
   type DocumentAuthor,
-  type DocumentsIndex,
   type DriftFacts,
+  type IndexedDocument,
   type KeptAnchor,
   type LinksWriter,
   type PinnedVisual,
@@ -51,12 +64,23 @@ import {
 import {
   FixedAnswers,
   gitExitCode,
-  headCommit,
   OBJECT_ID,
   pinnedHead,
   readGit,
+  readRecordsGit,
 } from "./code-tree.ts";
+import { fileBlob, headIds, takenAsIs } from "./page-content.ts";
 import { atomicWriteFile } from "./fs/io.ts";
+import { RECORDS } from "../core/store.ts";
+import {
+  folderTwinOf,
+  placeOf,
+  recordsHere,
+  recordsPath,
+  recordsRoot,
+  refValueOf,
+} from "./store.ts";
+import { folderChanges, treeFiles } from "./writer.ts";
 
 /**
  * The visual home on disk (`src/core/visuals.ts`): every manifest the
@@ -96,13 +120,14 @@ function listed(dir: string): readonly { readonly name: string; readonly dir: bo
 }
 
 /**
- * Whether the visual home resolves inside the repository: a `.greenline/`
- * or a home that links elsewhere is read as holding nothing, so no byte from
- * outside reaches status or the inspector.
+ * Whether the visual home resolves inside the records folder: a home that
+ * links elsewhere is read as holding nothing, so no byte from outside
+ * reaches status or the inspector.
  */
 function homeInside(root: string): boolean {
   try {
-    return realpathSync(join(root, VISUALS_HOME)).startsWith(realpathSync(root) + sep);
+    const folder = recordsRoot(root);
+    return realpathSync(join(folder, VISUALS_HOME)).startsWith(realpathSync(folder) + sep);
   } catch {
     return false;
   }
@@ -111,7 +136,7 @@ function homeInside(root: string): boolean {
 /** The manifests' paths under the home, relative to it: a folder's and, under `subsystems/`, each subsystem's. */
 function manifestPaths(root: string): readonly string[] {
   if (!homeInside(root)) return [];
-  const home = join(root, VISUALS_HOME);
+  const home = join(recordsRoot(root), VISUALS_HOME);
   const inFolder = (folder: string): readonly string[] =>
     listed(join(home, folder))
       .filter((entry) => !entry.dir && entry.name.endsWith(MANIFEST_SUFFIX))
@@ -131,7 +156,7 @@ function visualFile(root: string, underHome: string): VisualEntry["file"] {
   for (const extension of VISUAL_EXTENSIONS) {
     const path = `${VISUALS_HOME}/${stem}.${extension}`;
     try {
-      if (lstatSync(join(root, path)).isFile()) return { path, extension };
+      if (lstatSync(placeOf(root, path)).isFile()) return { path, extension };
     } catch {
       // Not this extension.
     }
@@ -152,7 +177,7 @@ export function readVisualsHome(root: string): readonly VisualEntry[] {
     const manifestPath = `${VISUALS_HOME}/${underHome}`;
     let text: string;
     try {
-      text = readFileSync(join(root, manifestPath), "utf8");
+      text = readFileSync(placeOf(root, manifestPath), "utf8");
     } catch {
       return [];
     }
@@ -289,7 +314,7 @@ const touchingSince = new FixedAnswers<number | undefined>();
 const LISTED = z.object({ change: z.unknown(), visuals: z.unknown() });
 
 /**
- * Write a change's links file, `.greenline/ledger/<id>/visuals.json`, from
+ * Write a change's links file, `ledger/<id>/visuals.json`, from
  * its folder in the home: written when its list would change, and kept with
  * an empty list once its folder holds no visual that reads, since the record
  * links it. The event hook calls it after a tool,
@@ -313,7 +338,7 @@ export function writeChangeLinks(root: string, change: string, writer: LinksWrit
         ]
       : [],
   );
-  const path = join(root, ".greenline", "ledger", change, LINKS_FILE);
+  const path = recordsPath(root, "ledger", change, LINKS_FILE);
   // A record may link the file, so once written it stays, empty when its last visual goes.
   if (links.length === 0 && !existsSync(path)) return;
   const text = linksFileText(change, links, writer);
@@ -336,21 +361,212 @@ export function writeChangeLinks(root: string, change: string, writer: LinksWrit
   atomicWriteFile(path, text);
 }
 
-/**
- * The atlas's index on disk: undefined where it stands nowhere, or its
- * refusal when it does not read.
- * @param root the repository root
- * @returns the atlas
- */
-export function readAtlas(root: string): Result<Atlas, ContractParseFailed> | undefined {
-  let text: string;
+/** The names of a folder's files of the records folder that end in `.json`, sorted, none where it stands nowhere. */
+function jsonFiles(root: string, folder: string): readonly string[] {
+  return listed(placeOf(root, folder))
+    .filter((entry) => !entry.dir && entry.name.endsWith(".json"))
+    .map((entry) => entry.name);
+}
+
+/** The text a file holds, or undefined where it cannot be read. */
+function textOf(root: string, path: string): string | undefined {
   try {
-    if (!homeInside(root) || !lstatSync(join(root, ATLAS_INDEX)).isFile()) return undefined;
-    text = readFileSync(join(root, ATLAS_INDEX), "utf8");
+    return readFileSync(placeOf(root, path), "utf8");
   } catch {
     return undefined;
   }
-  return parseAtlas(text, ATLAS_INDEX);
+}
+
+/**
+ * The atlas on disk (J-253, ruling 13), read from its files, one for each
+ * page: undefined where none of them stands; a file that does not read is
+ * named and left out, the rest read.
+ * @param root the repository root
+ * @returns the atlas and the files left out
+ */
+export function readAtlas(root: string): AtlasRead | undefined {
+  if (!homeInside(root)) return undefined;
+  const layersText = textOf(root, ATLAS_LAYERS);
+  const pages = jsonFiles(root, ATLAS_PAGES);
+  const refreshes = jsonFiles(root, ATLAS_REFRESHES);
+  if (layersText === undefined && pages.length === 0 && refreshes.length === 0) return undefined;
+  return assembleAtlas({
+    layers: layersText === undefined ? undefined : parseAtlasLayers(layersText, ATLAS_LAYERS),
+    pages: new Map(
+      pages.map((name) => {
+        const path = `${ATLAS_PAGES}/${name}`;
+        return [name.slice(0, -".json".length), parseAtlasPage(textOf(root, path) ?? "", path)];
+      }),
+    ),
+    refreshes: refreshes.map((name) => {
+      const path = `${ATLAS_REFRESHES}/${name}`;
+      return parseAtlasRefresh(textOf(root, path) ?? "", path);
+    }),
+  });
+}
+
+/** The documents as their entries give them, and each entry that does not read. */
+export interface DocumentsRead {
+  readonly documents: readonly IndexedDocument[];
+  readonly unread: readonly AtlasUnread[];
+}
+
+/** Every entry's path under the documents' folder, from the records folder's root, in path order. */
+function documentEntries(root: string): readonly string[] {
+  const out: string[] = [];
+  const walk = (folder: string): void => {
+    for (const entry of listed(placeOf(root, folder))) {
+      const path = `${folder}/${entry.name}`;
+      if (entry.dir) walk(path);
+      else if (documentOfEntry(path) !== undefined) out.push(path);
+    }
+  };
+  walk(DOCUMENTS_HOME);
+  return out;
+}
+
+/**
+ * The documents on disk (J-253, ruling 13), one entry for each: undefined
+ * where their folder stands nowhere; an entry that does not read is named
+ * and left out.
+ * @param root the repository root
+ * @returns the documents and the entries left out
+ */
+export function readDocuments(root: string): DocumentsRead | undefined {
+  if (!homeInside(root)) return undefined;
+  try {
+    if (!lstatSync(placeOf(root, DOCUMENTS_HOME)).isDirectory()) return undefined;
+  } catch {
+    return undefined;
+  }
+  const documents: IndexedDocument[] = [];
+  const unread: AtlasUnread[] = [];
+  for (const path of documentEntries(root)) {
+    const parsed = parseDocumentEntry(textOf(root, path) ?? "", documentOfEntry(path) ?? "", path);
+    if (parsed._tag === "ok") documents.push(parsed.value);
+    else unread.push({ path, message: refusalText(parsed.error) });
+  }
+  return { documents, unread };
+}
+
+/** One page of the knowledge that exists once per codebase (J-253, ruling 13): its kind, its name, its file and its drawing. */
+export interface KnowledgePage {
+  readonly kind: "subsystem" | "map" | "journey" | "document";
+  /** The subsystem's name, the visual's id or the document's path. */
+  readonly name: string;
+  /** The file that carries its stamp, from the records folder's root. */
+  readonly entry: string;
+  readonly files: readonly string[];
+  readonly stamped: Stamped;
+  /** Its own drawing: a file of the records folder, or the document in the code; none where it has none. */
+  readonly drawing: { readonly in: "records" | "code"; readonly path: string } | undefined;
+}
+
+/**
+ * Every page of the knowledge the records folder holds: the atlas's pages,
+ * the map, the journeys and the documents, each with its stamp.
+ * @param root the repository root
+ * @returns the pages
+ */
+export function knowledgePages(root: string): readonly KnowledgePage[] {
+  const pages: KnowledgePage[] = [];
+  for (const subsystem of readAtlas(root)?.atlas.subsystems ?? [])
+    pages.push({
+      kind: "subsystem",
+      name: subsystem.name,
+      entry: atlasPagePath(subsystem.name),
+      files: subsystem.files,
+      stamped: subsystem,
+      drawing: { in: "records", path: subsystemPage(subsystem.name) },
+    });
+  for (const visual of readVisualsHome(root)) {
+    if (visual.manifest._tag !== "ok") continue;
+    if (visual.place.kind !== "map" && visual.place.kind !== "journey") continue;
+    pages.push({
+      kind: visual.place.kind,
+      name: visual.id,
+      entry: visual.manifestPath,
+      files: visual.manifest.value.files,
+      stamped: visual.manifest.value,
+      drawing: visual.file === null ? undefined : { in: "records", path: visual.file.path },
+    });
+  }
+  for (const document of readDocuments(root)?.documents ?? [])
+    pages.push({
+      kind: "document",
+      name: document.path,
+      entry: documentEntryPath(document.path),
+      files: document.files,
+      stamped: document,
+      drawing: { in: "code", path: document.path },
+    });
+  return pages;
+}
+
+/** A page's staleness where it is current, or where its content cannot be read. */
+const FRESH: Staleness = { tier: "fresh", commitsSince: null };
+const STALE: Staleness = { tier: "stale", commitsSince: null };
+
+/** The code paths pages ask the tree for: the files they cover, and the documents themselves. */
+function askedOf(pages: readonly KnowledgePage[]): readonly string[] {
+  return pages.flatMap((page) => [
+    ...page.files,
+    ...(page.drawing?.in === "code" ? [page.drawing.path] : []),
+  ]);
+}
+
+/**
+ * The blob of a page's drawing as it stands: the records folder's file, or
+ * the document as HEAD's tree holds it.
+ * @param root the repository root
+ * @param page the page
+ * @param ids the tree's ids at HEAD
+ * @returns the blob, undefined where none stands
+ */
+export function drawingOf(
+  root: string,
+  page: KnowledgePage,
+  ids: ReadonlyMap<string, string>,
+): string | undefined {
+  if (page.drawing === undefined) return undefined;
+  return page.drawing.in === "code"
+    ? ids.get(page.drawing.path)
+    : fileBlob(root, page.drawing.path);
+}
+
+/**
+ * Each page's staleness by the content it names (J-253, ruling 13), by its
+ * file's path, read with one git process for every page.
+ * @param root the repository root
+ * @param pages the pages
+ * @returns each staleness by the page's file; a page git cannot read the tree for reads as stale
+ */
+export function pagesStaleness(
+  root: string,
+  pages: readonly KnowledgePage[],
+): ReadonlyMap<string, Staleness> {
+  const ids = pages.length === 0 ? new Map<string, string>() : headIds(root, askedOf(pages));
+  return new Map(
+    pages.map((page) => [
+      page.entry,
+      ids === undefined
+        ? STALE
+        : contentStaleness({ ...page.stamped, files: page.files }, ids, drawingOf(root, page, ids)),
+    ]),
+  );
+}
+
+/**
+ * The tree's ids at HEAD of every path pages ask for, by one git process.
+ * @param root the repository root
+ * @param pages the pages
+ * @returns the ids, or undefined where HEAD names no tree git reads
+ */
+export function pagesIds(
+  root: string,
+  pages: readonly KnowledgePage[],
+): ReadonlyMap<string, string> | undefined {
+  return headIds(root, askedOf(pages));
 }
 
 /** A visual, an atlas page or an indexed document that drifted from the code it covers. */
@@ -361,7 +577,10 @@ export interface DriftItem {
   readonly title: string;
   /** The file the notice names: the visual's manifest, the subsystem's page, or the document. */
   readonly path: string;
-  readonly commit: string;
+  /** A change's picture's commit; null for a page of the knowledge, read by its content (J-253, ruling 13). */
+  readonly commit: string | null;
+  /** Whether a merge of twins took the page from the lander and marked it for redrawing (J-253, ruling 10). */
+  readonly marked?: boolean | undefined;
   readonly staleness: Staleness;
   /** A visual's form, `capture` for a capture; undefined for an atlas page (J-143 S3). */
   readonly form?: string | undefined;
@@ -409,8 +628,8 @@ export function recordMakers(
   );
   for (const path of manifests) {
     try {
-      const next = manifestWithMaker(readFileSync(join(root, path), "utf8"), maker, absentOnly);
-      if (next !== undefined) atomicWriteFile(join(root, path), next);
+      const next = manifestWithMaker(readFileSync(placeOf(root, path), "utf8"), maker, absentOnly);
+      if (next !== undefined) atomicWriteFile(placeOf(root, path), next);
     } catch {
       // A manifest not yet written records its maker at its own write.
     }
@@ -465,17 +684,23 @@ export function brieflessVisuals(
 /**
  * The change folders of the visual home a restore could write under: those
  * the working tree holds and those HEAD's commit holds, a folder the owner
- * emptied in the inspector among them, each `.greenline/visuals/<id>` from
+ * emptied in the inspector among them, each `visuals/<id>` from
  * the root, sorted.
  */
 export function changeVisualFolders(root: string): readonly string[] {
   let standing: readonly string[] = [];
   try {
-    standing = readdirSync(join(root, VISUALS_HOME));
+    standing = readdirSync(join(recordsRoot(root), VISUALS_HOME));
   } catch {
     standing = [];
   }
-  const committed = readGit(root, ["ls-tree", "-d", "--name-only", "HEAD", `${VISUALS_HOME}/`]);
+  const committed = readRecordsGit(root, [
+    "ls-tree",
+    "-d",
+    "--name-only",
+    "HEAD",
+    `${VISUALS_HOME}/`,
+  ]);
   const named =
     committed._tag === "ok"
       ? committed.value.split("\n").map((path) => path.split("/").at(-1) ?? "")
@@ -518,12 +743,13 @@ export function deletedPictures(root: string, change?: string): readonly Deleted
   const files =
     change === undefined
       ? committedLinksFiles(root)
-      : [`.greenline/ledger/${change}/${LINKS_FILE}`];
+      : [`${RECORDS.ledger}/${change}/${LINKS_FILE}`];
   if (files.length === 0) return [];
   const standing = new Set(readVisualsHome(root).map((entry) => entry.id));
   return files.flatMap((links) => {
-    const id = links.split("/")[2] ?? "";
-    const committed = readGit(root, ["show", `HEAD:${links}`]);
+    // `ledger/<id>/visuals.json`, from the records folder.
+    const id = links.split("/")[1] ?? "";
+    const committed = readRecordsGit(root, ["show", `HEAD:${links}`]);
     if (committed._tag !== "ok") return [];
     const linked = LINKED.safeParse(parseJson(committed.value));
     const working = LINKED.safeParse(parseJson(textOf(root, links) ?? ""));
@@ -543,7 +769,7 @@ export function deletedPictures(root: string, change?: string): readonly Deleted
  * change's links file.
  */
 function committedLinksFiles(root: string): readonly string[] {
-  const gone = readGit(root, [
+  const gone = readRecordsGit(root, [
     "diff",
     "--name-only",
     "--no-renames",
@@ -554,10 +780,11 @@ function committedLinksFiles(root: string): readonly string[] {
   ]);
   if (gone._tag !== "ok") return [];
   const changes = gone.value.split("\n").flatMap((path) => {
-    const id = path.split("/")[2] ?? "";
+    // `visuals/<id>/<file>`, from the records folder.
+    const id = path.split("/")[1] ?? "";
     return path.startsWith(`${VISUALS_HOME}/`) && isChangeId(id) ? [id] : [];
   });
-  return [...new Set(changes)].sort().map((id) => `.greenline/ledger/${id}/${LINKS_FILE}`);
+  return [...new Set(changes)].sort().map((id) => `${RECORDS.ledger}/${id}/${LINKS_FILE}`);
 }
 
 /** A kept picture a later remake replaces, which status names (J-227 S1). */
@@ -616,69 +843,104 @@ export function lostPictures(root: string, change: string | undefined): readonly
 }
 
 /**
- * Every visual and atlas page whose covered files changed since its commit,
- * and every manifest or index that does not read: the drift status reports
- * and the mirror counts.
+ * Every visual and page that drifted from the code it covers, and every
+ * file that does not read: the drift status reports and the mirror counts.
+ * A change's picture is read by its commit's arithmetic; the atlas's pages,
+ * the map, the journeys and the documents by the content they name (J-253,
+ * ruling 13), with one git process for them all.
  * @param root the repository root
  * @returns the drift
  */
 export function readDrift(root: string): HomeDrift {
   const items: DriftItem[] = [];
   const unreadable: { path: string; message: string }[] = [];
+  const pages = knowledgePages(root);
+  const tiers = pagesStaleness(root, pages);
+  const fresh = (path: string): Staleness | undefined => {
+    const staleness = tiers.get(path);
+    return staleness === undefined || staleness.tier === "fresh" ? undefined : staleness;
+  };
+  const marked = new Set(
+    pages.flatMap((page) => (page.stamped.redraw === true ? [page.entry] : [])),
+  );
   for (const entry of readVisualsHome(root)) {
     if (entry.manifest._tag === "err") {
       unreadable.push({ path: entry.manifestPath, message: refusalText(entry.manifest.error) });
       continue;
     }
     const manifest = entry.manifest.value;
-    const staleness = tierOf(driftFacts(root, manifest.commit, manifest.files));
+    const knowledge = entry.place.kind === "map" || entry.place.kind === "journey";
+    const staleness = knowledge
+      ? (fresh(entry.manifestPath) ?? FRESH)
+      : tierOf(driftFacts(root, manifest.commit, manifest.files));
     if (staleness.tier !== "fresh")
       items.push({
         kind: "visual",
         id: entry.id,
         title: manifest.title,
         path: entry.manifestPath,
-        commit: manifest.commit,
+        commit: knowledge ? null : manifest.commit,
         staleness,
+        marked: marked.has(entry.manifestPath),
         form: manifest.form,
         change: manifest.change,
         madeBy: manifest.madeBy,
       });
   }
   const atlas = readAtlas(root);
-  if (atlas?._tag === "err")
-    unreadable.push({ path: ATLAS_INDEX, message: refusalText(atlas.error) });
-  if (atlas?._tag === "ok")
-    for (const subsystem of atlas.value.subsystems) {
-      const staleness = tierOf(driftFacts(root, subsystem.commit, subsystem.files));
-      if (staleness.tier !== "fresh")
-        items.push({
-          kind: "subsystem",
-          id: subsystem.name,
-          title: subsystem.title,
-          path: subsystemPage(subsystem.name),
-          commit: subsystem.commit,
-          staleness,
-        });
-    }
+  for (const unread of atlas?.unread ?? []) unreadable.push(unread);
+  for (const subsystem of atlas?.atlas.subsystems ?? []) {
+    const staleness = fresh(atlasPagePath(subsystem.name));
+    if (staleness !== undefined)
+      items.push({
+        kind: "subsystem",
+        id: subsystem.name,
+        title: subsystem.title,
+        path: subsystemPage(subsystem.name),
+        commit: null,
+        staleness,
+        marked: marked.has(atlasPagePath(subsystem.name)),
+      });
+  }
   const documents = readDocuments(root);
-  if (documents?._tag === "err")
-    unreadable.push({ path: DOCUMENTS_INDEX, message: refusalText(documents.error) });
-  if (documents?._tag === "ok")
-    for (const document of documents.value.documents) {
-      const staleness = tierOf(driftFacts(root, document.commit, document.files));
-      if (staleness.tier !== "fresh")
-        items.push({
-          kind: "document",
-          id: document.path,
-          title: document.path,
-          path: document.path,
-          commit: document.commit,
-          staleness,
-          author: document.author,
-        });
-    }
+  for (const unread of documents?.unread ?? []) unreadable.push(unread);
+  for (const document of documents?.documents ?? []) {
+    const staleness = fresh(documentEntryPath(document.path));
+    if (staleness !== undefined)
+      items.push({
+        kind: "document",
+        id: document.path,
+        title: document.path,
+        path: document.path,
+        commit: null,
+        staleness,
+        marked: marked.has(documentEntryPath(document.path)),
+        author: document.author,
+      });
+  }
   return { items, unreadable };
+}
+
+/**
+ * Why a drifted item drifts, in the owner's words: a change's picture by
+ * the commits since its commit, a page of the knowledge by its content
+ * (J-253, ruling 13), no commit counted.
+ * @param item the item
+ * @returns the reason
+ */
+export function driftWhy(item: DriftItem): string {
+  if (item.commit === null) {
+    if (item.marked === true)
+      return "a merge of twins took it from the lander where both twins redrew it, and it is owed its redraw";
+    return item.staleness.tier === "stale"
+      ? "a file it covers is gone since it was drawn"
+      : "the content of the files it covers changed since it was drawn";
+  }
+  const short = item.commit.slice(0, 7);
+  if (item.staleness.commitsSince === null)
+    return `its commit ${short} is not in this repository's history`;
+  if (item.staleness.tier === "stale") return `a path it covers is gone since ${short}`;
+  return `${String(item.staleness.commitsSince)} commit${item.staleness.commitsSince === 1 ? "" : "s"} since ${short} touched the files it covers`;
 }
 
 /**
@@ -686,34 +948,15 @@ export function readDrift(root: string): HomeDrift {
  * @param error the refusal
  * @returns its issues, each with its field
  */
-export function refusalText(error: ContractParseFailed): string {
+function refusalText(error: ContractParseFailed): string {
   return error.issues
     .map((issue) => (issue.path === "" ? issue.message : `${issue.path}: ${issue.message}`))
     .join("; ");
 }
 
 /**
- * The documents index on disk (J-147 S1): undefined where it stands
- * nowhere, or its refusal when it does not read.
- * @param root the repository root
- * @returns the index
- */
-export function readDocuments(
-  root: string,
-): Result<DocumentsIndex, ContractParseFailed> | undefined {
-  let text: string;
-  try {
-    if (!homeInside(root) || !lstatSync(join(root, DOCUMENTS_INDEX)).isFile()) return undefined;
-    text = readFileSync(join(root, DOCUMENTS_INDEX), "utf8");
-  } catch {
-    return undefined;
-  }
-  return parseDocuments(text, DOCUMENTS_INDEX);
-}
-
-/**
  * The docs line the mirror and `greenline status` print after the atlas
- * line (J-147 S1), or undefined where no documents index stands:
+ * line (J-147 S1), or undefined where no document stands:
  * `docs: 2 pages drifting: README.md, docs/api.md`, or none drifting.
  * @param root the repository root
  * @param drift the home's drift, read once
@@ -721,10 +964,10 @@ export function readDocuments(
  */
 export function docsLineOf(root: string, drift: HomeDrift): string | undefined {
   const index = readDocuments(root);
-  if (index === undefined || index._tag === "err") return undefined;
+  if (index === undefined) return undefined;
   const drifting = drift.items.filter((item) => item.kind === "document").map((item) => item.id);
   if (drifting.length === 0)
-    return `docs: none drifting of ${String(index.value.documents.length)} indexed`;
+    return `docs: none drifting of ${String(index.documents.length)} indexed`;
   return `docs: ${String(drifting.length)} page${drifting.length === 1 ? "" : "s"} drifting: ${drifting.join(", ")}`;
 }
 
@@ -775,23 +1018,29 @@ export function workingChanges(root: string): readonly string[] {
 
 /**
  * The paths a change touched (J-147 S1): those its commits changed, found
- * by its trailer, deletions included, and the working tree's changed and
+ * by their bindings (J-252, ruling 14), deletions included, and the working tree's changed and
  * added files, outside greenline's own folder.
  * @param root the repository root
  * @param id the change
  * @returns the paths from the root, sorted, each once
  */
 export function changeTouched(root: string, id: string): readonly string[] {
-  const committed = readGit(root, [
-    "log",
-    "--format=",
-    "--name-only",
-    "--fixed-strings",
-    `--grep=${TRAILER_KEY}: ${id}`,
-  ]);
-  const paths = committed._tag === "ok" ? committed.value.split("\n") : [];
+  const commits = bindingCommitsOf(root, id, false);
+  const committed =
+    commits.length === 0
+      ? undefined
+      : // A commit git no longer holds is skipped, never the whole read (ruling 26).
+        readGit(root, [
+          "log",
+          "--no-walk=unsorted",
+          "--ignore-missing",
+          "--format=",
+          "--name-only",
+          ...commits,
+        ]);
+  const paths = committed?._tag === "ok" ? committed.value.split("\n") : [];
   return [...new Set([...paths, ...workingChanges(root)])]
-    .filter((path) => path.trim() !== "" && !path.startsWith(".greenline/"))
+    .filter((path) => path.trim() !== "")
     .sort();
 }
 
@@ -814,38 +1063,28 @@ export interface TouchedPage {
  */
 export function touchedPages(root: string, touched: readonly string[]): readonly TouchedPage[] {
   const atlas = readAtlas(root);
-  if (atlas?._tag !== "ok" || touched.length === 0) return [];
-  const pages: TouchedPage[] = atlas.value.subsystems
+  if (atlas === undefined || touched.length === 0) return [];
+  const all = knowledgePages(root);
+  const tiers = pagesStaleness(root, all);
+  const tierOfPage = (path: string): Staleness =>
+    tiers.get(path) ?? { tier: "fresh", commitsSince: null };
+  const pages: TouchedPage[] = atlas.atlas.subsystems
     .filter((subsystem) => touched.some((path) => coversPath(subsystem.files, path)))
     .map((subsystem) => ({
       name: subsystem.name,
       kind: "page",
-      staleness: tierOf(driftFacts(root, subsystem.commit, subsystem.files)),
+      staleness: tierOfPage(atlasPagePath(subsystem.name)),
     }));
-  const visuals = readVisualsHome(root);
-  for (const entry of visuals)
-    if (
-      entry.place.kind === "journey" &&
-      entry.manifest._tag === "ok" &&
-      touched.some(
-        (path) => entry.manifest._tag === "ok" && coversPath(entry.manifest.value.files, path),
-      )
-    )
+  for (const page of all)
+    if (page.kind === "journey" && touched.some((path) => coversPath(page.files, path)))
       pages.push({
-        name: `${entry.place.subsystem}/${entry.place.slug}`,
+        name: page.name.slice("subsystems/".length),
         kind: "journey",
-        staleness: tierOf(
-          driftFacts(root, entry.manifest.value.commit, entry.manifest.value.files),
-        ),
+        staleness: tierOfPage(page.entry),
       });
   if (pages.length === 0) return pages;
-  const map = visuals.find((entry) => entry.place.kind === "map" && entry.manifest._tag === "ok");
-  if (map?.manifest._tag === "ok")
-    pages.push({
-      name: "map",
-      kind: "map",
-      staleness: tierOf(driftFacts(root, map.manifest.value.commit, map.manifest.value.files)),
-    });
+  const map = all.find((page) => page.kind === "map");
+  if (map !== undefined) pages.push({ name: "map", kind: "map", staleness: tierOfPage(map.entry) });
   return pages;
 }
 
@@ -863,7 +1102,7 @@ export function refreshOwed(
   id: string,
   refreshed: readonly string[],
 ): readonly string[] {
-  if (readAtlas(root)?._tag !== "ok") return [];
+  if (readAtlas(root) === undefined) return [];
   return touchedPages(root, changeTouched(root, id))
     .filter((page) => page.staleness.tier !== "fresh" && !refreshed.includes(page.name))
     .map((page) => page.name);
@@ -894,38 +1133,61 @@ function pageOfFile(path: string): string | undefined {
 }
 
 /**
- * The atlas pages, journeys and the map a change rewrote (J-227 S1): their
- * files under the atlas's and the map's folders that its commits, found by
- * its trailer, or its working tree changed and that stood before its first
- * commit, so a page the change made is none; by name, the pages first,
- * then the journeys, the map last.
- * @param root the repository root
- * @param id the change
+ * The files the records folder holds changed and unsaved, added or
+ * modified, read against its twin's tip by their bytes as the writer reads
+ * them, since the folder's own index is not kept current.
+ * @param root the code checkout's root
+ * @returns the paths from the folder
+ */
+function unsavedFiles(root: string): readonly string[] {
+  const here = recordsHere(root);
+  const twin = here === undefined ? undefined : folderTwinOf(here.store, here.name);
+  const tip =
+    here === undefined || twin === undefined
+      ? undefined
+      : refValueOf(here.store, `refs/heads/${twin}`);
+  if (here === undefined || tip === undefined) return [];
+  try {
+    return folderChanges(here, treeFiles(here.store, tip)).flatMap((change) =>
+      change.kind === "delete" ? [] : [change.path],
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The pages, journeys and map a change rewrote (J-227 S1), read in the
+ * records folder since J-249: each atlas file the change's twin added or
+ * modified since it left the artifacts' main, or the folder holds changed
+ * and unsaved, that stood before the change began.
+ * @param root the code checkout's root
  * @returns the names, each once
  */
-function changeRewrote(root: string, id: string): readonly string[] {
-  // The trailer's whole line, so another change whose id begins with this one's is none of its commits; an id holds no pattern character.
-  const grep = [`--grep=^${TRAILER_KEY}: ${id}$`];
-  const commits = readGit(root, ["log", "--format=%H", ...grep]);
-  const oldest =
-    commits._tag === "ok"
-      ? commits.value
-          .split("\n")
-          .filter((line) => line !== "")
-          .at(-1)
-      : undefined;
+function changeRewrote(root: string): readonly string[] {
+  // Where the twin left main, or main itself for a change worked on main.
+  const fork = readRecordsGit(root, ["merge-base", "HEAD", "main"]);
+  const base = fork._tag === "ok" && fork.value.trim() !== "" ? fork.value.trim() : "HEAD";
   // A file the change added or modified; a page it deleted is no refresh.
-  const files = readGit(root, ["log", "--format=", "--name-only", "--diff-filter=AM", ...grep]);
+  const saved = readRecordsGit(root, [
+    "diff",
+    "--name-only",
+    "--diff-filter=AM",
+    base,
+    "HEAD",
+    "--",
+    ...ATLAS_FOLDERS,
+  ]);
   const touched = [
-    ...(files._tag === "ok" ? files.value.split("\n") : []),
-    ...workingChanges(root),
+    ...(saved._tag === "ok" ? saved.value.split("\n") : []),
+    ...unsavedFiles(root),
   ].filter((path) => ATLAS_FOLDERS.some((folder) => path.startsWith(folder)));
   if (touched.length === 0) return [];
-  const before = readGit(root, [
+  const before = readRecordsGit(root, [
     "ls-tree",
     "-r",
     "--name-only",
-    oldest === undefined ? "HEAD" : `${oldest}^`,
+    base,
     "--",
     ...ATLAS_FOLDERS,
   ]);
@@ -934,6 +1196,8 @@ function changeRewrote(root: string, id: string): readonly string[] {
   const names = [
     ...new Set(
       touched.flatMap((path) => {
+        // A page reuse before refresh took, no agent having written it since, is no rewrite (J-253, ruling 14).
+        if (takenAsIs(root, path, fileBlob(root, path))) return [];
         const name = stood.has(path) ? pageOfFile(path) : undefined;
         return name === undefined ? [] : [name];
       }),
@@ -949,28 +1213,23 @@ function changeRewrote(root: string, id: string): readonly string[] {
  * done for whatever the owner's words, and what the atlas line names at
  * the close.
  * @param root the repository root
- * @param id the change
  * @param refreshed the pages the record's refreshes name
  * @returns the names, the pages first and the map last
  */
-export function refreshUnnamed(
-  root: string,
-  id: string,
-  refreshed: readonly string[],
-): readonly string[] {
-  return changeRewrote(root, id).filter((name) => !refreshed.includes(name));
+export function refreshUnnamed(root: string, refreshed: readonly string[]): readonly string[] {
+  return changeRewrote(root).filter((name) => !refreshed.includes(name));
 }
 
-/** The map's manifest and its git answers, or undefined where no map stands. */
-function mapOf(
-  root: string,
-): { readonly commit: string; readonly behind: number | null } | undefined {
+/** The map's commit it was drawn at and its tier by the content it covers, or undefined where no map stands. */
+function mapOf(root: string): { readonly commit: string; readonly tier: Tier } | undefined {
   const map = readVisualsHome(root).find(
     (entry) => entry.place.kind === "map" && entry.manifest._tag === "ok",
   );
   if (map?.manifest._tag !== "ok") return undefined;
-  const staleness = tierOf(driftFacts(root, map.manifest.value.commit, map.manifest.value.files));
-  return { commit: map.manifest.value.commit, behind: staleness.commitsSince };
+  const page = knowledgePages(root).find((each) => each.entry === map.manifestPath);
+  const tier =
+    page === undefined ? "fresh" : (pagesStaleness(root, [page]).get(page.entry)?.tier ?? "fresh");
+  return { commit: map.manifest.value.commit, tier };
 }
 
 /** The code files' extensions a new top-level module must hold to count as code. */
@@ -1022,10 +1281,10 @@ function codeModules(root: string, tree: string): ReadonlySet<string> {
 /**
  * What the major-change reading reads since a commit (J-147 S1): the new
  * top-level modules with code, the shapes' files changed, the subsystems
- * the open change touches, the map's commits behind and the pages drifting.
+ * the open change touches and the pages drifting.
  * @param root the repository root
- * @param atlas the index
- * @param since the commit read from, the map's or the first page's; null where none
+ * @param atlas the atlas
+ * @param since the commit read from, the map's; null where none
  * @param change the open change, undefined where none
  * @param drifting the atlas pages drifting
  * @returns the facts
@@ -1034,7 +1293,6 @@ function majorFacts(
   root: string,
   atlas: Atlas | undefined,
   since: string | null,
-  mapBehind: number | null,
   change: string | undefined,
   drifting: number,
 ): MajorFacts {
@@ -1053,7 +1311,6 @@ function majorFacts(
     spanned: subsystems
       .filter((subsystem) => touched.some((path) => coversPath(subsystem.files, path)))
       .map((subsystem) => subsystem.name),
-    mapBehind,
     drifting,
     pages: subsystems.length,
   };
@@ -1061,32 +1318,30 @@ function majorFacts(
 
 /**
  * The atlas line's facts as the home stands (J-147 S1): the pages and the
- * drifting ones, the map's commits behind, a major change since the map
+ * drifting ones, the map's tier, a major change since the map
  * where pages or a map stand, and at the close the pages the change
  * touched that drift, which the close refreshes.
  * @param root the repository root
  * @param drift the home's drift, read once
  * @param change the open change, undefined where none
  * @param atClose whether the change stands at its close step
- * @returns the standing, or undefined where the index does not read
+ * @returns the standing
  */
 export function atlasStanding(
   root: string,
   drift: HomeDrift,
   change: string | undefined,
   atClose: boolean,
-): AtlasStanding | undefined {
-  const read = readAtlas(root);
-  if (read?._tag === "err") return undefined;
-  const atlas = read?.value;
+): AtlasStanding {
+  const atlas = readAtlas(root)?.atlas;
   const map = mapOf(root);
   const drifting = drift.items.filter((item) => item.kind === "subsystem").length;
   const pages = atlas?.subsystems.length ?? 0;
-  // A major change is read against the map's commit, or the first page's where no map stands.
-  const since = map?.commit ?? atlas?.subsystems[0]?.commit ?? null;
+  // A major change is read against the commit the map was drawn at, the only commit a page keeps.
+  const since = map?.commit ?? null;
   const major =
     pages > 0 || map !== undefined
-      ? majorChange(majorFacts(root, atlas, since, map?.behind ?? null, change, drifting))
+      ? majorChange(majorFacts(root, atlas, since, change, drifting))
       : undefined;
   const touched =
     atClose && change !== undefined
@@ -1097,22 +1352,22 @@ export function atlasStanding(
   // The pages the change rewrote that its record's refreshes line does not name, read as the done door reads them (J-227 S1).
   const unnamed =
     atClose && change !== undefined
-      ? refreshUnnamed(root, change, recordRefreshes(root, change))
+      ? refreshUnnamed(root, recordRefreshes(root, change))
       : undefined;
-  return { pages, drifting, mapBehind: map?.behind ?? null, major, touched, unnamed };
+  return { pages, drifting, map: map?.tier ?? null, major, touched, unnamed };
 }
 
 /** The pages the working tree's record of a change names in its `refreshes`, none where it stands nowhere. */
 function recordRefreshes(root: string, change: string): readonly string[] {
-  const text = textOf(root, `.greenline/ledger/${change}.md`);
+  const text = textOf(root, `${RECORDS.ledger}/${change}.md`);
   if (text === undefined) return [];
   const facts = recordFacts(text);
   return facts.readable ? (facts.refreshed ?? []) : [];
 }
 
 /**
- * The atlas line as the home stands, or undefined where the index does not
- * read (its notice says so).
+ * The atlas line as the home stands; a page that does not read is left out,
+ * and its notice says so.
  * @param root the repository root
  * @param drift the home's drift, read once
  * @param change the open change, undefined where none
@@ -1124,54 +1379,47 @@ export function atlasLineOf(
   drift: HomeDrift,
   change: string | undefined,
   atClose: boolean,
-): string | undefined {
-  const standing = atlasStanding(root, drift, change, atClose);
-  return standing === undefined ? undefined : atlasLine(standing);
-}
-
-/** The text a file holds, or undefined where it cannot be read. */
-function textOf(root: string, path: string): string | undefined {
-  try {
-    return readFileSync(join(root, path), "utf8");
-  } catch {
-    return undefined;
-  }
+): string {
+  return atlasLine(atlasStanding(root, drift, change, atClose));
 }
 
 /**
- * Keep the documents a change wrote at the commit HEAD names (J-147 S1):
- * each listed path among the written takes the commit and the change, so
- * the document no longer drifts for the change's own commits. Never stops
- * the event.
+ * Keep the documents a change wrote (J-147 S1; J-253, ruling 13): each
+ * listed document among the written names the change, and its stamp goes,
+ * so the next command stamps it at the code's HEAD and it no longer drifts
+ * for the change's own work. A file write and no git process, so a hook's
+ * event may run it. Never stops the event.
  * @param root the repository root
  * @param written the paths written, from the root
  * @param change the change that wrote them
  */
 export function keepDocuments(root: string, written: readonly string[], change: string): void {
-  const index = readDocuments(root);
-  const head = headCommit(root);
-  if (index?._tag !== "ok" || head.kind !== "commit") return;
-  const next = documentsKept(index.value, written, head.id, change);
-  if (next !== undefined) atomicWriteFile(join(root, DOCUMENTS_INDEX), next);
+  for (const path of new Set(written)) {
+    const entry = documentEntryPath(path);
+    const text = textOf(root, entry);
+    const next = text === undefined ? undefined : documentKept(text, change);
+    if (next !== undefined) atomicWriteFile(placeOf(root, entry), next);
+  }
 }
 
 /**
- * Keep the documents a change kept at the commit the close stands at
- * (J-147 S1): when its record goes done, each listed document whose
- * `change` is the change takes HEAD, so no document drifts at its own
- * change's close.
+ * Keep the documents a change kept at its close (J-147 S1; J-253, ruling
+ * 13): when its record goes done, each listed document whose `change` is
+ * the change loses its stamp, so the next command stamps it at the commit
+ * the close stands at and no document drifts at its own change's close.
  * @param root the repository root
  * @param change the change that closes
- * @param commit the commit the close stands at
  */
-export function keepChangeDocuments(root: string, change: string, commit: string): void {
-  const index = readDocuments(root);
-  if (index?._tag !== "ok") return;
-  const written = index.value.documents
-    .filter((document) => document.change === change)
-    .map((document) => document.path);
-  const next = documentsKept(index.value, written, commit, change);
-  if (next !== undefined) atomicWriteFile(join(root, DOCUMENTS_INDEX), next);
+export function keepChangeDocuments(root: string, change: string): void {
+  const read = readDocuments(root);
+  if (read === undefined) return;
+  keepDocuments(
+    root,
+    read.documents
+      .filter((document) => document.change === change)
+      .map((document) => document.path),
+    change,
+  );
 }
 
 /**
@@ -1201,7 +1449,7 @@ export function recordReaches(root: string, written: readonly string[]): void {
       .find((path) => textOf(root, path) !== undefined);
     const reaches = file === undefined ? [] : reachesOf(textOf(root, file) ?? "");
     const next = manifestWithReaches(text, reaches);
-    if (next !== undefined) atomicWriteFile(join(root, manifest), next);
+    if (next !== undefined) atomicWriteFile(placeOf(root, manifest), next);
   }
 }
 
@@ -1265,7 +1513,7 @@ export function repinChangeVisuals(root: string, change: string, commit: string)
     const text = textOf(root, entry.manifestPath);
     const next = text === undefined ? undefined : manifestAtCommit(text, commit);
     if (next === undefined) continue;
-    atomicWriteFile(join(root, entry.manifestPath), next);
+    atomicWriteFile(placeOf(root, entry.manifestPath), next);
     moved.push(visual);
   }
   return { moved, kept };
@@ -1339,7 +1587,7 @@ function textAfter(
   if (content !== undefined) return content;
   if (before === undefined || after === undefined) return undefined;
   try {
-    return readFileSync(join(root, where), "utf8").replace(before, after);
+    return readFileSync(placeOf(root, where), "utf8").replace(before, after);
   } catch {
     return undefined;
   }
@@ -1361,7 +1609,7 @@ export function manifestFilesRefusal(
   const input = WRITE_INPUT.parse(payload);
   const path = input.tool_input.file_path;
   if (path === undefined) return undefined;
-  const where = underRoot(root, path, base);
+  const where = underRoot(recordsRoot(root), path, base);
   if (
     where === undefined ||
     !where.startsWith(`${VISUALS_HOME}/`) ||

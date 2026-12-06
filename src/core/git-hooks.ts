@@ -7,16 +7,18 @@ import { discussionPath, parseDiscussionRecord } from "./discussion.ts";
 import type { CheckFacts } from "./facts.ts";
 import { breachesLine, type RecordBreach } from "./record-lint.ts";
 import { inHomes } from "./event.ts";
-import { PATHS_FILE, SURVEY_FILE } from "./interface-home.ts";
 import { sectionStateOf } from "./progress.ts";
 import {
   CAREFUL_MODE,
   confirmState,
   isPlaceholder,
+  landingParts,
+  landingAnswer,
+  liftedClause,
+  OWNED_WORDS,
   REAL_STOP,
-  saidByOwner,
   stopNotHeld,
-  unownedWords,
+  unliftedWords,
   unwrittenLine,
   yesNotHeld,
   type ConfirmJournal,
@@ -32,12 +34,16 @@ import {
   SCREEN_COMMAND,
   type TouchedPages,
 } from "./interface-pages.ts";
+import { installedPlaces, LEDGER_GUIDE_NAME, RECORDS } from "./store.ts";
+import { RECORD_TRAILER_KEY } from "./binding.ts";
 
 /**
- * The git hooks greenline installs (`docs/SPEC.md` §4 and §5,
- * `workshop/components/installation-payload.md`): small scripts under
- * `.greenline/hooks/` that hand git's arguments and stdin to
- * `greenline hook <name>`, and the decisions that command makes. Every
+ * The git hooks greenline registers (`docs/SPEC.md` §4 and §5,
+ * `workshop/components/installation-payload.md`): each registration's
+ * command hands git's arguments and stdin to `greenline hook <name>` behind
+ * a check that `greenline` is on the PATH (J-248, ruling 12), and an older
+ * git reaches the same commands through one folder of scripts in the
+ * greenline home; with them, the decisions that command makes. Every
  * decision here reads only git's own arguments, the change record's front
  * matter and the check facts, never the agent's words or a command line
  * (the operator's ruling of 2026-10-19), and every refusal names the fact it
@@ -59,20 +65,22 @@ export const GIT_HOOK_NAMES = [
   "pre-rebase",
   "post-rewrite",
   "pre-push",
+  "post-checkout",
 ] as const;
 
 /** One of the hooks greenline installs, by git's own name for it. */
 export type GitHookName = (typeof GIT_HOOK_NAMES)[number];
 
-/** Where the scripts live, from the repository root. */
-export const HOOKS_DIRECTORY = ".greenline/hooks";
+/**
+ * What the shell passes for a `core.hooksPath` that names greenline's own
+ * folder of scripts in the home, whichever home wrote it.
+ */
+export const GREENLINE_HOOKS_PATH = "greenline's hooks folder";
 
 /** The trailer every commit of a change carries. */
 export const TRAILER_KEY = "Greenline-Change";
 /** The trailer that names the harness and the model a commit's agent ran on, `<harness>/<model>`, just above the change's (J-114). */
 export const AGENT_TRAILER_KEY = "Greenline-Agent";
-/** The trailer a discussion's commit carries in place of a change's: one per discussion it touches (J-118 S1). */
-export const DISCUSSION_TRAILER_KEY = "Greenline-Discussion";
 
 const ZERO = /^0+$/;
 
@@ -88,37 +96,54 @@ export function isGitHookName(name: string): name is GitHookName {
 const HEADER = (name: GitHookName): string =>
   [
     "#!/bin/sh",
-    `# greenline's ${name} hook, written by greenline init and refreshed by sync; an edit is`,
-    "# replaced at the next sync. It hands git's arguments and stdin to greenline, which",
-    "# reads only git's facts and the change record's and refuses only on one of them.",
+    `# greenline's ${name} hook, written into the greenline home by greenline init and`,
+    "# refreshed by sync, for a git that reads hooks from one folder; it names no project.",
+    "# It hands git's arguments and stdin to greenline, which reads only git's facts and",
+    "# the change record's and refuses only on one of them.",
   ].join("\n");
 
-/** Without greenline on the PATH nothing can read the facts, so git goes on. */
-const GUARD = "command -v greenline >/dev/null 2>&1 || exit 0";
+/** Without greenline on the PATH nothing can read the facts, so git goes on quietly (N-77, section 3, statement 7). */
+const PATH_CHECK = "command -v greenline >/dev/null 2>&1 || exit 0";
 
 /**
- * A hook's script, the bytes `init` writes and `sync` refreshes. The
- * reference-transaction script starts greenline only for the prepared state
- * of an update to a branch, since git runs it three times for every
- * reference it updates, a merge's and a remote's own included.
+ * A hook's lines, the script's and the registration's alike, each ending in
+ * the call git's arguments follow. The reference-transaction lines start
+ * greenline only for the prepared state of an update to a branch, since git
+ * runs that hook three times for every reference it updates, a merge's and
+ * a remote's own included, and read its stdin so git's writes never fail.
+ */
+function hookLines(name: GitHookName): readonly string[] {
+  if (name === "reference-transaction")
+    return [
+      'if [ "$1" != prepared ]; then cat >/dev/null; exit 0; fi',
+      "updates=$(cat)",
+      'case "$updates" in *" refs/heads/"*) ;; *) exit 0 ;; esac',
+      PATH_CHECK,
+      `printf '%s\\n' "$updates" | greenline hook ${name}`,
+    ];
+  return [PATH_CHECK, `exec greenline hook ${name}`];
+}
+
+/**
+ * A hook's script in the greenline home's folder, for a git older than the
+ * config-based hooks: the lines, git's arguments passed on.
  * @param name the hook
  * @returns the script, ending with a newline
  */
 export function gitHookScript(name: GitHookName): string {
-  if (name === "reference-transaction")
-    return [
-      HEADER(name),
-      "# git runs this hook three times for every reference update; only the prepared",
-      "# state of an update to a branch can be refused, so every other run ends here",
-      "# without starting greenline, its stdin read so git's writes into it never fail.",
-      'if [ "$1" != prepared ]; then cat >/dev/null; exit 0; fi',
-      "updates=$(cat)",
-      'case "$updates" in *" refs/heads/"*) ;; *) exit 0 ;; esac',
-      GUARD,
-      `printf '%s\\n' "$updates" | greenline hook ${name} "$@"`,
-      "",
-    ].join("\n");
-  return [HEADER(name), GUARD, `exec greenline hook ${name} "$@"`, ""].join("\n");
+  const lines = hookLines(name);
+  return [HEADER(name), ...lines.slice(0, -1), `${lines.at(-1) ?? ""} "$@"`, ""].join("\n");
+}
+
+/**
+ * A hook's config-based registration, the command git runs through the
+ * shell with its arguments appended, as git does for a command of
+ * `hook.<name>.command`: the lines on one line, calling the binary.
+ * @param name the hook
+ * @returns the command
+ */
+export function gitHookCommand(name: GitHookName): string {
+  return hookLines(name).join("; ");
 }
 
 /** What a hook reads of a change record: whether its front matter reads, and the lines it holds. */
@@ -340,64 +365,6 @@ export interface BranchFacts {
 export interface WorktreePlace {
   readonly roots: readonly string[];
   readonly main: string;
-}
-
-/** The ledger's folder from the root, where every record and its folder stand. */
-const LEDGER_DIRECTORY = ".greenline/ledger/";
-
-/**
- * The change a path under the ledger belongs to: its record,
- * `.greenline/ledger/<id>.md`, or a file of its folder,
- * `.greenline/ledger/<id>/...` (J-143 S1). A discussion's path, the ledger
- * guide and the marks' file belong to no change.
- * @param path the path from the root
- * @returns the change's id, or undefined
- */
-function changeOfLedgerPath(path: string): string | undefined {
-  if (!path.startsWith(LEDGER_DIRECTORY)) return undefined;
-  const rest = path.slice(LEDGER_DIRECTORY.length);
-  const slash = rest.indexOf("/");
-  const id =
-    slash === -1
-      ? rest.endsWith(".md")
-        ? rest.slice(0, -".md".length)
-        : ""
-      : rest.slice(0, slash);
-  return isChangeId(id) ? id : undefined;
-}
-
-/** The interface home's two files, the change's own check's record of the workspace and never ignored (J-228 S1). */
-const COMPANIONS: ReadonlySet<string> = new Set([SURVEY_FILE, PATHS_FILE]);
-
-/**
- * The paths a commit stages, the interface home's two files set aside where
- * a change's record or folder stands beside them (J-228 S1, the run
- * j217c-roster-use, whose close's interface check wrote the path index the
- * close's commit left out): they go with the change's record, before done
- * and after. A commit that stages them with no record or folder of a change
- * keeps them, so it reads as before.
- * @param paths the staged paths from the root
- * @returns the paths the commit's change is read from
- */
-function withoutCompanions(paths: readonly string[]): readonly string[] {
-  const rest = paths.filter((path) => !COMPANIONS.has(path));
-  return rest.length < paths.length && rest.some((path) => changeOfLedgerPath(path) !== undefined)
-    ? rest
-    : paths;
-}
-
-/**
- * The change whose record and folder hold every path a commit stages, or
- * undefined where the commit stages nothing or a path of anything else; the
- * interface home's two files beside the record or its folder go with it
- * (J-228 S1).
- * @param paths the staged paths from the root
- * @returns the change's id, or undefined
- */
-export function aloneChange(paths: readonly string[]): string | undefined {
-  const ids = new Set(withoutCompanions(paths).map((path) => changeOfLedgerPath(path)));
-  const [only, ...others] = [...ids];
-  return others.length === 0 ? only : undefined;
 }
 
 /**
@@ -678,6 +645,44 @@ export function planningChangesOf(
 }
 
 /**
+ * The one change a push of commits belongs to, from the changes their lines
+ * and bindings name (J-272, ruling 2; the run j258c-commits-landing): each
+ * ticket read as its planning change, the one record that names the ticket's
+ * plan and no ticket, and each other change as itself, so a planning
+ * change's branch carrying its tickets' commits is that planning change's
+ * and lifts on its record's words alone. None where the changes are not one
+ * after that reading: tickets of two plans, a ticket beside a change outside
+ * its plan, a ticket whose plan no record or several records lead or that
+ * names no plan, a record saved neither open, stopped nor done leading none.
+ * No open record stands in for a planning change here, as it does for the
+ * trailers, so another change's words never lift the push.
+ * @param ids the changes the commits pushed name
+ * @param records the records as last saved
+ * @returns the change's id, or undefined
+ */
+export function pushOwnerOf(
+  ids: readonly string[],
+  records: readonly RecordEntry[],
+): string | undefined {
+  const owners = new Set<string>();
+  for (const id of ids) {
+    const facts = records.find((entry) => entry.id === id)?.facts;
+    if (facts?.ticket === undefined) {
+      owners.add(id);
+      continue;
+    }
+    // A record saved neither open, stopped nor done, a dropped one, leads no plan's push.
+    const [lead, ...others] = planningChangesOf(facts, records, () => false).named.filter((entry) =>
+      ["open", "stopped", "done"].includes(entry.facts.state ?? ""),
+    );
+    if (lead === undefined || others.length > 0) return undefined;
+    owners.add(lead.id);
+  }
+  const [only, ...rest] = owners;
+  return rest.length === 0 ? only : undefined;
+}
+
+/**
  * The tickets of the plan a branch's change leads, which share its branch:
  * the records naming the plan its record names, each with its ticket. Where
  * the planning change's record names no plan, as a record may omit the
@@ -712,9 +717,14 @@ function branchOfRef(ref: string): string | undefined {
   return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : undefined;
 }
 
-/** A hook's verdict: git goes on, or the hook refuses with one line naming the fact. */
+/**
+ * A hook's verdict: git goes on, or the hook refuses with one line naming
+ * the fact. A verdict that lets git go on may carry one line to say what the
+ * hook did, such as the trailers it took out of a personal install's
+ * message (J-273, ruling 2).
+ */
 export type HookVerdict =
-  | { readonly kind: "allow" }
+  | { readonly kind: "allow"; readonly note?: string }
   | { readonly kind: "refuse"; readonly reason: string };
 
 const ALLOW: HookVerdict = { kind: "allow" };
@@ -728,6 +738,7 @@ export type HookRule =
   | "owner-yes"
   | "standing-choice"
   | "done-checks"
+  | "install-commit"
   | "interface-captures"
   | "atlas-refresh"
   | "manifest-files"
@@ -753,7 +764,8 @@ export type HookRule =
   | "discussion-trailer"
   | "message-trailer"
   | "record-form"
-  | "frame-confirmed";
+  | "frame-confirmed"
+  | "records-folder";
 
 /**
  * A refusal's one line (J-144 S3): what stopped, in the owner's terms, and
@@ -773,7 +785,7 @@ function refuse(text: string, rule: HookRule): HookVerdict {
 
 /** A record's path from the root, as every refusal names it. */
 export function recordPath(id: string): string {
-  return `.greenline/ledger/${id}.md`;
+  return `${RECORDS.ledger}/${id}.md`;
 }
 
 /**
@@ -809,32 +821,186 @@ export function holdsNoChange(branch: string, facts: BranchFacts): boolean {
 }
 
 /**
- * Whether a commit may change a finished change's record (J-144 S4; the
- * ledger guide, "Commits"): a record HEAD's commit holds `done` or
- * `dropped` changes only in a commit of the record and its folder alone,
- * never with code or any other path beside it, on the change's own
- * `greenline/<id>` branch as on the default branch and on a ground branch.
- * The commit of the record alone, the owner's landing words after the
- * close and the landing's last commit after a local merge among them, is
- * admitted, the interface home's two files beside it among its own (J-228
- * S1).
- * @param id the change whose record the commit stages, or the change of the branch
- * @param head the record's lines as HEAD holds them, undefined where HEAD holds none
- * @param paths the paths the commit stages, from the root
+ * Whether a commit may be made on a finished change's own branch (J-144
+ * S4; J-249, ruling 17 as amended on 2026-11-23): on `greenline/<id>`, once
+ * the record as last saved on that branch's twin is `done` or `dropped`, a
+ * commit staging any path is no change's but a new one's, whatever it
+ * stages; a merge's commit is read apart by its caller.
+ * @param branch the branch HEAD names
+ * @param id the change the branch names
+ * @param saved the record's lines as the branch's twin last saved them, undefined where it holds none
+ * @param paths the paths the commit stages
  * @returns the verdict
  */
-export function finishedRecordVerdict(
+export function finishedBranchVerdict(
+  branch: string,
   id: string,
-  head: RecordFacts | undefined,
+  saved: RecordFacts | undefined,
   paths: readonly string[],
 ): HookVerdict {
-  if (head?.state !== "done" && head?.state !== "dropped") return ALLOW;
-  // The interface home's files beside the record or its folder go with it (J-228 S1).
-  const outside = withoutCompanions(paths).find((path) => changeOfLedgerPath(path) !== id);
-  if (outside === undefined) return ALLOW;
-  const record = recordPath(id);
+  if (branch !== `${CHANGE_BRANCH}${id}`) return ALLOW;
+  if (saved?.state !== "done" && saved?.state !== "dropped") return ALLOW;
+  const first = paths[0];
+  if (first === undefined) return ALLOW;
   return refuse(
-    `change ${id} is ${head.state}, so ${outside} cannot be committed beside its record; commit ${record} and its folder alone, \`git commit -- ${record} .greenline/ledger/${id}/\`, and make the other work a new change`,
+    `change ${id} is ${saved.state} as last saved, so ${first} cannot be committed on its branch ${branch}: code after the close is a new change's, so propose it as one`,
+    "finished-record-alone",
+  );
+}
+
+/** A landing line of a record's front matter: the owner's words and the landed lines the CLI writes. */
+const LANDING_LINE = /^(?:landing|landed)[a-z-]*:/;
+
+/**
+ * A sentence that speaks of the landing: the landing, the merge, the push,
+ * the pull request, the offer or its decline, a prefixed or negated form
+ * among them, "unmerged", "unlanded", "unpushed" or "non-merge" (J-283,
+ * ruling 4).
+ */
+const LANDING_WORDS =
+  /\b(?:un-?|non-?|re-?)?(?:land(?:s|ed|ing|ings)?|merg(?:e|ed|es|ing)|push(?:ed|es|ing)?|pull requests?|prs?|offer(?:s|ed|ing)?|declin(?:e|ed|es|ing))\b/i;
+
+/** The words a refusal of a finished record's edit says the door reads the close section by (J-283, ruling 4). */
+const LANDING_SENTENCE =
+  "a sentence of the close section, to its full stop, question or exclamation mark, a paragraph's, a list item's or a table row's end, is on the landing where any of its words is land, merge, push, pull request, PR, offer or decline, in any of their forms, unmerged and unlanded among them";
+
+/**
+ * The close section's sentences (J-283, ruling 4): split at sentence ends
+ * alone, a full stop, a question or an exclamation mark, and where a
+ * paragraph, a list item or a table's row ends, so a sentence wrapped over
+ * lines or holding a semicolon is read whole.
+ * @param section the section's text, its heading aside
+ * @returns the sentences, each with its spaces single
+ */
+function closeSentences(section: string): readonly string[] {
+  return section
+    .split(/\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)])\s)|\n(?=\s*\|)|(?<=\|)\s*\n/)
+    .flatMap((block) => block.replaceAll(/\s+/g, " ").split(/(?<=[.!?])\s+/))
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence !== "");
+}
+
+/** The index of the line that closes a record's front matter, -1 where none stands. */
+function frontEnd(lines: readonly string[]): number {
+  return lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+}
+
+/** A record's lines with the front-matter lines a test holds left out; a body line is never one (J-271 S1). */
+function withoutFront(text: string, left: (line: string) => boolean): readonly string[] {
+  const lines = text.split("\n");
+  const end = frontEnd(lines);
+  return lines.filter((line, at) => !(at > 0 && at < end && left(line)));
+}
+
+/** A record's text with its landing lines left out, for the comparison of a finished record. */
+function withoutLanding(text: string): string {
+  return withoutFront(text, (line) => LANDING_LINE.test(line)).join("\n");
+}
+
+/**
+ * The owner's answer to the landing a record's front matter holds, as the
+ * hooks read it: the landing line's words, or the words declining it, a
+ * placeholder holding neither.
+ */
+function landingAnswerOf(text: string): string | undefined {
+  const facts = recordFacts(text);
+  if (!facts.readable) return undefined;
+  // The same words, case, spaces and quotes aside, are the same answer.
+  const plain = (words: string): string =>
+    words.replaceAll('"', "'").replace(/\s+/g, " ").trim().toLowerCase();
+  if (facts.landing !== undefined) {
+    const { base, words } = landingParts(facts.landing);
+    return plain(words) === "" ? undefined : `landing ${base ?? ""} ${plain(words)}`;
+  }
+  return facts.declined === undefined || plain(facts.declined) === ""
+    ? undefined
+    : `declined ${plain(facts.declined)}`;
+}
+
+/**
+ * Whether a save changes the owner's answer to a finished record's landing
+ * (J-271, ruling 5): the writer holds such a save to the record's form and
+ * the status's errors again, a red check's among them, as it holds an edit
+ * beyond the landing lines.
+ * @param before the record's text as the twin holds it
+ * @param after the record's text as the save would commit it
+ * @returns true where the answer the hooks read changed
+ */
+export function answersLanding(before: string, after: string): boolean {
+  const answer = landingAnswerOf(after);
+  return answer !== undefined && answer !== landingAnswerOf(before);
+}
+
+/**
+ * Whether a save edits a finished record beyond its landing lines, as the
+ * save that writes the landing's answer may (J-271, ruling 5): the writer
+ * then holds the record to its done doors again, its form and the status's
+ * errors, so the answer leaves it as whole as it was.
+ * @param before the record's text as the twin holds it
+ * @param after the record's text as the save would commit it
+ * @returns true where more than its landing lines changed
+ */
+export function editsBeyondLanding(before: string, after: string): boolean {
+  return withoutLanding(before) !== withoutLanding(after);
+}
+
+/**
+ * A record's text with the landing's answer left out (J-271, ruling 5): its
+ * landing lines, its `outcome` line and each sentence of its close section
+ * that speaks of the landing, the rest of the section kept sentence by
+ * sentence, so the save that writes the owner's answer may restate what
+ * landed and nothing else.
+ */
+function withoutLandingAnswer(text: string): string {
+  const lines = withoutFront(text, (line) => LANDING_LINE.test(line) || /^outcome:/.test(line));
+  const start = lines.findIndex((line) => /^## close\s*$/.test(line));
+  if (start === -1) return lines.join("\n");
+  const after = lines.slice(start + 1).findIndex((line) => line.startsWith("## "));
+  const end = after === -1 ? lines.length : start + 1 + after;
+  const kept = closeSentences(lines.slice(start + 1, end).join("\n")).filter(
+    (sentence) => !LANDING_WORDS.test(sentence),
+  );
+  return [...lines.slice(0, start + 1), ...kept, ...lines.slice(end)].join("\n");
+}
+
+/**
+ * Whether a save may change a finished record (J-249, ruling 17 as amended
+ * on 2026-11-23; J-271, rulings 4 and 5): one the twin holds `done` or
+ * `dropped` changes only in its landing lines, the front matter's alone, or,
+ * in the save that writes or changes the owner's answer in its `landing`
+ * line, in that line, its `outcome` line and the close section's sentences
+ * on the landing, which the writer holds to the done doors again
+ * ({@link editsBeyondLanding}); or it goes back to `open`, to be
+ * mended for any reason, a red merged result or a merge the owner concluded
+ * or aborted among them, every done door running again when it is next set
+ * done. Any other edit, its deletion among them, is refused, naming
+ * `state: open` as the way to mend it.
+ * @param id the change
+ * @param before the record's text as the twin holds it, undefined where it holds none
+ * @param after the record's text as the save would commit it, undefined where the save deletes it
+ * @returns the verdict
+ */
+export function finishedEditVerdict(
+  id: string,
+  before: string | undefined,
+  after: string | undefined,
+): HookVerdict {
+  if (before === undefined) return ALLOW;
+  const state = recordFacts(before).state;
+  if (state !== "done" && state !== "dropped") return ALLOW;
+  if (after === undefined)
+    return refuse(
+      `change ${id} is ${state}, so ${recordPath(id)} is not deleted; put the record back as it was saved, and set it open first where the change goes on`,
+      "finished-record-alone",
+    );
+  if (recordFacts(after).state === "open") return ALLOW;
+  if (withoutLanding(before) === withoutLanding(after)) return ALLOW;
+  // The save that writes the owner's answer to the landing restates what landed with it (J-271, ruling 5):
+  // an answer the hooks read, a placeholder or the same words requoted opening nothing.
+  if (answersLanding(before, after) && withoutLandingAnswer(before) === withoutLandingAnswer(after))
+    return ALLOW;
+  return refuse(
+    `change ${id} is ${state}, so ${recordPath(id)} changes only in its landing lines, with its outcome line and the close section's sentences on the landing in the save that writes the landing line, where ${LANDING_SENTENCE}; to mend anything else, set state: open in the record, save it, mend it and set it ${state} again, which every ${state === "done" ? "done door" : "door"} reads again, or put the record back as it was saved; work after the close on the change's branch is a new change`,
     "finished-record-alone",
   );
 }
@@ -863,7 +1029,7 @@ export function stopVerdict(
   if (record?.state !== "stopped") return ALLOW;
   if (head?.state === "stopped" && head.stopped === record.stopped) return ALLOW;
   const path = recordPath(id);
-  const forward = `set state: open in ${path} and wait with the record open, or quote the owner's stop in its stopped line and commit the record alone`;
+  const forward = `set state: open in ${path} and wait with the record open, or quote the owner's stop in its stopped line and save the record with greenline save`;
   // Words an earlier stop of the change spent stop nothing again (002/001 item_16, the resumed session's wait).
   if (record.stopped !== undefined && head?.state !== "stopped" && record.stopped === head?.stopped)
     return refuse(
@@ -898,7 +1064,7 @@ export function noChangeReason(
   const slug = branch.startsWith(CHANGE_BRANCH) ? branch.slice(CHANGE_BRANCH.length) : undefined;
   if (slug === undefined || slug === "" || isChangeId(slug))
     return ruled(
-      `no change is open on ${branch}, so nothing is committed there yet; open the change's record under .greenline/ledger/ first, once the owner has said yes${after}`,
+      `no change is open on ${branch}, so nothing is committed there yet; open the change's record under ${RECORDS.ledger}/ first, once the owner has said yes${after}`,
       "no-open-change",
     );
   // A record whose id is a date and the branch's slug names the id the rename takes.
@@ -906,7 +1072,7 @@ export function noChangeReason(
     records.find((each) => each.length === slug.length + 11 && each.endsWith(`-${slug}`)) ??
     `<YYYY-MM-DD>-${slug}`;
   return ruled(
-    `no change is open on ${branch}, whose name holds no change's id: a change's branch is ${CHANGE_BRANCH}<id>, the id the date it was chosen and a slug, such as ${CHANGE_BRANCH}2026-10-08-retry-deadline; rename the branch to its change's id, \`git branch -m ${branch} ${CHANGE_BRANCH}${id}\`, and open the change's record under .greenline/ledger/ once the owner has said yes${after}`,
+    `no change is open on ${branch}, whose name holds no change's id: a change's branch is ${CHANGE_BRANCH}<id>, the id the date it was chosen and a slug, such as ${CHANGE_BRANCH}2026-10-08-retry-deadline; rename the branch to its change's id, \`git branch -m ${branch} ${CHANGE_BRANCH}${id}\`, and open the change's record under ${RECORDS.ledger}/ once the owner has said yes${after}`,
     "no-open-change",
   );
 }
@@ -1049,7 +1215,7 @@ function carefulHeld(record: RecordFacts | undefined): boolean {
  * @returns the clause
  */
 export function droppedUnconfirmed(id: string): string {
-  return `the change is dropped and its frame was never confirmed: commit ${recordPath(id)} and its folder alone, and make the other work a new change`;
+  return `the change is dropped and its frame was never confirmed: save its record, ${recordPath(id)}, with greenline save, and make the other work a new change`;
 }
 
 /** The lint's words for a confirmed line on a ticket's record (`carefulBreaches`), which the commit refuses. */
@@ -1143,7 +1309,7 @@ export function confirmedVerdict(
   if (unheld === undefined) return ALLOW;
   if (record.state === "dropped")
     return refuse(
-      `the change is dropped and its confirmed line quotes "${confirmed}", which no message of the owner's after the restatement was put confirms: take the line out, commit ${recordPath(id)} and its folder alone, and make the other work a new change`,
+      `the change is dropped and its confirmed line quotes "${confirmed}", which no message of the owner's after the restatement was put confirms: take the line out, save the record with greenline save, and make the other work a new change`,
       "frame-confirmed",
     );
   return refuse(
@@ -1156,7 +1322,7 @@ export function confirmedVerdict(
  * Whether a commit may stage a path outside the change's homes at careful
  * (J-223 S1): not while the frame is not whole or the owner's words after
  * its restatement was put do not confirm it; a commit of the homes alone
- * passes, the record-first commit and a stop's among them.
+ * passes, and a record's save and a stop's save make no code commit.
  * @param id the change
  * @param record the record's lines as the commit would carry them
  * @param gaps the frame's gaps, none where it is whole, undefined where the record is not careful
@@ -1174,7 +1340,6 @@ export function outsideConfirmVerdict(
   if (!carefulHeld(record)) return ALLOW;
   const unheld = frameUnconfirmed(id, gaps ?? [], confirmState(record?.confirmed, journal));
   return outsideClauseVerdict(
-    id,
     paths,
     unheld !== undefined && record?.state === "dropped" ? droppedUnconfirmed(id) : unheld,
   );
@@ -1185,21 +1350,19 @@ export function outsideConfirmVerdict(
  * doors name a careful frame unconfirmed (J-223 S1, after the falsifier's
  * second reading): the clause the before-write door gives, a ticket's
  * naming its planning change's record or the cure where none is found.
- * @param id the change the commit is made under, whose homes the paths are read against
  * @param paths the paths the commit stages, from the root
  * @param clause what the frame lacks and what to do next, undefined where it holds
  * @returns the verdict
  */
 export function outsideClauseVerdict(
-  id: string,
   paths: readonly string[],
   clause: string | undefined,
 ): HookVerdict {
   if (clause === undefined) return ALLOW;
-  const outside = paths.find((path) => !inHomes(path, id));
+  const outside = paths.find((path) => !inHomes(path));
   if (outside === undefined) return ALLOW;
   return refuse(
-    `at careful nothing outside the change's homes is committed before the owner confirms the frame: the commit stages ${outside}, outside .greenline/ledger/, and ${clause}; commit ${recordPath(id)} and its folder alone until then`,
+    `at careful nothing outside the change's homes is committed before the owner confirms the frame: the commit stages ${outside}, and ${clause}; save the record with greenline save and commit no other path until then`,
     "frame-confirmed",
   );
 }
@@ -1251,6 +1414,28 @@ export function recordFormVerdict(id: string, breaches: readonly RecordBreach[])
 }
 
 /**
+ * Whether a save may set a record done that `greenline status` would raise
+ * an error on (J-271, ruling 2): each finding status raises on the record,
+ * a section its mode keeps missing (GL0402) among them, refuses the done in
+ * status's own words with its code, so the record is never saved done where
+ * the status then fails on it; a notice never refuses.
+ * @param id the change the save sets done
+ * @param errors each finding's code and words, as status prints them
+ * @returns the verdict
+ */
+export function statusErrorsVerdict(
+  id: string,
+  errors: readonly { readonly code: string; readonly message: string }[],
+): HookVerdict {
+  if (errors.length === 0) return ALLOW;
+  const named = errors.map((error) => `${error.code}, ${error.message}`).join("; and ");
+  return refuse(
+    `change ${id} is not done while greenline status would raise ${errors.length === 1 ? "an error" : `${String(errors.length)} errors`} on ${recordPath(id)}: ${named}; correct the record, set done again and save it`,
+    "record-form",
+  );
+}
+
+/**
  * Whether a commit may carry a change record `greenline status` cannot
  * read (J-208 S1, the run j196t-conduct-emptyc, whose done commit carried
  * two picture helpers in `starts` and left status refusing the record as
@@ -1265,7 +1450,7 @@ export function recordFormVerdict(id: string, breaches: readonly RecordBreach[])
 export function recordReadVerdict(id: string, issues: string | undefined): HookVerdict {
   if (issues === undefined) return ALLOW;
   return refuse(
-    `the change record '${id}' does not parse: ${issues}; greenline status reads no record that does not parse, so correct ${recordPath(id)} and commit again`,
+    `the change record '${id}' does not parse: ${issues}; greenline status reads no record that does not parse, so correct ${recordPath(id)} and save it again`,
     "record-form",
   );
 }
@@ -1284,7 +1469,7 @@ export function firstCommitVerdict(id: string, breaches: readonly RecordBreach[]
   const first = breaches.find((breach) => breach.rule === "agent");
   if (first === undefined) return ALLOW;
   return refuse(
-    `change ${id}'s first commit carries its record, and ${first.message}; correct ${recordPath(id)} and commit again`,
+    `change ${id}'s first save carries its record, and ${first.message}; correct ${recordPath(id)} and save it again`,
     "record-form",
   );
 }
@@ -1308,7 +1493,7 @@ export function doneVerdict(
 ): HookVerdict {
   const runs = facts.filter((fact) => fact.facts.probe !== true).sort(latestFirst);
   const path = recordPath(id);
-  const where = (fact: RecordedFact): string => `.greenline/ledger/${id}/${fact.file}`;
+  const where = (fact: RecordedFact): string => `${RECORDS.ledger}/${id}/${fact.file}`;
   for (const check of declared) {
     const latest = runs.find((fact) => isRunOf(check, fact.facts));
     if (latest === undefined)
@@ -1336,6 +1521,27 @@ export function doneVerdict(
       );
   }
   return ALLOW;
+}
+
+/**
+ * Whether a save may set a change's record to done while a team install's
+ * files are uncommitted (J-300, ruling 2; the run j295t-upgrade, whose
+ * change closed with the install of `greenline init` uncommitted): the
+ * installed files GL0115 counts, read as it reads them, after `init`,
+ * `sync` or a connector alike, so the two never disagree. The writer
+ * asks it on the move to done alone, and never on a personal install.
+ * @param id the change whose record the save sets done
+ * @param uncommitted the installed files that differ from HEAD, as GL0115 reads them; none where git cannot say or the install is personal
+ * @returns the verdict
+ */
+export function installCommitVerdict(id: string, uncommitted: readonly string[]): HookVerdict {
+  if (uncommitted.length === 0) return ALLOW;
+  const total = uncommitted.length;
+  const one = total === 1;
+  return refuse(
+    `the change cannot be marked done yet: ${recordPath(id)} sets state: done, and the install's ${total} file${one ? "" : "s"} that differ${one ? "s" : ""} from HEAD, which GL0115 counts, ${one ? "is" : "are"} uncommitted: ${installedPlaces(uncommitted).join(", ")}; commit ${one ? "it" : "them"} with the change's work, in its last code commit before the landing or, where the change has landed, in one commit of ${one ? "its" : "their"} own after it, then save again; greenline commits nothing`,
+    "install-commit",
+  );
 }
 
 /**
@@ -1437,7 +1643,7 @@ export function discussionRecordVerdict(
     return refuse(
       `the discussion cannot be committed as it stands: ${path} does not read as a discussion record (${read.error.issues
         .map((issue) => (issue.path === "" ? issue.message : `${issue.path}: ${issue.message}`))
-        .join(", ")}); correct it as .greenline/ledger/README.md, "Discussions", gives its form`,
+        .join(", ")}); correct it as ${LEDGER_GUIDE_NAME}, "Discussions", gives its form`,
       "discussion-form",
     );
   const before = head === undefined ? undefined : parseDiscussionRecord(`${id}.md`, head);
@@ -1471,11 +1677,12 @@ export function messageHasText(message: string): boolean {
 /** A trailer's first line: a key of letters, digits and dashes, a colon and its value. */
 const TRAILER_LINE = /^[A-Za-z0-9][A-Za-z0-9-]*:\s/;
 
-/** Where a trailer sorts in the block: the harness's and any other first, the agent's next, the change's last. */
+/** Where a trailer sorts in the block: the harness's and any other first, the agent's next, the record's after it, the change's last (J-252, ruling 13). */
 function trailerRank(trailer: string): number {
   const key = trailer.slice(0, trailer.indexOf(":")).toLowerCase();
   if (key === AGENT_TRAILER_KEY.toLowerCase()) return 1;
-  if (key === TRAILER_KEY.toLowerCase()) return 2;
+  if (key === RECORD_TRAILER_KEY.toLowerCase()) return 2;
+  if (key === TRAILER_KEY.toLowerCase()) return 3;
   return 0;
 }
 
@@ -1483,7 +1690,8 @@ function trailerRank(trailer: string): number {
  * The message with its trailer block in the documented order (J-129 S3;
  * `docs/SPEC.md`, the change's trailer): every other trailer first, a
  * harness's `Co-Authored-By` among them, in the order it stood, then
- * `Greenline-Agent`, then `Greenline-Change` last, an exact duplicate
+ * `Greenline-Agent`, then `Greenline-Record`, then `Greenline-Change`
+ * last, an exact duplicate
  * written once. The block is the last paragraph above git's comment lines
  * and its scissors line, and only one made of trailers alone, each with its
  * indented continuation lines; the subject, the body and every comment line
@@ -1522,6 +1730,87 @@ export function orderTrailerBlock(message: string): string {
   return [...lines.slice(0, start), ...ordered, ...lines.slice(end)].join("\n");
 }
 
+/** A message with greenline's trailer lines taken out, and the keys that stood in it. */
+export interface MessageWithoutTrailers {
+  readonly message: string;
+  /** The `Greenline-` keys taken out, each once, in the order they first stood, as typed. */
+  readonly keys: readonly string[];
+}
+
+/**
+ * The message with every greenline trailer line taken out, for a personal
+ * install, whose commits carry none (J-273, ruling 2): each line after the
+ * title, a comment line apart, that opens at its first column with a key
+ * of `Greenline-` in any case, white space and a separator, `:` or one
+ * git's configuration adds, and each indented line that continues it. The
+ * title, as git's trailer reading takes it, every line before the first
+ * blank one with a comment line read past, is never a trailer and stays,
+ * though a `#` line opens it, and so does an indented line, which git never reads as
+ * a trailer's start: a code line in the body, a squash's quoted message or a
+ * diff below git's scissors line. A line of that form goes wherever it
+ * stands after the title, in the body as in the last paragraph, and below
+ * a scissors line too, since a message given with `-m` keeps what follows
+ * one; so no line git reads as a trailer is left. A blank line the take-out
+ * leaves beside another, or at the end of the text above the comment
+ * lines, goes too; a message with none is returned as it stands.
+ * @param message the message file's text
+ * @param separators the characters git's configuration reads as a trailer's separator, beside `:`
+ * @returns the text and the keys taken out
+ */
+export function withoutGreenlineTrailers(
+  message: string,
+  separators = ":",
+): MessageWithoutTrailers {
+  const escaped = [...new Set(`:${separators}`)]
+    .map((char) => char.replace(/[\\\]^-]/g, "\\$&"))
+    .join("");
+  const line = new RegExp(`^(greenline-[A-Za-z0-9-]*)\\s*[${escaped}]`, "i");
+  const lines = message.split("\n");
+  // git's title, never a trailer: every line before the first blank one, a comment line read past (trailer.c).
+  const blankAt = lines.findIndex((text) => !text.startsWith("#") && text.trim() === "");
+  const title = blankAt === -1 ? lines.length : blankAt;
+  const keys: string[] = [];
+  const kept: string[] = [];
+  let removing = false;
+  let removedAt: number | undefined;
+  const removals: number[] = [];
+  for (const [index, text] of lines.entries()) {
+    const match = index < title || text.startsWith("#") ? null : line.exec(text);
+    const continues = removing && /^\s+\S/.test(text);
+    if (match !== null || continues) {
+      const key = match?.[1];
+      if (key !== undefined && !keys.some((known) => known.toLowerCase() === key.toLowerCase()))
+        keys.push(key);
+      removing = true;
+      if (removedAt === undefined) {
+        removedAt = kept.length;
+        removals.push(removedAt);
+      }
+      continue;
+    }
+    removing = false;
+    removedAt = undefined;
+    kept.push(text);
+  }
+  if (keys.length === 0) return { message, keys };
+  // A blank line the take-out left beside another, or at the end of the message's own text, goes too.
+  // git's own scissors line, its 24 dashes each side.
+  const scissors = kept.findIndex((text) => /^# -{24} >8 -{24}$/.test(text));
+  const ownEnd = scissors === -1 ? kept.length : scissors;
+  const blank = (at: number): boolean => kept[at]?.trim() === "";
+  const tail = (at: number): boolean => {
+    for (let next = at; next < ownEnd; next += 1)
+      if (!(blank(next) || kept[next]?.startsWith("#") === true)) return false;
+    return true;
+  };
+  const dropped = new Set(
+    removals
+      .filter((at) => at > 0 && at <= ownEnd && blank(at - 1) && (blank(at) || tail(at)))
+      .map((at) => at - 1),
+  );
+  return { message: kept.filter((_, at) => !dropped.has(at)).join("\n"), keys };
+}
+
 /**
  * Whether a message may stand: it carries no other change's trailer, and
  * one change's trailer at most, so a commit that mixes two tickets of a
@@ -1551,34 +1840,76 @@ export function trailerVerdict(
 }
 
 /**
- * Whether a change's commit may stage what it stages (J-143 S1): no path
- * under another change's record or folder, `.greenline/ledger/<other>.md`
- * or `.greenline/ledger/<other>/`, since a record and its folder are staged
- * by path, never the ledger whole. A commit that concludes or amends that
- * other change alone is that change's ({@link BranchFacts.alone},
- * {@link concludes}), and the records of a plan's tickets on its planning
- * change's branch are the branch's own.
- * @param change the change of the commit
- * @param paths the paths the commit stages, from the root
- * @param own the other changes the commit is also, those it concludes and the landed one
- * @returns the verdict
+ * One commit on a change's branch: its id, the change its binding ties it
+ * to, none or one (J-252, ruling 14), the change lines its message carries,
+ * which tie nothing, and its agent lines.
  */
-export function stagedPathsVerdict(
-  change: BranchChange | undefined,
-  paths: readonly string[],
-  own: readonly string[],
-): HookVerdict {
-  if (change === undefined) return ALLOW;
-  const ours = new Set([change.id, ...change.trailers, ...own]);
-  for (const path of paths) {
-    const other = changeOfLedgerPath(path);
-    if (other !== undefined && !ours.has(other))
-      return refuse(
-        `this commit would carry change ${other}'s file into change ${change.id}'s work: the commit stages ${path}; unstage it with \`git restore --staged -- ${path}\`, stage this change's record and folder by path, never the ledger whole, and commit the other change's files alone, apart, telling the owner they changed`,
-        "other-change-paths",
-      );
-  }
-  return ALLOW;
+export interface BranchCommit {
+  readonly commit: string;
+  readonly changes: readonly string[];
+  readonly lines: readonly string[];
+  readonly agents: readonly string[];
+}
+
+/** The most commits a commit fact lists by name before it counts the rest. */
+const LISTED = 3;
+
+/** The commits a fact names: the first few by their short id, each with what the fact adds, then the count of the rest. */
+function listed(commits: readonly BranchCommit[], each: (commit: BranchCommit) => string): string {
+  const named = commits.slice(0, LISTED).map(each);
+  const rest = commits.length - named.length;
+  return rest > 0 ? `${named.join(", ")} and ${String(rest)} more` : named.join(", ");
+}
+
+/**
+ * The commit facts the status and the mirror print for a change's branch
+ * (J-247 S2; the job's ruling 6), each one line and only when true: the
+ * commits no binding ties, which are raw, an agent's named by the harness
+ * its agent line names; a commit bound to another change (J-252, ruling
+ * 14); and a commit whose message carries more than one change line. In a
+ * strict clone git refuses a message with another change's line or two at
+ * the commit; in any other they are facts, since no git hook refuses a
+ * commit for its message.
+ * @param branch the change's branch
+ * @param change the change, with the lines its branch's commits may carry
+ * @param commits the branch's own commits, merges aside, newest first
+ * @returns the lines, unindented
+ */
+export function commitLineFacts(
+  branch: string,
+  change: BranchChange,
+  commits: readonly BranchCommit[],
+): readonly string[] {
+  const short = (commit: BranchCommit): string => commit.commit.slice(0, 7);
+  const raw = commits.filter((commit) => commit.changes.length === 0);
+  const foreign = commits.filter((commit) =>
+    commit.changes.some((id) => !change.trailers.includes(id)),
+  );
+  const doubled = commits.filter((commit) => new Set(commit.lines).size > 1);
+  const lines: string[] = [];
+  if (raw.length > 0)
+    lines.push(
+      `raw commits: ${String(raw.length)} on ${branch} ${raw.length === 1 ? "is" : "are"} bound to no change, ${listed(
+        raw,
+        (commit) =>
+          commit.agents[0] === undefined
+            ? short(commit)
+            : `${short(commit)} by an agent on ${commit.agents[0].split("/")[0] ?? ""}`,
+      )}; a raw commit is legal, and it is not tied to change ${change.owner}`,
+    );
+  if (foreign.length > 0)
+    lines.push(
+      `another change's line: ${listed(
+        foreign,
+        (commit) =>
+          `${short(commit)} is bound to ${commit.changes.filter((id) => !change.trailers.includes(id)).join(" and ")}`,
+      )}, on ${branch}, which is change ${change.owner}'s`,
+    );
+  if (doubled.length > 0)
+    lines.push(
+      `two change lines: ${listed(doubled, (commit) => `${short(commit)} names ${[...new Set(commit.lines)].join(" and ")}`)}, on ${branch}, and a commit is one change's`,
+    );
+  return lines;
 }
 
 /** One reference update git is about to make: the old object, the new one and the reference. */
@@ -1624,9 +1955,12 @@ export interface RewriteFacts {
  */
 function unownedRebase(facts: RewriteFacts, id: string, words: string): HookVerdict {
   const journal = facts.journal;
-  if (journal?.kept !== true || saidByOwner(words, journal.messages)) return ALLOW;
+  if (journal?.kept !== true) return ALLOW;
+  // Words inside the owner's refusal of the rebase lift none (J-283, ruling 7).
+  const unlifted = unliftedWords("rebase", words, journal.messages);
+  if (unlifted === undefined) return ALLOW;
   return refuse(
-    `this would rewrite change ${id}'s history on words that are not the owner's: the rebase line of ${recordPath(id)} says "${words}", ${unownedWords(words, journal.messages)}; a line lifts an act only in the owner's own words, one message of theirs quoted whole, so ask the owner, quote their words there and commit the record alone first`,
+    `this would rewrite change ${id}'s history on words that are not the owner's: the rebase line of ${recordPath(id)} says "${words}", ${unlifted}; ${OWNED_WORDS}${liftedClause(unlifted)}, so ask the owner, quote their words there and save the record with greenline save first`,
     "owned-words",
   );
 }
@@ -1639,7 +1973,7 @@ function unownedRebase(facts: RewriteFacts, id: string, words: string): HookVerd
 function uncommittedHint(facts: RewriteFacts, id: string, line: "rebase" | "landing"): string {
   if (facts.workingOf?.(id)?.[line] === undefined) return "";
   const path = recordPath(id);
-  return `; ${path} holds the ${line} line only in the working tree, and a line lifts only once committed: commit the record first, \`${commitFirst(path)}\`, then run it again`;
+  return `; ${path} holds the ${line} line only in the records folder, unsaved, and a line lifts only once saved: save the record first, \`${commitFirst(path)}\`, then run it again`;
 }
 
 /**
@@ -1670,7 +2004,7 @@ export function rewriteVerdict(updates: readonly RefUpdate[], facts: RewriteFact
       continue;
     }
     return refuse(
-      `this would rewrite change ${change.owner}'s history without the owner's word: the update of ${update.ref} from ${old.slice(0, 12)} to ${update.next.slice(0, 12)} leaves the old commit behind, and ${recordPath(change.owner)} carries no rebase line with the owner's words in a commit; ask the owner, since no commit of a change is amended, reset away or rebased without them${uncommittedHint(facts, change.owner, "rebase")}`,
+      `this would rewrite change ${change.owner}'s history without the owner's word: the update of ${update.ref} from ${old.slice(0, 12)} to ${update.next.slice(0, 12)} leaves the old commit behind, and ${recordPath(change.owner)} carries no rebase line with the owner's words as last saved; ask the owner, since no commit of a change is amended, reset away or rebased without them${uncommittedHint(facts, change.owner, "rebase")}`,
       "rebase-words",
     );
   }
@@ -1691,7 +2025,72 @@ export function rebaseVerdict(branch: string | undefined, facts: RewriteFacts): 
   const words = facts.recordOf(change.owner)?.rebase;
   if (words !== undefined) return unownedRebase(facts, change.owner, words);
   return refuse(
-    `this rebase would rewrite change ${change.owner}'s history without the owner's word: the branch ${branch ?? ""} is that change's, and ${recordPath(change.owner)} carries no rebase line with the owner's words in a commit; ask the owner first${uncommittedHint(facts, change.owner, "rebase")}`,
+    `this rebase would rewrite change ${change.owner}'s history without the owner's word: the branch ${branch ?? ""} is that change's, and ${recordPath(change.owner)} carries no rebase line with the owner's words as last saved; ask the owner first${uncommittedHint(facts, change.owner, "rebase")}`,
+    "rebase-words",
+  );
+}
+
+/**
+ * Whether an amend may go on (J-247 S2): an amend of a change's branch
+ * leaves HEAD's commit behind, so the harness hook holds it to the owner's
+ * `rebase` line before it runs, as the transaction's hook held it after in
+ * every clone before git's hooks refused only in a strict one.
+ * @param branch the branch HEAD names, undefined when detached
+ * @param facts what the verdict reads
+ * @returns the verdict
+ */
+export function amendVerdict(branch: string | undefined, facts: RewriteFacts): HookVerdict {
+  const change = branch === undefined ? undefined : facts.changeOf(branch);
+  if (change === undefined) return ALLOW;
+  const words = facts.recordOf(change.owner)?.rebase;
+  if (words !== undefined) return unownedRebase(facts, change.owner, words);
+  return refuse(
+    `this amend would rewrite change ${change.owner}'s history without the owner's word: the branch ${branch ?? ""} is that change's, the amend leaves its last commit behind, and ${recordPath(change.owner)} carries no rebase line with the owner's words as last saved; make a new commit instead, or ask the owner first${uncommittedHint(facts, change.owner, "rebase")}`,
+    "rebase-words",
+  );
+}
+
+/**
+ * The harness whose agent a shell is, read from the marks the harness puts
+ * in the environment of the commands its shell tool runs (J-247 S2; the
+ * job's ruling 7): Claude Code's `CLAUDECODE` and the name `AI_AGENT`
+ * begins with, and Codex's `CODEX_THREAD_ID`. A shell no harness marks, a
+ * person's terminal among them, names none.
+ * @param environment the environment the hook runs in
+ * @returns the harness, as an agent line names it, or undefined
+ */
+export function markedHarness(
+  environment: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  if (environment["CLAUDECODE"] === "1") return "claude-code";
+  const named = /^[A-Za-z][A-Za-z0-9-]*/.exec(environment["AI_AGENT"] ?? "")?.[0];
+  if (named !== undefined) return named.toLowerCase();
+  const thread = environment["CODEX_THREAD_ID"];
+  return thread !== undefined && thread !== "" ? "codex" : undefined;
+}
+
+/**
+ * Whether a move of a change's branch the harness hook cannot read may go
+ * on (J-247 S2): `update-ref --stdin`, whose moves come on its standard
+ * input, and a remote's commit a refspec forces into the branch, whose result is
+ * the remote's and unknown before it runs, are each held to the owner's
+ * `rebase` line, as a rewrite whose old commit may be left behind.
+ * @param branch the change's branch the move may write, undefined where none is named
+ * @param facts what the verdict reads
+ * @param unread what the words leave unread, as the refusal says it
+ * @returns the verdict
+ */
+export function unreadMoveVerdict(
+  branch: string | undefined,
+  facts: RewriteFacts,
+  unread: string,
+): HookVerdict {
+  const change = branch === undefined ? undefined : facts.changeOf(branch);
+  if (change === undefined) return ALLOW;
+  const words = facts.recordOf(change.owner)?.rebase;
+  if (words !== undefined) return unownedRebase(facts, change.owner, words);
+  return refuse(
+    `this may rewrite change ${change.owner}'s history without the owner's word: ${unread}, so the move of ${branch ?? ""}, that change's branch, cannot be read before it runs, and ${recordPath(change.owner)} carries no rebase line with the owner's words as last saved; move the branch with words the hook reads, or ask the owner first${uncommittedHint(facts, change.owner, "rebase")}`,
     "rebase-words",
   );
 }
@@ -1729,8 +2128,8 @@ export interface PushFacts extends RewriteFacts {
   readonly current?: string | undefined;
   /** Whether a branch is the remote's default branch (J-139 S1); none is where unread. */
   readonly isDefault?: ((branch: string) => boolean) | undefined;
-  /** The change a commit pushed from a branch other than the default one carries, from its records, where the branch holds none open (J-139 S1). */
-  readonly pushedChangeOf?: ((object: string) => string | undefined) | undefined;
+  /** The change a commit pushed from a branch other than the default one carries, from its records, where the branch holds none open (J-139 S1); null where its commits' changes belong to no one change (J-272, ruling 2). */
+  readonly pushedChangeOf?: ((object: string) => string | null | undefined) | undefined;
   /** The change records a commit holds `open` or `stopped`, by id and state: what a push of it to the default branch would land unfinished (J-139 S1). */
   readonly unfinishedAt?: ((object: string) => readonly UnfinishedRecord[]) | undefined;
 }
@@ -1741,13 +2140,13 @@ export interface UnfinishedRecord {
   readonly state: string;
 }
 
-/** How a record stands in a commit, as a refusal of an early push says it. */
+/** How a record stands as last saved on its twin, as a refusal of an early push says it. */
 function standingIn(record: RecordFacts | undefined): string {
-  if (record === undefined) return "is in no commit";
-  if (!record.readable) return "does not read in a commit";
+  if (record === undefined) return "is saved nowhere";
+  if (!record.readable) return "does not read as last saved";
   return record.state === undefined
-    ? "states no state in a commit"
-    : `stands ${record.state} in a commit`;
+    ? "states no state as last saved"
+    : `stands ${record.state} as last saved`;
 }
 
 /** The refusal of a push that would land a change on the default branch before its close (J-139 S1). */
@@ -1770,7 +2169,7 @@ function changeOfUpdate(
   update: PushUpdate,
   facts: PushFacts,
   toDefault: boolean,
-): BranchChange | undefined {
+): BranchChange | null | undefined {
   const local = branchOfRef(update.localRef);
   const named = [branchOfRef(update.remoteRef), local]
     .flatMap((branch) => (branch === undefined ? [] : [facts.changeOf(branch)]))
@@ -1783,8 +2182,8 @@ function changeOfUpdate(
   if (open !== undefined) return open;
   // A done change's landing push finds its record in the commit pushed, as the harness hook does.
   const carried = facts.pushedChangeOf?.(update.localObject);
-  return carried === undefined
-    ? undefined
+  return carried === undefined || carried === null
+    ? carried
     : { id: carried, owner: carried, via: "open", trailers: [carried] };
 }
 
@@ -1813,8 +2212,14 @@ export function pushVerdict(updates: readonly PushUpdate[], facts: PushFacts): H
     // The commit pushed is read for every record it holds unfinished, whatever the working tree holds.
     const [held] = toDefault ? (facts.unfinishedAt?.(update.localObject) ?? []) : [];
     if (held !== undefined)
-      return earlyPushReason(update, held.id, `stands ${held.state} in a commit`);
+      return earlyPushReason(update, held.id, `stands ${held.state} as last saved`);
     const change = changeOfUpdate(update, facts, toDefault);
+    // Commits that carry changes belonging to no one change are no change's push, so no record's words lift it (J-272, ruling 2).
+    if (change === null)
+      return refuse(
+        `this push waits: the push updates ${update.remoteRef}, and no change was found for it: the commits it pushes since the default branch carry changes that belong to no one change, a plan's tickets read as their planning change, so no record's landing line can hold the owner's word for it; push a branch whose commits are one change's, or the owner decides the push`,
+        "landing-words",
+      );
     if (change === undefined) continue;
     const path = recordPath(change.owner);
     const record = facts.recordOf(change.owner);
@@ -1822,7 +2227,7 @@ export function pushVerdict(updates: readonly PushUpdate[], facts: PushFacts): H
       return earlyPushReason(update, change.owner, standingIn(record));
     if (record?.landing === undefined)
       return refuse(
-        `this push waits for the owner's word on the landing: the push updates ${update.remoteRef}, ${toDefault ? `the default branch, with change ${change.owner}` : `change ${change.owner}'s branch`}${record?.state === "open" ? ", mid-change while the record is open," : ","} and ${path} ${record?.declined === undefined ? "carries no landing line with the owner's words in a commit" : `holds in its landing line the owner's answer declining the landing, "${record.declined}", which lifts no push`}; ask the owner, since no push, pull request or merge goes ahead without them${uncommittedHint(facts, change.owner, "landing")}`,
+        `this push waits for the owner's word on the landing: the push updates ${update.remoteRef}, ${toDefault ? `the default branch, with change ${change.owner}` : `change ${change.owner}'s branch`}${record?.state === "open" ? ", mid-change while the record is open," : ","} and ${path} ${record?.declined === undefined ? "carries no landing line with the owner's words as last saved" : `holds in its landing line the owner's answer declining the landing, "${record.declined}", which lifts no push`}; ask the owner, since no push, pull request or merge goes ahead without them${uncommittedHint(facts, change.owner, "landing")}`,
         "landing-words",
       );
     if (ZERO.test(update.remoteObject) || ZERO.test(update.localObject)) continue;
@@ -1876,7 +2281,7 @@ export type Registration =
  * git 2.54 or later, config-based hooks in the repository's local
  * configuration, which run beside an owner's hooks, the hookdir's own last;
  * on an older git with no `core.hooksPath` and no hook of the owner's,
- * `core.hooksPath` set to `.greenline/hooks`; otherwise nothing, since
+ * `core.hooksPath` set to the greenline home's folder of scripts; otherwise nothing, since
  * setting the path would stop the owner's hooks or a manager's from running,
  * and the one line to add is printed instead.
  * @param version the git version, undefined when git cannot say
@@ -1892,7 +2297,7 @@ export function registrationFor(
   if (version === undefined)
     return { kind: "manual", reason: "git's version cannot be read, so no registration is safe" };
   if (atLeast(version, CONFIG_HOOKS)) return { kind: "config" };
-  if (hooksPath === HOOKS_DIRECTORY) return { kind: "hooks-path" };
+  if (hooksPath === GREENLINE_HOOKS_PATH) return { kind: "hooks-path" };
   if (hooksPath !== undefined)
     return {
       kind: "manual",
@@ -1911,7 +2316,7 @@ export function registrationFor(
  * @returns the line, one sentence with the hooks named
  */
 export function manualLine(): string {
-  return `add '${HOOKS_DIRECTORY}/<hook> "$@"' as a line of each of your hooks ${GIT_HOOK_NAMES.join(", ")} (a husky hook file, a lefthook command or a local pre-commit hook), or use git 2.54 or later, where greenline registers them beside yours`;
+  return `add 'greenline hook <hook> "$@"' as a line of each of your hooks ${GIT_HOOK_NAMES.join(", ")} (a husky hook file, a lefthook command or a local pre-commit hook), or use git 2.54 or later, where greenline registers them beside yours`;
 }
 
 /** One change a local merge lands: its id and the record's lines in the commit merged. */
@@ -1944,12 +2349,22 @@ export function mergeBaseVerdict(
     const path = recordPath(id);
     if (record?.landing === undefined)
       return refuse(
-        `this merge would land change ${id} on ${onto}, and ${path} ${record?.declined === undefined ? "carries no landing line with the owner's words in the commit merged" : `holds in its landing line the owner's answer declining the landing, "${record.declined}", which lifts no merge`}; ask the owner, naming the base, write their words in the landing line as \`landing: "merge into <base>: <their words>"\`, commit the record on the change's branch and merge again`,
+        `this merge would land change ${id} on ${onto}, and ${path} ${record?.declined === undefined ? "carries no landing line with the owner's words as last saved on the change's twin" : `holds in its landing line the owner's answer declining the landing, "${record.declined}", which lifts no merge`}; ask the owner, naming the base, write their words in the landing line as \`landing: "merge into <base>: <their words>"\`, save the record with greenline save and merge again`,
         "landing-words",
       );
-    if (base === undefined || !wordsName(record.landing, base))
+    // The base a leading merge into <base>: names is the one the merge lands on; else the owner's words name it (J-271, ruling 6).
+    // A prefix whose base the owner's words after it do not name lifts no merge (J-283, ruling 7).
+    const { base: named, words } = landingParts(record.landing);
+    // The base the words ask, read outside their refusals, "merge it into dev" after "Don't merge it into main".
+    const answer = landingAnswer(words, "merge");
+    const asked = answer?.kind === "merge" ? answer.base : undefined;
+    if (
+      base === undefined ||
+      (named === undefined ? !wordsName(record.landing, base) : named !== base) ||
+      (named !== undefined && asked !== undefined && asked !== named)
+    )
       return refuse(
-        `this merge would land change ${id} on ${onto}, a base the owner's words in its landing line do not name, "${record.landing}"; ask the owner once, naming ${base === undefined ? "the base" : base}, write their words as \`landing: "merge into ${base ?? "<base>"}: <their words>"\`, commit the record on the change's branch and merge again, or merge into the base they named`,
+        `this merge would land change ${id} on ${onto}, a base the owner's words in its landing line do not name, "${record.landing}"; ask the owner once, naming ${base === undefined ? "the base" : base}, write their words as \`landing: "merge into ${base ?? "<base>"}: <their words>"\`, save the record with greenline save and merge again, or merge into the base they named`,
         "landing-words",
       );
   }

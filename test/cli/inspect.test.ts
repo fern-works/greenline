@@ -2,23 +2,20 @@
  * The inspector's address (J-142 S1): the address file `greenline inspect`
  * writes while it serves and removes when it stops, a stale file read as
  * not serving, `greenline view` starting a viewer where none serves and
- * printing an artefact's address, the design step's addresses among them,
+ * printing an artifact's address, the design step's addresses among them,
  * every listed address answered by the shell and placed in its view, an id
  * the records do not hold drawn as the view's empty state, and the now page
  * rendering the mirror's lines from the one reader, each linking to its
  * view. The inspector runs as a real process where a signal stops it.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { addressFilePath } from "../../src/shell/inspect/address-file.ts";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { changeOfBranch } from "../../src/core/git-hooks.ts";
-import {
-  INSPECT_ADDRESS_FILE,
-  inspectAddressText,
-  pageAddress,
-} from "../../src/core/inspect-address.ts";
+import { inspectAddressText, pageAddress } from "../../src/core/inspect-address.ts";
 import { mirrorLines } from "../../src/core/mirror.ts";
 import { mirrorInputOf } from "../../src/shell/cli/event.ts";
 import { recordDeal } from "../../src/shell/deal-view.ts";
@@ -98,7 +95,7 @@ describe("J-158 S2 the stop", () => {
       null,
     );
     expect(child.exitCode).toBe(0);
-    expect(existsSync(join(root, INSPECT_ADDRESS_FILE))).toBe(false);
+    expect(existsSync(addressFilePath(root))).toBe(false);
   });
 });
 
@@ -114,7 +111,7 @@ describe("J-142 S1 the address file", () => {
     expect(git("status", "--porcelain")).not.toContain("inspect.json");
     child.kill("SIGTERM");
     await exited(child);
-    expect(existsSync(join(root, INSPECT_ADDRESS_FILE))).toBe(false);
+    expect(existsSync(addressFilePath(root))).toBe(false);
     child.kill("SIGINT");
   });
 
@@ -181,7 +178,7 @@ describe("J-142 S1 the address file", () => {
   it("reads a file whose process is gone, or that does not read, as not serving", () => {
     const { root } = workspace();
     const gone = spawnSync(process.execPath, ["-e", ""]).pid;
-    const path = join(root, INSPECT_ADDRESS_FILE);
+    const path = addressFilePath(root);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, inspectAddressText(7433, gone, "2026-10-27T10:00:00.000Z"));
     expect(readServing(root)).toBeUndefined();
@@ -194,7 +191,7 @@ describe("J-142 S1 the address file", () => {
 });
 
 describe("J-142 S1 greenline view", () => {
-  it("starts a viewer where none serves, prints the artefact's address, and on one serving prints without starting", async () => {
+  it("starts a viewer where none serves, prints the artifact's address, and on one serving prints without starting", async () => {
     const { root } = workspace();
     let started = 0;
     const start = (at: string): void => {
@@ -215,7 +212,7 @@ describe("J-142 S1 greenline view", () => {
     expect(started).toBe(1);
     expect(again.out).toBe(`${pageAddress(file.address, `/changes/${ID}/deal`)}\n`);
     process.kill(file.pid, "SIGTERM");
-    await until(() => (existsSync(join(root, INSPECT_ADDRESS_FILE)) ? undefined : true));
+    await until(() => (existsSync(addressFilePath(root)) ? undefined : true));
   });
 
   it("starts a viewer where the address file's process runs but nothing answers at its address", async () => {
@@ -242,7 +239,7 @@ describe("J-142 S1 greenline view", () => {
     if (file !== undefined) process.kill(file.pid, "SIGTERM");
   });
 
-  it("refuses an artefact it does not name and arguments that do not fit, outside a workspace too", async () => {
+  it("refuses an artifact it does not name and arguments that do not fit, outside a workspace too", async () => {
     const { root } = workspace();
     const start = (): void => {
       throw new Error("no viewer starts for a refusal");
@@ -259,7 +256,7 @@ describe("J-142 S1 greenline view", () => {
     expect(await runViewCli(["now"], outside.writer, { cwd: dirname(root), start })).toBe(1);
   });
 
-  it("names every artefact's address, the design step's among them, each placed in its view", () => {
+  it("names every artifact's address, the design step's among them, each placed in its view", () => {
     const { root } = workspace();
     recordDeal(root, ID, `/changes/${ID}/deal?register=site&job=sign-up&seed=7&reroll=1`);
     // J-144 S7: the address names the reroll the command dealt, the three the owner picks from.

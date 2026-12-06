@@ -20,7 +20,14 @@
  * owner pushes from their own terminal.
  */
 
-import { saidByOwner, unownedWords, type OwnerJournal } from "./record-lines.ts";
+import {
+  liftedClause,
+  OWNED_WORDS,
+  ownedWordsOf,
+  unliftedWords,
+  type OwnerJournal,
+} from "./record-lines.ts";
+import { placePattern } from "./store.ts";
 
 /** A record line that lifts a guardrail. */
 export type GuardLine = "discard" | "rebase" | "landing";
@@ -703,6 +710,24 @@ export interface SyncInvocation {
   readonly text: string;
 }
 
+/**
+ * One run of greenline's CLI a command line makes (J-254, ruling 29): the
+ * directory steps before it, its verb, the options before the verb and
+ * the words after it.
+ */
+export interface CliRun {
+  /** The `cd` steps before it, in order, each as written; an absolute one restarts. */
+  readonly dirs: readonly string[];
+  /** The verb, the first word after the CLI's that is no option. */
+  readonly verb: string;
+  /** The options written before the verb. */
+  readonly options: readonly string[];
+  /** The words after the verb. */
+  readonly args: readonly string[];
+  /** The invocation's words as one line, as a refusal quotes them. */
+  readonly text: string;
+}
+
 /** Whether a word names greenline's CLI: the program on the PATH, its bin's file, or the package with a version. */
 function namesCli(word: string): boolean {
   return (
@@ -798,13 +823,9 @@ function optionAt(words: readonly string[], at: number, valued: readonly string[
     : { name: word, value: undefined, next: at + 1 };
 }
 
-/** The syncs a script of its own holds, each placed after the steps read before it. */
-function scriptSyncs(
-  script: string,
-  steps: readonly string[],
-  depth: number,
-): readonly SyncInvocation[] {
-  return greenlineSyncs(script, depth + 1).map((inner) => ({
+/** The runs of the CLI a script of its own holds, each placed after the steps read before it. */
+function scriptRuns(script: string, steps: readonly string[], depth: number): readonly CliRun[] {
+  return greenlineRuns(script, depth + 1).map((inner) => ({
     ...inner,
     dirs: [...steps, ...inner.dirs],
   }));
@@ -817,7 +838,7 @@ const ENV_VALUED = ["-C", "--chdir", "-u", "--unset", "-S"];
  * The most readings of one simple command's options, and the most walks of
  * its words, the sync's reader follows (J-224 S1); past this bound, or past
  * {@link STEPS} programs in one walk, the command's words are read alone
- * ({@link wordsAloneSyncs}).
+ * ({@link wordsAloneRuns}).
  */
 const READINGS = 64;
 
@@ -898,33 +919,33 @@ function valuesOf(options: readonly OptionRead[], names: readonly string[]): rea
 }
 
 /**
- * The sync one simple command runs (J-224 S1), read program by program from
- * its first word: an assignment, a wrapper, and `env` with `-C` or
+ * The runs of the CLI one simple command makes (J-224 S1; J-254, ruling
+ * 29), read program by program from its first word: an assignment, a wrapper, and `env` with `-C` or
  * `--chdir`; a shell's or `eval`'s script; a runner with its own options up
  * to its first word that is neither an option nor an option's value, the
  * words after it its command's; and then greenline's CLI by its name or its
- * bin's path, its verb `sync`. Each directory option is a step of the
+ * bin's path, with its verb. Each directory option is a step of the
  * program it belongs to, in the order written, and an option's value is
  * never read as the CLI's word. An option the program's list does not name
- * is read both ways, with a value and without, and a sync either reading
- * finds is a sync, each with its own steps, the same sync given once.
+ * is read both ways, with a value and without, and a run either reading
+ * finds is a run, each with its own steps, the same run given once.
  * Where the reader stops at a bound of its own with words left unread, at
  * {@link READINGS} readings or walks or at {@link STEPS} programs in one
- * walk, it also reads the command's words alone, so no bound lets a sync
+ * walk, it also reads the command's words alone, so no bound lets a run
  * through (after the falsifier's fourth reading).
  * @param words the simple command's words
  * @param dirs the directory steps the line's `cd` commands made before it
  * @param depth how deep a nested shell this line is
  * @param text the command's words as a refusal quotes them
- * @returns the syncs, each once, or none
+ * @returns the runs, each once, or none
  */
-function commandSyncs(
+function commandRuns(
   words: readonly string[],
   dirs: readonly string[],
   depth: number,
   text: string,
-): readonly SyncInvocation[] {
-  const found: SyncInvocation[] = [];
+): readonly CliRun[] {
+  const found: CliRun[] = [];
   const bound: Bound = { cut: false };
   let walks = 0;
   // ran: inside a runner's command, where a shell's script is not read, as it was not before.
@@ -968,15 +989,12 @@ function commandSyncs(
             : flag === -1
               ? undefined
               : words[flag + 1];
-        if (script !== undefined) found.push(...scriptSyncs(script, steps, depth));
+        if (script !== undefined) found.push(...scriptRuns(script, steps, depth));
         return;
       }
       if (namesCli(word)) {
-        const rest = words.slice(at + 1);
-        const verb = rest.findIndex((each) => !each.startsWith("-") && !namesCli(each));
-        if (rest[verb] !== "sync") return;
-        const writesNothing = rest.some((each) => ["--dry-run", "--help", "-h"].includes(each));
-        found.push({ dirs: steps, writesNothing, text });
+        const run = runAfter(words.slice(at + 1), steps, text);
+        if (run !== undefined) found.push(run);
         return;
       }
       if (BIN_RUNNERS.test(program)) {
@@ -987,44 +1005,54 @@ function commandSyncs(
       const runner = RUNNERS.find((each) => each.program.test(program));
       if (runner === undefined) return;
       for (const read of runnerReads(runner, words, at + 1, steps, bound))
-        if (read.script !== undefined) found.push(...scriptSyncs(read.script, read.steps, depth));
+        if (read.script !== undefined) found.push(...scriptRuns(read.script, read.steps, depth));
         else walk(read.next, read.steps, true);
       return;
     }
   };
   walk(0, dirs, false);
   // Past a bound the command's words are read alone, placed by the line's own steps.
-  if (bound.cut) found.push(...wordsAloneSyncs(words, dirs, text));
-  // Two readings that give the same sync give it once.
+  if (bound.cut) found.push(...wordsAloneRuns(words, dirs, text));
+  return onceEach(found);
+}
+
+/** Each run once, two readings that give the same run giving it once. */
+function onceEach(found: readonly CliRun[]): readonly CliRun[] {
+  const key = (run: CliRun): string =>
+    [run.dirs.join("\0"), run.verb, run.options.join("\0"), run.args.join("\0")].join("\x01");
   return found.filter(
-    (sync, index) =>
-      found.findIndex(
-        (other) =>
-          other.writesNothing === sync.writesNothing &&
-          other.dirs.join("\0") === sync.dirs.join("\0"),
-      ) === index,
+    (run, index) => found.findIndex((other) => key(other) === key(run)) === index,
   );
 }
 
+/** The run the words after the CLI's word make: its verb, the first word that is no option and names no CLI, and the words around it. */
+function runAfter(
+  rest: readonly string[],
+  dirs: readonly string[],
+  text: string,
+): CliRun | undefined {
+  const at = rest.findIndex((each) => !each.startsWith("-") && !namesCli(each));
+  const verb = rest[at];
+  if (verb === undefined) return undefined;
+  return { dirs, verb, options: rest.slice(0, at), args: rest.slice(at + 1), text };
+}
+
 /**
- * The syncs a command's words name read alone, past a bound of the reader's
- * (J-224 S1, after the falsifier's fourth reading): each word that names the
- * CLI, read as the walk reads the CLI's word, whose verb, the first word
- * after it that is no option and names no CLI, is `sync`, placed by the
+ * The runs of the CLI a command's words name read alone, past a bound of
+ * the reader's (J-224 S1, after the falsifier's fourth reading): each word
+ * that names the CLI, read as the walk reads the CLI's word, with its verb,
+ * the first word after it that is no option and names no CLI, placed by the
  * line's own steps and none of the command's.
  */
-function wordsAloneSyncs(
+function wordsAloneRuns(
   words: readonly string[],
   dirs: readonly string[],
   text: string,
-): readonly SyncInvocation[] {
+): readonly CliRun[] {
   return words.flatMap((word, at) => {
     if (!namesCli(word)) return [];
-    const rest = words.slice(at + 1);
-    const verb = rest.findIndex((each) => !each.startsWith("-") && !namesCli(each));
-    if (rest[verb] !== "sync") return [];
-    const writesNothing = rest.some((each) => ["--dry-run", "--help", "-h"].includes(each));
-    return [{ dirs, writesNothing, text }];
+    const run = runAfter(words.slice(at + 1), dirs, text);
+    return run === undefined ? [] : [run];
   });
 }
 
@@ -1094,8 +1122,41 @@ function runnerReads(
  * @returns the invocations, in order
  */
 export function greenlineSyncs(line: string, depth = 0): readonly SyncInvocation[] {
+  const found = greenlineRuns(line, depth)
+    .filter((run) => run.verb === "sync")
+    .map((run) => ({
+      dirs: run.dirs,
+      writesNothing: [...run.options, ...run.args].some((each) =>
+        ["--dry-run", "--help", "-h"].includes(each),
+      ),
+      text: run.text,
+    }));
+  // Two readings that give the same sync give it once.
+  return found.filter(
+    (sync, index) =>
+      found.findIndex(
+        (other) =>
+          other.writesNothing === sync.writesNothing &&
+          other.dirs.join("\0") === sync.dirs.join("\0"),
+      ) === index,
+  );
+}
+
+/**
+ * The runs of greenline's CLI a command line makes (J-224 S1; J-254, ruling
+ * 29), read as {@link greenlineSyncs} reads a sync, each with its verb and
+ * its words: in each form an agent runs the CLI, bare or by its bin's path,
+ * through a runner, and node on the bin, a wrapper before any of them, each
+ * with the directory steps before it; a shell's `-c`, `eval` and a
+ * runner's script, and command substitutions, read as command lines of
+ * their own.
+ * @param line the command line as the harness reported it
+ * @param depth how deep a nested shell this line is; 0 for the harness's own
+ * @returns the runs, in order
+ */
+export function greenlineRuns(line: string, depth = 0): readonly CliRun[] {
   if (depth > DEPTH) return [];
-  const out: SyncInvocation[] = [];
+  const out: CliRun[] = [];
   let dirs: readonly string[] = [];
   for (const simple of simpleCommands(line, depth)) {
     const words = unwrapped(simple);
@@ -1108,7 +1169,7 @@ export function greenlineSyncs(line: string, depth = 0): readonly SyncInvocation
       else if (program === "cd" && args.every((word) => word !== "-")) dirs = [...dirs, "~"];
       continue;
     }
-    out.push(...commandSyncs(simple, dirs, depth, words.join(" ")));
+    out.push(...commandRuns(simple, dirs, depth, words.join(" ")));
   }
   return out;
 }
@@ -1164,9 +1225,10 @@ export interface ShellWrite {
 const INTERPRETER =
   /^(?:python[0-9.]*|pypy[0-9.]*|node|nodejs|deno|bun|ruby|perl|php|awk|gawk|mawk|nawk|lua|osascript|Rscript)$/;
 
-/** The names a script's text gives the ledger's machine-written files and the ledger itself. */
-const LEDGER_NAME =
-  /(?:^|\/)(?:\.greenline\/|\.git\/greenline\/)|(?:^|\/)(?:marks\.jsonl|visuals\.json|frame-map\.json|paths\.json|design-pick\.json|lifts\.jsonl|[^/]+\.boxes\.json)$/;
+/** The names a script's text gives the ledger's machine-written files and the ledger itself, a records folder's places among them (J-249). */
+const LEDGER_NAME = new RegExp(
+  String.raw`(?:^|\/)(?:${placePattern("folder")}\/|\.git\/greenline\/)|\/records\/[^/]+\/(?:ledger|visuals|plans)\/|(?:^|\/)(?:marks\.jsonl|visuals\.json|frame-map\.json|interface\/paths\/[^/]+\.json|design-pick\.json|lifts\.jsonl|[^/]+\.boxes\.json)$`,
+);
 
 /** One string literal of a script's text: where its text starts and ends, its quotes left out. */
 interface Literal {
@@ -1663,6 +1725,521 @@ export function guardAct(invocation: GitInvocation): GuardAct | undefined {
 }
 
 /**
+ * Options and their values read the way git reads them (J-247 S2): a long
+ * option whose name is in `valued` takes the next word unless it carries
+ * `=`, a cluster of short options ends at a letter of `letters` whose value
+ * runs on after it or is the next word, and `--` ends the options.
+ */
+interface ReadArgs {
+  /** Every option as written, a short cluster split into its letters as `-x`. */
+  readonly flags: readonly string[];
+  /** The values the options took, by the option's long name or its letter as `-x`. */
+  readonly values: readonly { readonly option: string; readonly value: string }[];
+  readonly operands: readonly string[];
+  /** Whether `--` stood, the operands after it paths. */
+  readonly dashed: boolean;
+  /** The operands after `--`, or none. */
+  readonly afterDash: readonly string[];
+}
+
+function readArgs(args: readonly string[], valued: ReadonlySet<string>, letters: string): ReadArgs {
+  const flags: string[] = [];
+  const values: { option: string; value: string }[] = [];
+  const operands: string[] = [];
+  const afterDash: string[] = [];
+  let dashed = false;
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] ?? "";
+    if (dashed) {
+      operands.push(arg);
+      afterDash.push(arg);
+      continue;
+    }
+    if (arg === "--") {
+      dashed = true;
+      continue;
+    }
+    if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=");
+      const name = eq === -1 ? arg : arg.slice(0, eq);
+      flags.push(name);
+      if (eq !== -1) values.push({ option: name, value: arg.slice(eq + 1) });
+      else if (valued.has(name)) {
+        values.push({ option: name, value: args[at + 1] ?? "" });
+        at += 1;
+      }
+      continue;
+    }
+    if (arg.startsWith("-") && arg !== "-") {
+      const chars = arg.slice(1);
+      for (let index = 0; index < chars.length; index += 1) {
+        const letter = chars[index] ?? "";
+        flags.push(`-${letter}`);
+        if (letters.includes(letter)) {
+          const rest = chars.slice(index + 1);
+          if (rest !== "") values.push({ option: `-${letter}`, value: rest });
+          else {
+            values.push({ option: `-${letter}`, value: args[at + 1] ?? "" });
+            at += 1;
+          }
+          break;
+        }
+      }
+      continue;
+    }
+    operands.push(arg);
+  }
+  return { flags, values, operands, dashed, afterDash };
+}
+
+/** The long options of `git commit` that take the next word as their value. */
+const COMMIT_VALUED = new Set([
+  "--message",
+  "--file",
+  "--reuse-message",
+  "--reedit-message",
+  "--fixup",
+  "--squash",
+  "--author",
+  "--date",
+  "--template",
+  "--cleanup",
+  "--trailer",
+  "--pathspec-from-file",
+]);
+
+/**
+ * A commit as its words give it (J-247 S2): what it stages beyond the
+ * index, which the guard replays before it reads the commit's doors.
+ */
+export interface CommitAct {
+  /** `--amend`: it rewrites HEAD's commit. */
+  readonly amend: boolean;
+  /** `-a` or `--all`: every tracked file's change is staged first. */
+  readonly all: boolean;
+  /** `-i` or `--include`: the paths named are staged beside the index. */
+  readonly include: boolean;
+  /** The paths it names; with none of `--include`, the commit carries HEAD and these paths alone. */
+  readonly paths: readonly string[];
+  /** `--dry-run`, or a usage git answers without committing: no commit is made. */
+  readonly writesNothing: boolean;
+  /** The messages its `-m` options give, which a merge's or a commit's trailers may stand in. */
+  readonly messages: readonly string[];
+}
+
+/**
+ * What a `git commit` invocation asks (J-247 S2).
+ * @param args the words after `commit`
+ * @returns what it asks
+ */
+export function commitActOf(args: readonly string[]): CommitAct {
+  const read = readArgs(args, COMMIT_VALUED, "mFcCt");
+  const has = (...names: readonly string[]): boolean =>
+    names.some((name) => read.flags.includes(name));
+  return {
+    amend: has("--amend"),
+    all: has("-a", "--all"),
+    include: has("-i", "--include"),
+    paths: read.operands,
+    writesNothing: has("--dry-run", "-h", "--help"),
+    messages: read.values
+      .filter((value) => value.option === "-m" || value.option === "--message")
+      .map((value) => value.value),
+  };
+}
+
+/**
+ * An act that moves a branch to history it does not descend from, which
+ * the owner's rebase line lifts (J-247 S2; `rebase-words`): an amend of
+ * HEAD's commit, a rebase of a branch, and a move of a branch to a commit
+ * the shell then reads, by a reset, a forced branch, a branch made again
+ * over itself by checkout or switch, and a reference update. A pull that
+ * rebases is a rebase, read from its words or, where they say neither, from
+ * the configuration the shell reads, and a pull that does not rebase is a
+ * merge of what it pulls; `filter-branch` is read as a rebase of the branch
+ * HEAD names.
+ */
+export type RewriteAct =
+  | { readonly kind: "amend"; readonly command: string }
+  | {
+      readonly kind: "rebase";
+      readonly command: string;
+      /** The branch rebased, undefined for the branch HEAD names. */
+      readonly branch: string | undefined;
+    }
+  | {
+      readonly kind: "pull";
+      readonly command: string;
+      /** Whether its words ask a rebase; undefined where they say neither and the configuration decides. */
+      readonly rebase: boolean | undefined;
+      /** The remote it pulls from, undefined for the branch's upstream. */
+      readonly remote: string | undefined;
+      /** The branches it pulls, which a pull that merges lands; none for the branch's upstream. */
+      readonly refs: readonly string[];
+      /** The local branches its refspecs write, as a fetch's are read. */
+      readonly writes: readonly {
+        readonly source: string;
+        readonly branch: string;
+        readonly forced: boolean;
+      }[];
+    }
+  | {
+      readonly kind: "move";
+      readonly command: string;
+      /** The branch moved, undefined for the branch HEAD names. */
+      readonly branch: string | undefined;
+      /** What it moves the branch to, as the words name it. */
+      readonly to: string;
+    }
+  | {
+      /** A forced rename or copy, `branch -M`, `-m --force` or `-C`, which writes over the branch it names last. */
+      readonly kind: "rename";
+      readonly command: string;
+      /** The branch renamed or copied, undefined for the branch HEAD names. */
+      readonly from: string | undefined;
+      /** The branch it writes over. */
+      readonly to: string;
+    }
+  | {
+      /** A fetch, or a pull, whose refspecs write local branches. */
+      readonly kind: "fetch";
+      readonly command: string;
+      /** The remote fetched from, `.` for this repository. */
+      readonly remote: string;
+      /** Each local branch a refspec writes: what is fetched into it, and whether the refspec forces the update. */
+      readonly writes: readonly {
+        readonly source: string;
+        readonly branch: string;
+        readonly forced: boolean;
+      }[];
+    }
+  | {
+      /** `update-ref --stdin`, whose moves come on its standard input and are no words the guard reads. */
+      readonly kind: "unread-moves";
+      readonly command: string;
+    };
+
+/**
+ * The local branches a fetch's or a pull's refspecs write (J-247 S2): a
+ * refspec `[+]src:dst` whose destination is `refs/heads/<name>` or a bare
+ * name, the `+` forcing it; a refspec with no destination writes none.
+ */
+function fetchWrites(
+  refspecs: readonly string[],
+): readonly { readonly source: string; readonly branch: string; readonly forced: boolean }[] {
+  return refspecs.flatMap((spec) => {
+    const colon = spec.indexOf(":");
+    if (colon === -1) return [];
+    const forced = spec.startsWith("+");
+    const source = spec.slice(forced ? 1 : 0, colon);
+    const destination = spec.slice(colon + 1);
+    if (
+      destination === "" ||
+      (destination.startsWith("refs/") && !destination.startsWith("refs/heads/"))
+    )
+      return [];
+    return [{ source, branch: shortBranch(destination), forced }];
+  });
+}
+
+/** The long options of `git rebase` that take the next word as their value. */
+const REBASE_VALUED = new Set(["--onto", "--strategy", "--strategy-option", "--exec"]);
+/** The words that go on with, or leave, a rebase already started, which starts none. */
+const REBASE_UNDER_WAY = new Set([
+  "--continue",
+  "--abort",
+  "--skip",
+  "--quit",
+  "--edit-todo",
+  "--show-current-patch",
+]);
+/** The long options of `git reset` that name what is reset, never the branch. */
+const RESET_PATHS = new Set(["--patch", "-p", "--pathspec-from-file"]);
+
+/** A local branch's short name from what a reference names: `refs/heads/<name>`, or the name. */
+function shortBranch(ref: string): string {
+  return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : ref;
+}
+
+/**
+ * The rewrite one git invocation would make, or undefined for every other
+ * (J-247 S2).
+ * @param invocation the invocation
+ * @returns the act, or undefined
+ */
+export function rewriteActOf(invocation: GitInvocation): RewriteAct | undefined {
+  const { subcommand, args, text } = invocation;
+  switch (subcommand) {
+    case "commit": {
+      const commit = commitActOf(args);
+      return commit.amend && !commit.writesNothing ? { kind: "amend", command: text } : undefined;
+    }
+    case "rebase": {
+      const read = readArgs(args, REBASE_VALUED, "sXxC");
+      if (read.flags.some((flag) => REBASE_UNDER_WAY.has(flag))) return undefined;
+      return { kind: "rebase", command: text, branch: read.operands[1] };
+    }
+    case "pull": {
+      const read = readArgs(args, new Set(["--strategy", "--strategy-option"]), "sX");
+      const [remote, ...refs] = read.operands;
+      const pulled = {
+        kind: "pull",
+        command: text,
+        remote,
+        refs,
+        writes: fetchWrites(refs),
+      } as const;
+      if (read.flags.includes("--no-rebase")) return { ...pulled, rebase: false };
+      const said = read.values.find((value) => value.option === "--rebase")?.value;
+      if (said !== undefined) return { ...pulled, rebase: !/^(false|no|off|0)$/i.test(said) };
+      return {
+        ...pulled,
+        rebase: read.flags.includes("--rebase") || read.flags.includes("-r") ? true : undefined,
+      };
+    }
+    case "filter-branch":
+      return { kind: "rebase", command: text, branch: undefined };
+    case "reset": {
+      const read = readArgs(args, new Set(), "");
+      if (read.dashed || read.flags.some((flag) => RESET_PATHS.has(flag))) return undefined;
+      const [to, ...paths] = read.operands;
+      return to === undefined || paths.length > 0
+        ? undefined
+        : { kind: "move", command: text, branch: undefined, to };
+    }
+    case "branch": {
+      const read = readArgs(args, new Set(["--set-upstream-to", "--track"]), "u");
+      const forced = read.flags.includes("-f") || read.flags.includes("--force");
+      const has = (...names: readonly string[]): boolean =>
+        names.some((name) => read.flags.includes(name));
+      // A forced rename or copy writes over the branch it names last (J-247 S2).
+      if (has("-M", "-C") || (forced && has("-m", "--move", "-c", "--copy"))) {
+        const [first, second] = read.operands;
+        const to = second ?? first;
+        return to === undefined
+          ? undefined
+          : { kind: "rename", command: text, from: second === undefined ? undefined : first, to };
+      }
+      const other = ["-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy"];
+      if (!forced || read.flags.some((flag) => other.includes(flag))) return undefined;
+      const [name, start] = read.operands;
+      return name === undefined
+        ? undefined
+        : { kind: "move", command: text, branch: name, to: start ?? "HEAD" };
+    }
+    case "switch":
+    case "checkout": {
+      const create = subcommand === "switch" ? ["-C", "--force-create"] : ["-B"];
+      const read = readArgs(
+        args,
+        new Set([...create, "--orphan"]),
+        subcommand === "switch" ? "Cc" : "Bb",
+      );
+      const made = read.values.find((value) => create.includes(value.option));
+      if (made === undefined || made.value === "") return undefined;
+      return { kind: "move", command: text, branch: made.value, to: read.operands[0] ?? "HEAD" };
+    }
+    case "worktree": {
+      const read = readArgs(args, new Set(["-b", "-B", "--reason"]), "bB");
+      const made = read.values.find((value) => value.option === "-B");
+      if (read.operands[0] !== "add" || made === undefined || made.value === "") return undefined;
+      return { kind: "move", command: text, branch: made.value, to: read.operands[2] ?? "HEAD" };
+    }
+    case "fetch": {
+      const read = readArgs(
+        args,
+        new Set([
+          "--depth",
+          "--deepen",
+          "--shallow-since",
+          "--shallow-exclude",
+          "--refmap",
+          "--recurse-submodules-default",
+          "--upload-pack",
+          "--negotiation-tip",
+          "--server-option",
+          "--jobs",
+        ]),
+        "jo",
+      );
+      const [remote, ...refspecs] = read.operands;
+      const writes = fetchWrites(refspecs);
+      return remote === undefined || writes.length === 0
+        ? undefined
+        : { kind: "fetch", command: text, remote, writes };
+    }
+    case "update-ref": {
+      const read = readArgs(args, new Set(["--message"]), "m");
+      if (read.flags.includes("--stdin")) return { kind: "unread-moves", command: text };
+      if (read.flags.includes("-d")) return undefined;
+      const [ref, to] = read.operands;
+      if (ref === undefined || to === undefined) return undefined;
+      if (ref !== "HEAD" && !ref.startsWith("refs/heads/")) return undefined;
+      return {
+        kind: "move",
+        command: text,
+        branch: ref === "HEAD" ? undefined : shortBranch(ref),
+        to,
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** A merge as its words give it (J-247 S2): what it merges and the messages it is given. */
+export interface MergeAct {
+  readonly command: string;
+  /** The commits it merges, as the words name them. */
+  readonly refs: readonly string[];
+  /** The messages its `-m` options give, whose change lines name what it lands. */
+  readonly messages: readonly string[];
+  /** The message files its `-F` and `--file` options name, as written, whose change lines name what it lands too (J-272, ruling 3); `-` is the standard input. */
+  readonly files: readonly string[];
+}
+
+/** The long options of `git merge` that take the next word as their value. */
+const MERGE_VALUED = new Set([
+  "--message",
+  "--file",
+  "--strategy",
+  "--strategy-option",
+  "--into-name",
+]);
+
+/**
+ * A merge's long option as git reads it, a prefix of `--message` or
+ * `--file` no other option of the merge shares, `--m` or `--fi=msg.txt`,
+ * written whole, since git takes it as that option (J-272, ruling 3); every other
+ * word as written.
+ * @param arg one word of the merge
+ * @returns the word, its option whole
+ */
+function mergeOptionWhole(arg: string): string {
+  if (!arg.startsWith("--") || arg === "--") return arg;
+  const eq = arg.indexOf("=");
+  const name = eq === -1 ? arg : arg.slice(0, eq);
+  const matches = MERGE_LONG.filter((option) => option.startsWith(name));
+  const [whole] = matches;
+  return matches.length === 1 && (whole === "--message" || whole === "--file")
+    ? `${whole}${eq === -1 ? "" : arg.slice(eq)}`
+    : arg;
+}
+
+/** The long options of `git merge`, among which a prefix names one only where it is unique. */
+const MERGE_LONG: readonly string[] = [
+  "--abort",
+  "--allow-unrelated-histories",
+  "--autostash",
+  "--cleanup",
+  "--commit",
+  "--compact-summary",
+  "--continue",
+  "--edit",
+  "--ff",
+  "--ff-only",
+  "--file",
+  "--gpg-sign",
+  "--into-name",
+  "--log",
+  "--message",
+  "--overwrite-ignore",
+  "--progress",
+  "--quiet",
+  "--quit",
+  "--rerere-autoupdate",
+  "--signoff",
+  "--squash",
+  "--stat",
+  "--strategy",
+  "--strategy-option",
+  "--summary",
+  "--verbose",
+  "--verify",
+  "--verify-signatures",
+];
+
+/**
+ * The merge one git invocation would start, or undefined for every other,
+ * a merge already under way that it goes on with or leaves among them
+ * (J-247 S2).
+ * @param invocation the invocation
+ * @returns the merge, or undefined
+ */
+export function mergeActOf(invocation: GitInvocation): MergeAct | undefined {
+  if (invocation.subcommand !== "merge") return undefined;
+  const read = readArgs(invocation.args.map(mergeOptionWhole), MERGE_VALUED, "mFsX");
+  if (read.flags.some((flag) => ["--abort", "--continue", "--quit"].includes(flag)))
+    return undefined;
+  if (read.operands.length === 0) return undefined;
+  return {
+    command: invocation.text,
+    refs: read.operands,
+    messages: read.values
+      .filter((value) => value.option === "-m" || value.option === "--message")
+      .map((value) => value.value),
+    files: read.values
+      .filter((value) => value.option === "-F" || value.option === "--file")
+      .map((value) => value.value),
+  };
+}
+
+/** A staging act that runs before a commit in the same command, as the guard replays it (J-247 S2). */
+export interface StagingStep {
+  /** The git arguments that replay it in a copy of the index, never touching the working tree. */
+  readonly args: readonly string[];
+}
+
+/**
+ * How a staging invocation is replayed in a copy of the index before the
+ * guard reads a commit made after it in the same command (J-247 S2): an
+ * add or a stage as written, an interactive one as the paths it names or
+ * every tracked file's change, a patch applied to the index as applied
+ * there alone, and a removal or a move as the removal of what it names
+ * from the index alone; every other invocation stages nothing, an unstaging
+ * among them, which leaves the copy holding more than the commit would.
+ * @param invocation the invocation
+ * @returns the replay, or undefined
+ */
+export function stagingStepOf(invocation: GitInvocation): StagingStep | undefined {
+  const { subcommand, args } = invocation;
+  // `git stage` is git's own name for `git add`.
+  switch (/^stage$/.test(subcommand) ? "add" : subcommand) {
+    case "apply": {
+      const read = readArgs(args, new Set(["--directory", "--exclude", "--include"]), "pC");
+      return read.flags.includes("--cached") || read.flags.includes("--index")
+        ? {
+            args: [
+              "apply",
+              "--cached",
+              ...args.filter((arg) => arg !== "--index" && arg !== "--cached"),
+            ],
+          }
+        : undefined;
+    }
+    case "add": {
+      const read = readArgs(args, new Set(["--chmod", "--pathspec-from-file"]), "");
+      if (read.flags.some((flag) => flag === "-n" || flag === "--dry-run")) return undefined;
+      const interactive = ["-p", "--patch", "-i", "--interactive", "-e", "--edit"];
+      if (!read.flags.some((flag) => interactive.includes(flag))) return { args: ["add", ...args] };
+      return read.operands.length === 0
+        ? { args: ["add", "-u"] }
+        : { args: ["add", "--", ...read.operands] };
+    }
+    case "rm":
+    case "mv": {
+      const read = readArgs(args, new Set(["--pathspec-from-file"]), "");
+      const named = subcommand === "mv" ? read.operands.slice(0, -1) : read.operands;
+      return named.length === 0
+        ? undefined
+        : { args: ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", ...named] };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
  * What a line's words lifted (J-173 S1): one discard, a hard reset or a
  * forced clean; one landing, the change's pushes and the push to its base;
  * one forced push; and a forced branch delete, a discard's or a landing's
@@ -1761,6 +2338,8 @@ export interface GuardPlace {
   readonly isDefault?: ((branch: string) => boolean) | undefined;
   /** The owner's messages the hooks journaled for the session, which a lifting line's words stand in (J-176 S1); none kept where no hook saw the owner's text. */
   readonly journal?: OwnerJournal | undefined;
+  /** Whether the commits a push carries name changes that belong to no one change, a plan's tickets read as their planning change (J-272, ruling 2). */
+  readonly unowned?: boolean | undefined;
 }
 
 /**
@@ -1793,7 +2372,7 @@ function ruleOf(act: GuardAct): GuardRule {
 
 /**
  * The refusal of a push that carries a change to the default branch before
- * its close (J-139 S1): the record not `done` in a commit, whatever its
+ * its close (J-139 S1): the record not `done` as last saved, whatever its
  * landing line holds, since an ask to push an unfinished change there is
  * not the words for the landing.
  */
@@ -1807,7 +2386,7 @@ function earlyPush(act: GuardAct, place: GuardPlace): string | undefined {
   const target = act.targets.find((branch) => place.isDefault?.(branch) === true);
   const { id, state } = place.change;
   if (target === undefined || state === "done") return undefined;
-  return `\`${act.command}\` would put change ${id} on ${target}, the default branch, before its review, verify and close, since its record ${state === undefined ? "is in no commit with a state" : `stands ${state} in its last commit`}; finish the close first, and an ask to push it there is not the landing's words, so name what the push skips and ask for the close; push-before-close`;
+  return `\`${act.command}\` would put change ${id} on ${target}, the default branch, before its review, verify and close, since its record ${state === undefined ? "is saved with no state" : `stands ${state} as last saved`}; finish the close first, and an ask to push it there is not the landing's words, so name what the push skips and ask for the close; push-before-close`;
 }
 
 /**
@@ -1847,9 +2426,16 @@ function unownedLift(
   if (journal?.kept !== true) return undefined;
   const record = place.change?.record ?? "the record";
   for (const line of lines) {
-    const said = place.change?.words?.[line];
-    if (said !== undefined && !saidByOwner(said, journal.messages))
-      return `\`${act.command}\` ${done(act)}, and the ${line} line of ${record} says "${said}", ${unownedWords(said, journal.messages)}; a line lifts an act only in the owner's own words, so ask the owner, quote their words there and commit the record alone first; owned-words`;
+    const written = place.change?.words?.[line];
+    // A landing line's base is set aside before the owner's words are matched, as at the save (J-271, ruling 6);
+    // words inside the owner's refusal of the act lift nothing (J-283, ruling 7).
+    if (written === undefined) continue;
+    const said = ownedWordsOf(line, written);
+    // A push lifted on a landing line is read against the owner's refusal of the push, whatever act the line names.
+    const pushing = line === "landing" && (act.kind === "push" || act.kind === "force-push");
+    const unlifted = unliftedWords(line, written, journal.messages, pushing ? "push" : undefined);
+    if (unlifted !== undefined)
+      return `\`${act.command}\` ${done(act)}, and the ${line} line of ${record} says "${said}", ${unlifted}; ${OWNED_WORDS}${liftedClause(unlifted)}, so ask the owner, quote their words there and save the record with greenline save first; owned-words`;
   }
   return undefined;
 }
@@ -1869,8 +2455,10 @@ function ownTargets(targets: readonly string[] | null, place: GuardPlace): boole
  * line; a forced branch delete the discard or the landing line, the
  * landing's cleanup; a forced push the landing line given for it, never the
  * rebase line (J-173 S1); a push to a branch other than the change's the
- * landing line. A plain push of the change's own branch needs none here:
- * git's pre-push hook holds it to the landing line.
+ * landing line. A plain push of the change's own branch needs none of these
+ * groups: {@link guardLift} holds it to the landing line under its own rule,
+ * `landing-words`, as git's pre-push hook did before it refused only in a
+ * strict clone (J-247 S2).
  */
 function needs(act: GuardAct, place: GuardPlace): readonly (readonly GuardLine[])[] {
   switch (act.kind) {
@@ -1970,14 +2558,27 @@ export function guardLift(act: GuardAct, place: GuardPlace): GuardVerdict {
       )
     )
       return false;
+    // The base a landing line names before the owner's words is the agent's, never the owner's naming the branch (J-271 S1).
+    const owned = ownedWordsOf("landing", said);
     return (
-      line !== "landing" || (others !== null && others.every((branch) => wordsName(said, branch)))
+      line !== "landing" || (others !== null && others.every((branch) => wordsName(owned, branch)))
     );
   };
   const chosen = (held: GuardWords | undefined): readonly (GuardLine | undefined)[] =>
     groups.map((group) => group.find((line) => usable(line, held)));
   const stopped = place.change?.state === "stopped";
   const picked = chosen(words);
+  // The change's own plain push waits for the landing's words, as git's pre-push hook held it before (J-247 S2).
+  const ownPush = act.kind === "push" && ownTargets(act.targets, place);
+  if (ownPush && place.change !== undefined && words?.landing === undefined) {
+    const { id, record, uncommitted } = place.change;
+    const branch = place.branch ?? "its branch";
+    return refuse(
+      uncommitted?.landing === undefined
+        ? `\`${act.command}\` would push ${branch}, change ${id}'s branch, and ${record} holds no landing line with the owner's words for it as last saved; ask the owner, since no push, pull request or merge goes ahead without them, write their words there and save the record with greenline save first, then run it again; landing-words`
+        : `\`${act.command}\` would push ${branch}, change ${id}'s branch, and the owner's words in the landing line of ${record} stand only in the records folder, unsaved; save the record first, \`${commitFirst(record)}\`, then run it again; landing-words`,
+    );
+  }
   if (groups.length === 0) {
     const lines: readonly GuardLine[] =
       words?.landing === undefined || place.change === undefined ? [] : ["landing"];
@@ -1997,6 +2598,11 @@ export function guardLift(act: GuardAct, place: GuardPlace): GuardVerdict {
     return refuse(
       `${what}, and it pushes many branches at once, which no line of a record lifts; the owner runs it; ${rule}`,
     );
+  // A push whose commits belong to no one change says so, never naming a change's branch it found none for (J-272, ruling 2).
+  if (place.change === undefined && act.kind === "push" && place.unowned === true)
+    return refuse(
+      `\`${act.command}\` would push, and no change was found for it: no one change stands open on ${place.branch ?? "a detached HEAD"}, and the commits it pushes since the default branch belong to no one change, a plan's tickets read as their planning change, so no record's ${lines} ${plural} can hold the owner's word for it; the owner runs it, or the change it belongs to holds their words in its committed ${lines} ${plural}; ${rule}`,
+    );
   if (place.change === undefined)
     return refuse(
       `${what}, and no change is open on ${place.branch ?? "a detached HEAD"} to hold the owner's word for it; the owner runs it, or a change opens whose committed record holds their words in its ${lines} ${plural}; ${rule}`,
@@ -2004,7 +2610,7 @@ export function guardLift(act: GuardAct, place: GuardPlace): GuardVerdict {
   const { record, uncommitted } = place.change;
   if (stopped)
     return refuse(
-      `${what}, and change ${place.change.id} stands stopped in its last commit, so no line of ${record} lifts it, whatever the working tree says; resume the change and commit its record open with the owner's words in its ${lines} ${plural} first, \`${commitFirst(record)}\`, then run it again; ${rule}`,
+      `${what}, and change ${place.change.id} stands stopped as last saved, so no line of ${record} lifts it, whatever the records folder says; resume the change and save its record open with the owner's words in its ${lines} ${plural} first, \`${commitFirst(record)}\`, then run it again; ${rule}`,
     );
   // The words stand in the working tree alone: the refusal names the commit that makes them lift.
   const either: GuardWords | undefined =
@@ -2026,7 +2632,7 @@ export function guardLift(act: GuardAct, place: GuardPlace): GuardVerdict {
       .map((group) => group.filter((line) => uncommitted[line] !== undefined));
     const many = missing.length > 1 || (missing[0]?.length ?? 0) > 1;
     return refuse(
-      `${what}, and the owner's words in the ${named(missing)} ${many ? "lines" : "line"} of ${record} stand only in the working tree, where the act could throw them away; commit the record first, \`${commitFirst(record)}\`, then run it again; ${rule}`,
+      `${what}, and the owner's words in the ${named(missing)} ${many ? "lines" : "line"} of ${record} stand only in the records folder, unsaved; save the record first, \`${commitFirst(record)}\`, then run it again; ${rule}`,
     );
   }
   // The words stand committed and another act spent them: the refusal names that act.
@@ -2042,26 +2648,29 @@ export function guardLift(act: GuardAct, place: GuardPlace): GuardVerdict {
         )
       )
         return refuse(
-          `${what}, and the owner's words in the ${line} line of ${record}, "${said}", were spent on \`${spent[0]?.command ?? ""}\`; a line lifts only the act it was given for, so ask the owner for this one, write their words there and commit the record alone first, then run it again; ${rule}`,
+          `${what}, and the owner's words in the ${line} line of ${record}, "${said}", were spent on \`${spent[0]?.command ?? ""}\`; a line lifts only the act it was given for, so ask the owner for this one, write their words there and save the record with greenline save first, then run it again; ${rule}`,
         );
     }
   // The landing words stand, unspent, and do not name the branch the forced push writes over.
-  const unnamed = others.find((branch) => !wordsName(words?.landing ?? "", branch));
+  const unnamed = others.find(
+    (branch) => !wordsName(ownedWordsOf("landing", words?.landing ?? ""), branch),
+  );
   if (words?.landing !== undefined && unnamed !== undefined)
     return refuse(
-      `${what}, and the owner's words in the landing line of ${record}, "${words.landing}", do not name ${unnamed}, the branch it pushes over; ask the owner once, naming ${unnamed}, write their words there and commit the record alone first, then run it again; ${rule}`,
+      `${what}, and the owner's words in the landing line of ${record}, "${words.landing}", do not name ${unnamed}, the branch it pushes over; ask the owner once, naming ${unnamed}, write their words there and save the record with greenline save first, then run it again; ${rule}`,
     );
   return refuse(
-    `${what}, and ${record} holds no ${lines} ${plural} with the owner's words for it in a commit; ask the owner, write their words there and commit the record alone first, then run it again; ${rule}`,
+    `${what}, and ${record} holds no ${lines} ${plural} with the owner's words for it as last saved; ask the owner, write their words there and save the record with greenline save first, then run it again; ${rule}`,
   );
 }
 
 /**
- * The commit that makes a record's owner-words lines lift an act: the
- * record alone, as a stop commits it.
- * @param record the record's path from the root
+ * The command that makes a record's owner-words lines lift an act: the save
+ * of the records folder, since a lift counts only once saved (J-249, ruling
+ * 15).
+ * @param _record the record's path in the records folder
  * @returns the command
  */
-export function commitFirst(record: string): string {
-  return `git commit -m "record the owner's words" -- ${record}`;
+export function commitFirst(_record: string): string {
+  return "greenline save";
 }

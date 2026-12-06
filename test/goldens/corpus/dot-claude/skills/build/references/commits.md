@@ -1,6 +1,6 @@
 # Commits
 
-Build reads this page each time a slice is about to be committed, and at every stop. A commit holds one tested slice in the form below, so a reviewer and a later reader can read it, revert it or find a fault in it alone. Commit once for each slice that leaves the change's checks green, once as the change's record first enters, and at every stop; stage the slice's files by name, never the whole tree, so a file other work left there stays out of the commit.
+Build reads this page each time a slice is about to be committed. A commit holds one tested slice in the form below, so a reviewer and a later reader can read it, revert it or find a fault in it alone. Commit once for each slice that leaves the change's checks green, and never for the record, which `greenline save` saves; stage the slice's files by name, never the whole tree, so a file other work left there stays out of the commit.
 
 ### 1. Commit Early, Commit Often
 
@@ -121,7 +121,7 @@ Diff: breaking API change
 
 Always include body for: breaking changes, security fixes, data migrations, anything reverting a prior commit. Never compress these into subject-only — future debuggers need the context.
 
-The practice's own trailers stand last in every message, after any issue reference, as build's references page says: the change the commit belongs to and the agent that made it, the one attribution the practice asks for.
+The practice's own trailers stand last in every message but a personal install's, after any issue reference, as build's references page says: the change the commit belongs to, the record it was made with and the agent that made it, the one attribution the practice asks for.
 
 ## The branch
 

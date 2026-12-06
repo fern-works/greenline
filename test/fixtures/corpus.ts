@@ -62,7 +62,7 @@ export function fixtureInstallation(overrides: Partial<InstallationInput> = {}):
   return result.value;
 }
 export const fixtureConfiguration: Manifest = {
-  schemaVersion: 6,
+  format: 1,
   targets: ["codex", "claude-code"],
   skills: { include: [], exclude: [] },
   connectors: {},

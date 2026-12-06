@@ -35,12 +35,19 @@ beforeAll(() => {
 
 /** The types the module exports beside its values, which a consumer's compiler reads from the types file. */
 const TYPES = [
+  "BindingKind",
+  "BindingLine",
+  "BindingTable",
+  "CodeCommit",
+  "CommitScope",
+  "CommitState",
   "EventInput",
   "FrameDecider",
   "FrameMap",
   "FrameQuestion",
   "Harness",
   "JsonValue",
+  "LandingWay",
   "LoadSeen",
   "LoadsReader",
   "NormalisedEvent",

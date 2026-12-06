@@ -32,6 +32,95 @@ export interface Ref {
   readonly address: string;
 }
 
+/**
+ * Who wrote an item (J-256, ruling 11): the writer's trailers of its last
+ * commit on the twin, never a code commit's; null where that commit carries
+ * none, or the item has no commit yet, which a page reads as not recorded.
+ */
+export interface ItemAuthor {
+  /** The handle claimed; null where none is. */
+  readonly handle: string | null;
+  /** Git's name; null where none was set. */
+  readonly name: string | null;
+  /** The harness the agent wrote under; null for a person's own write. */
+  readonly agent: string | null;
+}
+
+/**
+ * Who holds a twin (J-256, ruling 11): a person and a clone, never a path:
+ * this checkout; the other checkout of this machine that holds the twin of
+ * this checkout's branch while this one writes on its holding twin (J-262);
+ * or another person, by handle, git's name and clone.
+ */
+export interface TwinHolderView {
+  readonly whose: "this-checkout" | "another-checkout" | "another-person";
+  readonly handle: string | null;
+  readonly name: string | null;
+  /** The clone's name, the checkout's in its store. */
+  readonly clone: string;
+}
+
+/** The twin an item is on, by its name, and who holds it (J-256, ruling 11). */
+export interface TwinView {
+  /** The twin's name in the artifacts, `main`, `twin/<branch>` or a holding twin. */
+  readonly name: string;
+  readonly holder: TwinHolderView;
+}
+
+/** A code commit's state as the binder gives it (J-252; J-256, ruling 11). */
+export type CommitStateName = "bound" | "late" | "guess" | "raw" | "loose";
+
+/** How many of a change's commits stand in each state (J-256, ruling 11). */
+export interface StateTally {
+  readonly bound: number;
+  readonly late: number;
+  readonly guess: number;
+  readonly raw: number;
+  readonly loose: number;
+}
+
+/** A change's landing on the code's default branch, its newest landed line (J-253, ruling 11). */
+export interface LandingView {
+  /** The landed code commit; null where the line names none. */
+  readonly commit: string | null;
+  /** How the landing was found: `commits`, `name`, `tree`, `patch` or `word`, or `records` for a change that landed its records with no code commit (J-282, ruling 2); null where the line says none. */
+  readonly how: string | null;
+  readonly at: string;
+}
+
+/**
+ * An item's binding state (J-256, ruling 11): a commit's state with the
+ * change and the record commit it is tied to, or a change's commits counted
+ * in each state with its landing.
+ */
+export type BindingView =
+  | {
+      readonly kind: "commit";
+      readonly state: CommitStateName;
+      /** The change it is tied to; null for a raw or loose commit. */
+      readonly change: string | null;
+      /** The record commit it is tied to, or the one it names; null for a raw commit. */
+      readonly record: string | null;
+    }
+  | {
+      readonly kind: "change";
+      readonly counts: StateTally;
+      readonly landed: LandingView | null;
+    };
+
+/**
+ * The four fields every item carries (J-256, rulings 10 and 11): its author,
+ * its branch, the twin it is on with its holder, and its binding state where
+ * it is a commit or a change; null where a field has nothing to say.
+ */
+export interface Origin {
+  readonly author: ItemAuthor | null;
+  /** The code branch the record's twin belongs to; null where the code's HEAD names none. */
+  readonly branch: string | null;
+  readonly twin: TwinView | null;
+  readonly binding: BindingView | null;
+}
+
 /** When a document was read, and the revision of the state it read: the ledger folder with git's HEAD and index, the cache's key. */
 export interface Read {
   readonly at: string;
@@ -92,7 +181,7 @@ export interface ChangedFile {
 /**
  * The files a set of commits touched (J-154 S3), grouped by folder with
  * their counts, the files under the trees the installation writes, such as
- * `.agents/`, `.claude/` and `.greenline/`, counted apart and not listed.
+ * `.agents/`, `.claude/` and `.greenline.json`, counted apart and not listed.
  */
 export interface ChangedFiles {
   readonly groups: readonly {
@@ -138,6 +227,8 @@ export interface ChangeListEntry {
   readonly size: ChangeSize | null;
   /** How many commits it holds; null when they cannot be listed (J-165 S1). */
   readonly commits: number | null;
+  /** Its author, branch, twin and its commits counted by state with its landing (J-256). */
+  readonly origin: Origin;
 }
 
 /** A change's size: the files its commits touched with their lines, the installation's own counted apart (J-165 S1). */
@@ -338,7 +429,7 @@ export interface CodeTargetView {
   readonly trailers: readonly Trailer[];
   /** Whether another change claims the commit too. */
   readonly shared: boolean;
-  /** The code's tree id, `.greenline/` left out, as `greenline check` records it; null when git cannot say. */
+  /** The code's tree id, `.greenline.json` left out, as `greenline check` records it; null when git cannot say. */
   readonly tree: string | null;
   /** The runs that ran on exactly this code. */
   readonly runs: readonly RunView[];
@@ -428,6 +519,8 @@ export interface PlanListEntry {
   readonly planning: readonly PlanRecord[];
   /** Why the directory or its tickets file cannot be read; null when they can. */
   readonly problem: string | null;
+  /** Its author, branch and twin; no binding state (J-256). */
+  readonly origin: Origin;
 }
 
 /** The plans view's list, or why the plans cannot be read. */
@@ -586,6 +679,8 @@ export interface CommitView {
   readonly date: string | null;
   readonly shared: boolean;
   readonly trailers: readonly Trailer[];
+  /** Its change's author, branch and twin, and its own state with the record commit it is tied to (J-256). */
+  readonly origin: Origin;
 }
 
 /** A diagnostic as `greenline status` reports it. */
@@ -621,8 +716,10 @@ export interface InspectorState {
     readonly folder: string;
     readonly files: readonly { readonly name: string; readonly size: number }[];
   }[];
-  /** The installed files that cannot be read, each with why. */
+  /** The installed files that cannot be read, each with why, the first {@link UNREADABLE_LISTED} of them. */
   readonly unreadable: readonly { readonly path: string; readonly error: string }[];
+  /** How many installed files cannot be read, those past the listed ones counted (J-250 S1). */
+  readonly unreadableTotal: number;
   readonly changes: {
     readonly baseline: string | null;
     readonly files: readonly { readonly path: string; readonly diff: readonly DiffLine[] }[];
@@ -665,6 +762,8 @@ export interface DiscussionSummary {
   readonly decisions: number;
   /** The changes it promoted, by id. */
   readonly promoted: readonly string[];
+  /** Its author, branch and twin; no binding state (J-256). */
+  readonly origin: Origin;
 }
 
 /** One discussion as its page shows it: the spine without the work. */
@@ -736,6 +835,8 @@ export interface VisualView {
   readonly scores: CaptureScores | null;
   readonly tier: Tier;
   readonly commitsSince: number | null;
+  /** Its author, branch and twin; no binding state (J-256). */
+  readonly origin: Origin;
 }
 
 /** A capture's scores: the floor's and the reflex's red counts and the finish's count (J-165 S1). */
@@ -763,7 +864,8 @@ export interface SubsystemView {
   readonly layer: string;
   readonly summary: string;
   readonly files: readonly string[];
-  readonly commit: string;
+  /** The date it was read; its currency is read by the content it names, never a commit (J-253, ruling 13). */
+  readonly read: string;
   readonly tier: Tier;
   readonly journeys: readonly JourneyView[];
   readonly calls: readonly string[];
@@ -966,7 +1068,7 @@ export interface DeskToday {
 }
 
 /** The contract's version, which every document carries as its `schema`. */
-export type InspectSchema = "greenline.inspect/v2";
+export type InspectSchema = "greenline.inspect/v3";
 
 /** A document as a builder makes it, before the server stamps it with its reading. */
 export type Unread<D extends { readonly read: Read }> = Omit<D, "read">;
@@ -986,10 +1088,10 @@ export interface NotesReading {
   readonly unreadable: readonly string[];
 }
 
-/** One document the contract serves: its kind, the artefact it carries and its address. */
+/** One document the contract serves: its kind, the artifact it carries and its address. */
 export interface ContractEntry {
   readonly kind: string;
-  readonly artefact: string;
+  readonly artifact: string;
   readonly address: string;
 }
 
@@ -1018,7 +1120,7 @@ export interface RemainingDocument {
 
 /** The contract's index: its version, its documents, the ones still owed and the generated files it names. */
 export interface ContractDocument extends Envelope<"contract"> {
-  readonly version: 2;
+  readonly version: 3;
   readonly documents: readonly ContractEntry[];
   readonly remaining: readonly RemainingDocument[];
   readonly generatedFiles: readonly GeneratedFile[];
@@ -1076,6 +1178,138 @@ export interface ChangeDocument extends Envelope<"change"> {
   /** Each step of the line with how its section stands: the step strip's words (J-165 S1). */
   readonly strip: readonly StripStep[];
   readonly change: ChangeDetail;
+}
+
+/** One commit of a change as the Bindings view lists it (J-256, ruling 13): its state and the record commit it is tied to. */
+export interface BoundCommitView {
+  readonly hash: string;
+  readonly subject: string | null;
+  readonly date: string | null;
+  readonly state: CommitStateName;
+  /** The change it is tied to, where it is another's or a guess's; null for a raw or loose commit. */
+  readonly change: string | null;
+  /** The record commit it is tied to, or the one it names where it is loose; null for a raw commit. */
+  readonly record: string | null;
+  /** Its change's author, branch and twin, and its own binding state (J-256). */
+  readonly origin: Origin;
+}
+
+/** A pair of twins left unmerged: the twin this one waits to merge with, the files both changed, and what owes the merge. */
+export interface UnmergedView {
+  readonly with: string;
+  readonly files: readonly string[];
+  /** What owes it: the follow of the code's merges, a landing, a holding twin's way back, a fetch, or a redaction. */
+  readonly by: string;
+}
+
+/** A record commit with the code commits tied to it: the way from a record back to its commits (J-256, ruling 13). */
+export interface RecordCommitView {
+  readonly record: string;
+  readonly commits: readonly string[];
+}
+
+/** One change's commits as the Bindings view shows them (J-256, ruling 13). */
+export interface ChangeBindingsView {
+  readonly change: Ref;
+  readonly state: ChangeState | null;
+  readonly counts: StateTally;
+  readonly landed: LandingView | null;
+  /** Its commits, newest first, each with its state. */
+  readonly commits: readonly BoundCommitView[];
+  /** Each record commit with the code commits tied to it, the first tied first. */
+  readonly records: readonly RecordCommitView[];
+  /** Its author, branch, twin and its commits counted by state with its landing (J-256). */
+  readonly origin: Origin;
+}
+
+/**
+ * The Bindings view (J-256, ruling 13): every change of this checkout's twin
+ * with commits or a landing, each commit with its state and the record
+ * commit it is tied to, and from a record commit back to its commits.
+ */
+export interface BindingsDocument extends Envelope<"bindings"> {
+  readonly branch: string | null;
+  readonly twin: TwinView | null;
+  readonly changes: readonly ChangeBindingsView[];
+  /** How many changes hold no commit and no landing, counted and not listed. */
+  readonly bare: number;
+  /** Each twin this checkout's twin waits to merge with, left unmerged where both changed a file apart (J-253, rulings 10 and 17). */
+  readonly unmerged: readonly UnmergedView[];
+  /** Why the ledger cannot be read; null when it can. */
+  readonly unavailable: string | null;
+}
+
+/** The picture of the other twins (J-256, ruling 14): the store's last fetch as the status says it. */
+export interface PictureAge {
+  /** Whether the store names an artifacts remote. */
+  readonly remote: boolean;
+  /** When the other twins were last fetched; null where the store names no remote or never fetched. */
+  readonly fetched: string | null;
+}
+
+/** The picture's age, which the bar shows on every page (J-256, ruling 14). */
+export interface PictureAgeDocument extends Envelope<"picture-age"> {
+  readonly picture: PictureAge;
+}
+
+/** Another person's twin claim, by its fields alone (J-256, ruling 8). */
+export interface ClaimView {
+  readonly branch: string;
+  readonly holder: TwinHolderView;
+  readonly files: readonly string[];
+  readonly since: string;
+  /** When this machine last saw the claim move. */
+  readonly seen: string;
+  /** Whether it has not moved for seventy-two hours. */
+  readonly stale: boolean;
+  /** The claim's files this checkout's work touched too. */
+  readonly common: readonly string[];
+}
+
+/** An open change on another person's twin, by its id, state, author and date alone (J-256, ruling 8). */
+export interface OtherChangeView {
+  readonly id: string;
+  readonly state: string;
+  /** When the twin's tip was committed. */
+  readonly stamp: string;
+  readonly origin: Origin;
+}
+
+/** An entry the decisions book gained on the artifacts' `main` that this checkout has not been told (J-255, ruling 21). */
+export interface UntoldDecisionView {
+  readonly entry: string;
+  readonly author: ItemAuthor;
+  readonly commit: string;
+  readonly at: string;
+}
+
+/** A handle claimed on the artifacts' `main`, `people/<handle>.json` (J-255, ruling 10). */
+export interface HandleView {
+  readonly handle: string;
+  readonly name: string;
+  readonly since: string;
+  /** Whether it is the handle this person claimed. */
+  readonly yours: boolean;
+}
+
+/**
+ * The People view (J-256, rulings 8 and 13): who holds which branch, each
+ * open change on another's twin by its fields, the handles claimed and the
+ * decisions this checkout has not been told. No line of another person's
+ * record: `greenline show <id>` reads one.
+ */
+export interface PeopleDocument extends Envelope<"people"> {
+  readonly picture: PictureAge;
+  /** This person as the records name them: the handle claimed, null where none is, and git's name. */
+  readonly you: {
+    readonly handle: string | null;
+    readonly name: string | null;
+    readonly clone: string | null;
+  };
+  readonly claims: readonly ClaimView[];
+  readonly changes: readonly OtherChangeView[];
+  readonly handles: readonly HandleView[];
+  readonly decisions: readonly UntoldDecisionView[];
 }
 
 /** The files a change's commits touched, by folder with their lines, a part of its page (J-165 S1). */
@@ -1168,6 +1402,8 @@ export interface CheckFactsDocument extends Envelope<"check-facts"> {
 /** One change's commits with their trailers. */
 export interface CommitsDocument extends Envelope<"commits"> {
   readonly change: string;
+  /** The change's own four fields, which its page shows, since its head reads no git (J-165 S1; J-256). */
+  readonly origin: Origin;
   readonly commits: readonly CommitView[];
   /** Why the commits cannot be listed; null when they can. */
   readonly unknown: string | null;
@@ -1263,8 +1499,8 @@ export interface AtlasStandingView {
   readonly pages: number;
   /** A major change since the map, in words; null where none stands (J-176 S1). */
   readonly major: string | null;
-  /** The commits touching the map's files since its commit; null where no map stands. */
-  readonly mapBehind: number | null;
+  /** The map's tier by the content it covers (J-253, ruling 13); null where no map stands. */
+  readonly map: Tier | null;
 }
 
 /** One indexed document with its tier (J-147 S5). */
@@ -1272,10 +1508,9 @@ export interface DocumentView {
   readonly path: string;
   readonly author: "practice" | "owner";
   readonly files: readonly string[];
-  readonly commit: string;
   readonly change: string | null;
+  /** Its tier by the content it names (J-253, ruling 13). */
   readonly tier: Tier;
-  readonly commitsSince: number | null;
 }
 
 /** One indexed document's page: its facts and its text rendered (J-147 S5). */
@@ -1378,6 +1613,9 @@ export interface PracticeDocument extends Envelope<"practice"> {
 }
 
 /** The settings: the policy and the installation with their editors' revision, the installed files by name and size. */
+/** How many unreadable installed files the settings document names; the rest are counted, so a stale install keeps the document small (J-250 S1). */
+export const UNREADABLE_LISTED = 40;
+
 export interface SettingsDocument extends Envelope<"settings">, InspectorState {}
 
 /** One installed file's text (J-154 S3), which the settings name by size alone. */
@@ -1591,6 +1829,8 @@ export interface MarkView {
   readonly stale: boolean;
   /** The capture after it, the proposal's or the newest later one of its address, with the element's box there where it is found. */
   readonly after: { readonly capture: string; readonly box: Box | null } | null;
+  /** Its file's author, branch and twin; no binding state (J-256). */
+  readonly origin: Origin;
 }
 
 /** One note on a capture, the owner's mark, with the revision a write names. */
@@ -1663,7 +1903,10 @@ export type InspectorDocument =
   | SkillDocument
   | SettingsDocument
   | CatalogDocument
-  | SearchDocument;
+  | SearchDocument
+  | BindingsDocument
+  | PeopleDocument
+  | PictureAgeDocument;
 
 /** A document's kind. */
 export type DocumentKind = InspectorDocument["kind"];

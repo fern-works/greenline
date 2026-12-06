@@ -1,6 +1,6 @@
+import { join } from "node:path";
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startInspector, type InspectorHandle } from "../../../src/shell/inspect/server.ts";
 import { homesWorkspace } from "./homes-fixture.ts";
@@ -49,8 +49,8 @@ describe("the knowledge view, served", () => {
         home.present,
       ]),
     ).toEqual([
-      ["work", ".greenline/WORK.md", true],
-      ["decisions", ".greenline/DECISIONS.md", true],
+      ["work", ".claude/skills/WORK.md", true],
+      ["decisions", "DECISIONS.md", true],
       ["adr", "docs/adr/", true],
       ["glossary", "GLOSSARY.md", true],
     ]);

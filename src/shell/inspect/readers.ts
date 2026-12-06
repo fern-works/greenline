@@ -1,9 +1,16 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { watch, type Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { isChangeId } from "../../core/change.ts";
+import {
+  gitAt,
+  homePath,
+  localPath,
+  recordsFolderOf,
+  recordsHere,
+  storeFolderPath,
+} from "../store.ts";
 import type { Built } from "./builder.ts";
 
 /**
@@ -60,13 +67,14 @@ const KEPT = 500;
 
 /**
  * The group a file of the ledger folder belongs to, by its path under
- * `.greenline/`: a change's own folder, and its scratch folder's files, its
+ * `.greenline.json`: a change's own folder, and its scratch folder's files, its
  * change's; the records; and every other file a home beside them.
  */
 function groupOf(path: string): string {
   const parts = path.split("/");
   const [top = "", folder = ""] = parts;
-  if (top === "tmp") return parts.length === 3 && isChangeId(folder) ? `change:${folder}` : "homes";
+  if (top === "work")
+    return parts.length === 3 && isChangeId(folder) ? `change:${folder}` : "homes";
   if (top !== "ledger") return "homes";
   if (parts.length === 2) return "records";
   return isChangeId(folder) ? `change:${folder}` : "homes";
@@ -119,24 +127,70 @@ async function stamped(base: string, paths: readonly string[]): Promise<Map<stri
 }
 
 /**
- * Every file of the ledger folder with its time and size, grouped; its
- * scratch folder read to two levels, the address file and a change's events
- * among them, and never below, where a browser's profile may lie.
+ * Every file of the records folder with its time and size, grouped; the
+ * store's local working files read to two levels, a change's events among
+ * them, and never below, where a browser's profile may lie, with the
+ * sessions and the viewers' address files (J-250, ruling 21).
  * @param root the repository root
  * @returns each group's digest
  */
 async function ledgerGroups(root: string): Promise<Map<string, string>> {
-  const base = join(root, ".greenline");
+  const base = localPath(root, "local");
   const paths = [
-    ...(await filesIn(base, "", Number.POSITIVE_INFINITY, ["tmp"])),
-    ...(await filesIn(base, "tmp", 2, [])),
+    ...(await filesIn(base, "work", 2, [])),
+    ...(await filesIn(base, "sessions", 1, [])),
+    ...(await filesIn(base, "inspect", 1, [])),
   ];
+  // The records folder holds the records, the plans and the pictures since J-249, in the same shapes (ruling 20).
+  const folder = recordsFolderOf(root);
+  const records =
+    folder === undefined ? [] : await filesIn(folder, "", Number.POSITIVE_INFINITY, []);
   const groups = new Map<string, string[]>();
-  for (const [path, line] of await stamped(base, paths)) {
+  const lines = [
+    ...(await stamped(base, paths)),
+    ...(folder === undefined ? [] : await stamped(folder, records)),
+  ];
+  for (const [path, line] of lines) {
     const group = groupOf(path);
     groups.set(group, [...(groups.get(group) ?? []), line]);
   }
   return new Map([...groups].map(([group, lines]) => [group, digest(lines.sort().join("\n"))]));
+}
+
+/**
+ * The store's state beyond the records folder that the documents read
+ * (J-256, ruling 14): the derived index, the others' among it, and the
+ * transport's note, so a fetch reaches an open page at its next read; and
+ * the store repository's refs and its worktrees' heads, so a save that moves
+ * the twin, which no file of the folder records, does too. Each by its time
+ * and size, read with no git process.
+ * @param root the repository root
+ * @returns their digest
+ */
+async function storeGroup(root: string): Promise<string> {
+  const here = recordsHere(root);
+  if (here === undefined) return "";
+  const local = storeFolderPath(here.store, "local");
+  const repository = storeFolderPath(here.store, "repository");
+  const [derived, refs, worktrees] = await Promise.all([
+    filesIn(local, "derived", Number.POSITIVE_INFINITY, []),
+    filesIn(repository, "refs", Number.POSITIVE_INFINITY, []),
+    filesIn(repository, "worktrees", 2, []),
+  ]);
+  // The person's settings, whose handle the People view names, are read each time too.
+  const settings = homePath("settings");
+  const [inLocal, inRepository, inHome] = await Promise.all([
+    stamped(local, [...derived, "transport.json"]),
+    stamped(repository, [
+      "packed-refs",
+      ...refs,
+      ...worktrees.filter((path) => path.endsWith("/HEAD")),
+    ]),
+    stamped(dirname(settings), [basename(settings)]),
+  ]);
+  return digest(
+    [...inLocal.values(), ...inRepository.values(), ...inHome.values()].sort().join("\n"),
+  );
 }
 
 /** The folders the installation writes beside the ledger, each read whole. */
@@ -161,10 +215,9 @@ async function installationGroup(root: string): Promise<string> {
 /** git's answer, trimmed, or the empty string where git gives none. */
 function gitAnswer(root: string, args: readonly string[]): Promise<string> {
   return new Promise((done) => {
-    execFile(
-      "git",
-      [...args],
-      { cwd: root, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 1 << 28 },
+    gitAt(root).answer(
+      args,
+      { env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 1 << 28 },
       (error, stdout) => {
         done(error === null ? stdout.trim() : "");
       },
@@ -330,7 +383,8 @@ export class DocumentReader {
   }
 
   /**
-   * Start the watcher, where the reader was given one: the server calls it
+   * Start the watchers, over the working tree and the records folder, where
+   * the reader was given one: the server calls it
    * once it listens, since a watcher can take seconds to start where the
    * platform's file events are busy, and the address file must not wait on it.
    * Until it starts, a write elsewhere in the working tree is seen at the
@@ -338,7 +392,20 @@ export class DocumentReader {
    */
   startWatching(): void {
     if (this.closed) return;
-    this.stopWatching ??= this.options.watch?.(this.root, (path) => this.changed(path));
+    if (this.stopWatching !== undefined) return;
+    const code = this.options.watch?.(this.root, (path) => this.changed(path));
+    // The records folder is watched too, where every record, plan and picture is written (J-249, ruling 20).
+    const folder = recordsFolderOf(this.root);
+    const records =
+      folder === undefined
+        ? undefined
+        : this.options.watch?.(folder, (path) => {
+            if (path !== ".git") this.worktree += 1;
+          });
+    this.stopWatching = () => {
+      code?.();
+      records?.();
+    };
   }
 
   /** Stop watching. */
@@ -367,7 +434,7 @@ export class DocumentReader {
       new Date().toDateString(),
       state.git,
       state.worktree,
-      ...["records", "homes", "installation", `change:${change}`].map(
+      ...["records", "homes", "installation", "store", `change:${change}`].map(
         (group) => state.groups.get(group) ?? "",
       ),
     ].join("\0");
@@ -386,12 +453,14 @@ export class DocumentReader {
   }
 
   private async readState(): Promise<WorkspaceState> {
-    const [git, groups, installation] = await Promise.all([
+    const [git, groups, installation, store] = await Promise.all([
       this.places.then(gitState),
       ledgerGroups(this.root),
       installationGroup(this.root),
+      storeGroup(this.root),
     ]);
     groups.set("installation", installation);
+    groups.set("store", store);
     const all = digest(
       [
         this.options.edition,
@@ -414,7 +483,7 @@ export class DocumentReader {
    */
   private changed(path: string): void {
     if (/^(?:\.git\/objects\/|\.git\/logs\/|node_modules\/)/.test(path)) return;
-    if (path === ".git" || path.startsWith(".git/") || path.startsWith(".greenline/")) return;
+    if (path === ".git" || path.startsWith(".git/")) return;
     this.worktree += 1;
   }
 }

@@ -4,6 +4,7 @@
  * first line of the transcript it names, and the newest note of each
  * harness read back.
  */
+import { local } from "../helpers/records.ts";
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,7 +33,7 @@ function rollout(dir: string, source: string | { readonly subagent: string }): s
 /** Set a session's note to an instant, so the newest is the one meant. */
 function age(dir: string, session: string, iso: string): void {
   const at = new Date(iso);
-  utimesSync(join(dir, ".greenline", "tmp", "sessions", `${session}.surface.json`), at, at);
+  utimesSync(local(dir, "sessions", `${session}.surface.json`), at, at);
 }
 
 describe("J-151 S1 the surface read from a session", () => {
@@ -88,7 +89,7 @@ describe("J-151 S1 the surface read from a session", () => {
 describe("J-151 S1 the noted surface status and the viewer read", () => {
   it("reads the newest note of each harness, a later note of another harness leaving it", () => {
     const dir = root();
-    mkdirSync(join(dir, ".greenline", "tmp", "sessions"), { recursive: true });
+    mkdirSync(local(dir, "sessions"), { recursive: true });
     noteSurface(dir, "x1", runningSurface("codex", { source: "exec" }));
     age(dir, "x1", "2026-10-19T10:00:00.000Z");
     noteSurface(dir, "c1", runningSurface("claude-code"));
@@ -104,7 +105,7 @@ describe("J-151 S1 the noted surface status and the viewer read", () => {
   it("reads the first row where no note names the harness or a note names no row", () => {
     const dir = root();
     expect(notedSurface(dir, "codex")).toBe(runningSurface("codex"));
-    const home = join(dir, ".greenline", "tmp", "sessions");
+    const home = local(dir, "sessions");
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, "z.surface.json"), '{"harness":"codex","surface":"no such row"}\n');
     expect(notedSurface(dir, "codex")).toBe(runningSurface("codex"));

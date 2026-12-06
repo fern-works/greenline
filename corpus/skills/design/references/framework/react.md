@@ -1,6 +1,6 @@
 # React and Next
 
-Read this page when the manifest's frameworks include react or next. It holds interface mechanics only; general React practice is not this page's.
+Read this page when the frameworks of `.greenline.json` include react or next. It holds interface mechanics only; general React practice is not this page's.
 
 - **GSAP.** Run it inside the useGSAP hook with a scope, which reverts on unmount; without the hook, make a scoped context inside an effect and revert it in the cleanup. Animations made later in event handlers go through the hook's context-safe helper, their listeners removed.
 - **Server render.** No GSAP or ScrollTrigger runs during the server render.

@@ -9,7 +9,7 @@ import type {
   InterfaceTokenView,
 } from "../../../core/inspector/documents.ts";
 import { safeColour } from "../../../core/style-values.ts";
-import { Callout, Empty, SectionHead, Tag, when } from "./ui.ts";
+import { HeldLink, Callout, Empty, SectionHead, Tag, when } from "./ui.ts";
 
 /*
  * The interface practice's components (J-123 S7): a catalog entry with its
@@ -404,7 +404,7 @@ export function InterfaceSection(props: {
       document.design === null
         ? h("p", { class: "meta" }, "The design section is not written yet.")
         : h("pre", { class: "excerpt" }, document.design.slice(0, 900)),
-      h("a", { href: props.dealPath }, "Open the deal"),
+      h(HeldLink, { href: props.dealPath }, "Open the deal"),
     ),
     fact === null
       ? h(Callout, { quiet: true }, "No interface check has run for this change yet.")

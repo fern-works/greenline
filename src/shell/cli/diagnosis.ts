@@ -4,7 +4,6 @@ import { parseLock, type LockFile } from "../../core/lock.ts";
 import type { Manifest } from "../../core/manifest.ts";
 import type { Installation } from "../../core/installation.ts";
 import { findBrokenReferences } from "../../core/links.ts";
-import { renderProjection } from "../../core/render.ts";
 import { readRepositoryManifest, readRepositoryDecisions, rosterOf } from "../repository-state.ts";
 import type { FileIo } from "../fs/io.ts";
 import { snapshotWorkspace } from "../workspace.ts";
@@ -16,6 +15,11 @@ import { contractDiagnostics } from "./command-outcome.ts";
 import { withBrokenBlockConflicts, entryDiagnostic } from "./install-plan.ts";
 import type { ConnectorStatus, ConnectorsConfiguration } from "../../core/connectors/registry.ts";
 import { connectorReadiness, type ConnectorReadiness } from "../connectors/readiness.ts";
+import { lockPlace, STORE } from "../../core/store.ts";
+import { mismatchReason, type Pair } from "../../core/pair.ts";
+import { pairStateHere, standingStore } from "../pairing.ts";
+import { lockBody } from "../store.ts";
+import { installLayoutOf, projectionHere } from "../personal.ts";
 
 /** What status reports of the installation: its diagnostics and, when the manifest reads, the connectors. */
 export interface InstallationDiagnosis {
@@ -30,8 +34,7 @@ export interface ConnectorReport {
   readonly text: string;
 }
 
-const MANIFEST = ".greenline/manifest.json";
-const LOCK = ".greenline/lock.json";
+const SETTINGS = STORE.settings;
 
 /**
  * Diagnose the installation read-only (`docs/SPEC.md` section 4): the
@@ -72,25 +75,55 @@ export function diagnoseInstallation(
       ),
     );
 
-  const lockText = envRead(io, join(root, LOCK));
-  const lock = lockText === undefined ? undefined : parseLock(lockText, LOCK);
-  if (lock === undefined)
+  // The pair, decided with no remote (J-248, ruling 14), and the lock the artifacts hold under its digest.
+  const pair = manifest._tag === "ok" ? manifest.value.pair : undefined;
+  const state = manifest._tag === "ok" ? pairStateHere(root, manifest.value) : undefined;
+  if (manifest._tag === "ok" && state === "mismatch")
     diagnostics.push(
-      diagnostic(GL.lockMissing, "error", "missing lock; run 'greenline sync'", LOCK),
+      diagnostic(
+        GL.manifestInvalid,
+        "error",
+        `the pair does not verify: ${mismatchReason(pair)}; greenline declines its own write, and 'greenline unpair' then 'greenline init' makes a new pair`,
+        SETTINGS,
+      ),
     );
-  else if (lock._tag === "err")
+  // An unpaired install, a template's among them, is a fact of the status line, never a finding.
+  const lockText =
+    manifest._tag === "ok" && pair !== undefined && manifest.value.lock !== undefined
+      ? lockOf(root, pair, manifest.value.lock)
+      : undefined;
+  const lockSource = lockPlace(manifest._tag === "ok" ? (manifest.value.lock ?? "") : "");
+  const lock = lockText === undefined ? undefined : parseLock(lockText, lockSource);
+  if (lock === undefined && pair !== undefined)
+    diagnostics.push(
+      diagnostic(
+        GL.lockMissing,
+        "error",
+        "the artifacts hold no lock for this workspace; run 'greenline sync'",
+        SETTINGS,
+      ),
+    );
+  else if (lock?._tag === "err")
     diagnostics.push(...contractDiagnostics(GL.lockInvalid, lock.error.issues, lock.error.source));
-  else if (lock.value.cliVersion !== env.version)
+  else if (lock !== undefined && lock.value.cliVersion !== env.version)
     diagnostics.push(
       diagnostic(
         GL.lockStale,
         "warning",
         `lock records CLI ${lock.value.cliVersion}; this is ${env.version}: run 'greenline sync'`,
-        LOCK,
+        SETTINGS,
       ),
     );
 
-  if (envRead(io, join(root, "AGENTS.override.md")) !== undefined)
+  // A personal install that writes no AGENTS.md has no block an override could shadow (J-251).
+  const blockHere =
+    installLayoutOf(root) === "team" ||
+    (manifest._tag === "ok" &&
+      env.installation !== undefined &&
+      projectionHere(root, manifest.value, env.installation, presentHarnesses(root))?.files.some(
+        (file) => file.path === "AGENTS.md",
+      ) === true);
+  if (blockHere && envRead(io, join(root, "AGENTS.override.md")) !== undefined)
     diagnostics.push(
       diagnostic(
         GL.overridePresent,
@@ -109,10 +142,13 @@ export function diagnoseInstallation(
 /**
  * The one warning sync, status and the connectors' commands raise while an
  * installed file differs from HEAD (J-229 S1, j217c-workspace-010 finding
- * 5): their count, those under `.greenline/` and those outside it counted
+ * 5): their count, the settings file and the files beside it counted
  * apart, and the act that settles them, the change that is open, or the
- * next one, committing them with its work. greenline never commits, and a
- * commit of them alone is refused while no change is open.
+ * next one, committing them while it is open, best in its last code commit
+ * before the landing. greenline never commits; while no change is open on
+ * the branch HEAD names, the harness hook holds the agent's commit, and in a
+ * strict clone pre-commit refuses every commit (J-303, ruling 4; J-304,
+ * ruling 2).
  * @param root the repository root
  * @returns the warning, or none where nothing installed differs or git cannot say
  */
@@ -121,14 +157,30 @@ export function uncommittedInstallationWarning(root: string): readonly Diagnosti
   if (reading.kind === "unknown") return [];
   const total = reading.workspace.length + reading.outside.length;
   if (total === 0) return [];
+  // A personal install commits none of its files: one git lists is one its lines in the exclude file do not name (J-251, ruling 13).
+  if (installLayoutOf(root) === "personal")
+    return [
+      diagnostic(
+        GL.installationUncommitted,
+        "warning",
+        `run 'greenline sync', which names the personal install's files in the clone's exclude file: git status lists ${total} of them; a personal install commits none of its files, and 'greenline init --team' makes it the team's`,
+        SETTINGS,
+      ),
+    ];
   return [
     diagnostic(
       GL.installationUncommitted,
       "warning",
-      `commit the ${total} installed file${total === 1 ? "" : "s"} that differ${total === 1 ? "s" : ""} from HEAD with the work of the change that is open, or of the next one: ${reading.workspace.length} under .greenline/ and ${reading.outside.length} outside it, which git status lists; greenline never commits, and pre-commit refuses a commit of them alone while no change is open`,
-      LOCK,
+      `commit the ${total} installed file${total === 1 ? "" : "s"} that differ${total === 1 ? "s" : ""} from HEAD while a change is open, the one open now or the next, best in its last code commit before the landing: ${reading.workspace.length} of the practice's own, ${STORE.settings}, and ${reading.outside.length} beside it, which git status lists; greenline never commits; while no change is open on the branch HEAD names, the harness hook holds the agent's commit, and in a strict clone pre-commit refuses every commit`,
+      SETTINGS,
     ),
   ];
+}
+
+/** The lock's body the codebase's store holds for a digest, where the store stands. */
+function lockOf(root: string, pair: Pair, digest: string): string | undefined {
+  const store = standingStore(root, pair);
+  return store === undefined ? undefined : lockBody(store, digest);
 }
 
 /** The installed files that differ from what the settings generate, and the projection's unresolved references. */
@@ -140,7 +192,9 @@ function driftDiagnostics(
   installation: Installation,
 ): readonly Diagnostic[] {
   const found: Diagnostic[] = [];
-  const desired = renderProjection(manifest, installation, presentHarnesses(root));
+  const projection = projectionHere(root, manifest, installation, presentHarnesses(root));
+  if (projection === undefined) return found;
+  const desired = projection.files;
   const snapshot = snapshotWorkspace(root, desired, io, new Set<string>(lock.files.keys()));
   const plan = withBrokenBlockConflicts(
     planManagedFiles({ desired: snapshot.targets, locked: lock.files, disk: snapshot.diskHashes }),
@@ -207,7 +261,7 @@ function readinessDiagnostics(item: ConnectorReadiness): readonly Diagnostic[] {
         GL.connectorConfiguration,
         "warning",
         `${id} is enabled, but ${item.executable.message}`,
-        MANIFEST,
+        SETTINGS,
       ),
     );
   if (item.executable.state === "missing")
@@ -218,7 +272,7 @@ function readinessDiagnostics(item: ConnectorReadiness): readonly Diagnostic[] {
         `${id} is enabled, but its executable '${executable}' ${
           executable === id ? "is not on the PATH" : "does not exist or cannot run"
         }; greenline does not install it: install the ${id} command, or name its absolute path with 'greenline connectors enable ${id} --url URL --executable PATH'`,
-        MANIFEST,
+        SETTINGS,
       ),
     );
   if (!item.key.present)

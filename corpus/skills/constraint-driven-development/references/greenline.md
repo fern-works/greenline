@@ -4,4 +4,4 @@ This page holds where constraint-driven-development's work lands in the workspac
 
 ## Where its work lands
 
-The decisions book is `.greenline/DECISIONS.md`, where the bar stands when the repository keeps no decision home of its own and which the floor guard reads by default. The guard runs as a check through `greenline check -- node <guard> --bar <path>`, its `--bar` naming the file that holds the bar where the decision home is the repository's own.
+The decisions book is `DECISIONS.md` in the records folder, where the bar stands when the repository keeps no decision home of its own; the floor guard reads `DECISIONS.md` at the project's root by default, so `--bar` names the decisions book by its whole path in the records folder. The guard runs as a check through `greenline check -- node <guard> --bar <path>`, its `--bar` naming the file that holds the bar where the decision home is the repository's own.

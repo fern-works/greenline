@@ -1,6 +1,9 @@
+import { installLayoutOf } from "./personal.ts";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { isChangeId, parseRecordForm } from "../core/change.ts";
+import { artifactsAt, recordsHere, recordsRoot } from "./store.ts";
+import { indexedGuardLines, savedGuardLines, type GuardLines } from "./writer.ts";
+import { isChangeId } from "../core/change.ts";
 import { changeOfBranch, isDefaultBranch, recordFacts } from "../core/git-hooks.ts";
 import { parseWorktreeList, type GroundSetting, type WorktreeEntry } from "../core/ground.ts";
 import {
@@ -23,7 +26,16 @@ import {
 } from "../core/situation.ts";
 import { readGit } from "./code-tree.ts";
 import { NO_PROCEED } from "../core/manifest.ts";
-import { branchFacts, currentBranch, holdsManifest, practiceBase } from "./hooks.ts";
+import {
+  branchFacts,
+  currentBranch,
+  holdsManifest,
+  doneOnTwins,
+  openOnTwins,
+  practiceBase,
+  stoppedOnTwins,
+} from "./hooks.ts";
+import { RECORDS, recordsPattern } from "../core/store.ts";
 
 /**
  * Gather the situation `status` prints above the changes
@@ -51,11 +63,10 @@ export interface SituationContext {
   readonly proceed?: string | undefined;
 }
 
-const LEDGER = ".greenline/ledger";
-const BRANCHES = "refs/heads/greenline/";
+const LEDGER = RECORDS.ledger;
 const HEADS = "refs/heads/";
 const REMOTES = "refs/remotes/";
-const RECORD = /^\.greenline\/ledger\/([^/]+)\.md$/;
+const RECORD = new RegExp(String.raw`^${recordsPattern("ledger")}/([^/]+)\.md$`);
 
 /** Whether git can read a repository at the root; its reason when it cannot. */
 function unreadable(root: string): string | undefined {
@@ -95,9 +106,10 @@ function standsAsWritten(root: string, path: string, folder: boolean): boolean {
  * @returns each home found, a folder's path ending in a slash
  */
 export function homesOf(root: string): readonly KnowledgeHome[] {
-  return KNOWLEDGE_HOMES.filter((home) => standsAsWritten(root, home.path, home.folder)).map(
-    (home) => ({ kind: home.kind, path: home.folder ? `${home.path}/` : home.path }),
-  );
+  // The decisions book is a record, read in the records folder (J-249, ruling 18).
+  return KNOWLEDGE_HOMES.filter((home) =>
+    standsAsWritten(home.kind === "decisions" ? recordsRoot(root) : root, home.path, home.folder),
+  ).map((home) => ({ kind: home.kind, path: home.folder ? `${home.path}/` : home.path }));
 }
 
 /** The languages at the roots and the documents counted, each from one listing of the files. */
@@ -195,7 +207,7 @@ export function openInWorktrees(root: string): readonly OpenElsewhere[] {
 function recordStates(checkout: string): ReadonlyMap<string, string | undefined> {
   let names: readonly string[];
   try {
-    names = readdirSync(join(checkout, LEDGER));
+    names = readdirSync(join(recordsRoot(checkout), LEDGER));
   } catch {
     return new Map();
   }
@@ -206,7 +218,13 @@ function recordStates(checkout: string): ReadonlyMap<string, string | undefined>
   return new Map(
     ids.flatMap((id): readonly [string, string | undefined][] => {
       try {
-        return [[id, recordFacts(readFileSync(join(checkout, LEDGER, `${id}.md`), "utf8")).state]];
+        return [
+          [
+            id,
+            recordFacts(readFileSync(join(recordsRoot(checkout), LEDGER, `${id}.md`), "utf8"))
+              .state,
+          ],
+        ];
       } catch {
         return [];
       }
@@ -215,42 +233,38 @@ function recordStates(checkout: string): ReadonlyMap<string, string | undefined>
 }
 
 /**
- * The changes stopped on the other local `greenline/*` branches: each
- * record directly under a branch's ledger whose change has no record on
- * disk, read for its form alone, and named when its state is stopped. The
- * branch HEAD names is left out, since its records are the ones on disk.
+ * The changes stopped on other branches (J-274, ruling 3): each record the
+ * store's twin of a `greenline/*` branch holds as last saved whose change
+ * has no record in the records folder, read for its form alone, and named
+ * when its state is stopped, read from the store's twins whatever branches
+ * this clone holds, local, remote-tracking or none (`stoppedOnTwins`). The
+ * twin this checkout's records are on is left out, since its records are
+ * the ones on disk.
  */
-function stoppedElsewhere(root: string, onDisk: ReadonlySet<string>): StoppedElsewhere {
+function stoppedElsewhere(
+  root: string,
+  onDisk: ReadonlySet<string>,
+  read: (store: string, twin: string) => GuardLines | undefined,
+): StoppedElsewhere {
   const why = unreadable(root);
   if (why !== undefined) return { kind: "unknown", why };
-  const current = readGit(root, ["symbolic-ref", "--quiet", "HEAD"]);
-  const here = current._tag === "ok" ? current.value.trim() : undefined;
-  const refs = readGit(root, ["for-each-ref", "--format=%(refname)", BRANCHES]);
-  if (refs._tag === "err") return { kind: "unknown", why: "git could not list the branches" };
-  const stopped = new Set<string>();
-  for (const ref of refs.value.split("\n").map((line) => line.trim())) {
-    if (ref === "" || ref === here) continue;
-    const listed = readGit(root, ["ls-tree", "-z", "--name-only", ref, "--", `${LEDGER}/`]);
-    if (listed._tag === "err")
-      return { kind: "unknown", why: `git could not read the ledger of ${ref}` };
-    for (const path of listed.value.split("\0")) {
-      const id = RECORD.exec(path)?.[1];
-      if (id === undefined || id === "README" || onDisk.has(id) || stopped.has(id)) continue;
-      const text = readGit(root, ["cat-file", "blob", `${ref}:${path}`]);
-      if (text._tag === "err") continue;
-      const form = parseRecordForm(`${id}.md`, text.value);
-      if (form._tag === "ok" && form.value.position.state === "stopped") stopped.add(id);
-    }
-  }
+  const named = stoppedOnTwins(root, onDisk, read);
+  const stopped = named.map((entry) => entry.id);
+  // A stopped change another live clone holds is resumed there, so its folder is named (J-303, ruling 3).
+  const clones = named.flatMap((entry) =>
+    entry.clone === undefined ? [] : [{ id: entry.id, path: entry.clone }],
+  );
   // A stopped change whose branch a worktree holds is resumed there, so its path is named.
   const checkouts = worktreesOf(root);
   const main = checkouts.find((entry) => entry.main)?.path;
-  const changes = [...stopped].sort();
+  const changes = [...stopped];
   const worktrees = changes.flatMap((id) => {
     const held = checkouts.find((entry) => !entry.main && entry.branch === `greenline/${id}`);
     return held === undefined ? [] : [{ id, path: shownPath(main, held.path) }];
   });
-  return { kind: "known", changes, worktrees };
+  return clones.length === 0
+    ? { kind: "known", changes, worktrees }
+    : { kind: "known", changes, worktrees, clones };
 }
 
 /**
@@ -315,8 +329,8 @@ export function readPredating(root: string, proceed: string | undefined): Predat
 function groundOf(root: string, setting: GroundSetting | undefined): GroundReading {
   const facts = branchFacts(root);
   const change = changeOfBranch(facts.current, facts);
-  if (change === undefined)
-    return {
+  if (change === undefined) {
+    const none: GroundReading = {
       kind: "none",
       setting: setting ?? null,
       branch: facts.current ?? null,
@@ -325,6 +339,9 @@ function groundOf(root: string, setting: GroundSetting | undefined): GroundReadi
         facts.hasRemote &&
         isDefaultBranch(facts.current, facts.defaultBranch),
     };
+    // A personal install offers the branch alone (J-251, ruling 8).
+    return installLayoutOf(root) === "personal" ? { ...none, personal: true } : none;
+  }
   const record = facts.records.find((entry) => entry.id === change.id)?.facts;
   return {
     kind: "change",
@@ -336,25 +353,28 @@ function groundOf(root: string, setting: GroundSetting | undefined): GroundReadi
 }
 
 /**
- * Whether any commit a ref reaches, a local or a remote-tracking branch's
- * among them, holds a change record directly under the ledger, the ledger's
- * guide left out: one read-only `git log --all` with a pathspec. A clone
- * whose records sit only on `origin/greenline/*` has had its orientation.
+ * Whether any twin of the store holds a change record directly under the
+ * ledger (J-249): one read-only `git log --all` with a pathspec in the
+ * artifacts. A checkout whose records sit only on another twin has had its
+ * orientation.
  * @param root the repository root
  * @returns true where one does, false where none does, undefined where git cannot say
  */
 function recordsOnAnyBranch(root: string): boolean | undefined {
-  if (unreadable(root) !== undefined) return undefined;
-  const found = readGit(root, [
-    "log",
-    "--all",
-    "-1",
-    "--format=%H",
-    "--",
-    `:(glob)${LEDGER}/*.md`,
-    `:(exclude)${LEDGER}/README.md`,
-  ]);
-  return found._tag === "ok" ? found.value.trim() !== "" : undefined;
+  const here = recordsHere(root);
+  if (here === undefined) return false;
+  try {
+    // Every twin of the store, the records of each checkout and clone on this machine (J-249).
+    return (
+      artifactsAt(here.store)
+        .text(["log", "--all", "-1", "--format=%H", "--", `:(glob)${LEDGER}/*.md`], {
+          stdio: ["ignore", "pipe", "ignore"],
+        })
+        .trim() !== ""
+    );
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -409,7 +429,8 @@ export function readOrientation(
   return orientationOf({
     commits: commitsOf(root),
     records,
-    stoppedElsewhere: stoppedElsewhere(root, context.onDisk),
+    // The mirror's reading at a hook's event: each twin's derived index alone, a stale one left to status (J-274, ruling 5).
+    stoppedElsewhere: stoppedElsewhere(root, context.onDisk, indexedGuardLines),
     recordsElsewhere: recordsOnAnyBranch(root),
     languages: tree.languages,
     documents: tree.documents,
@@ -428,9 +449,11 @@ export function readSituation(root: string, context: SituationContext): Situatio
   const tree = treeOf(root, context.installed);
   // A change open in another checkout is open there, never stopped (J-143 S2).
   const openElsewhere = openInWorktrees(root);
+  // A twin's records as last saved, through git where its derived index is stale (J-249, ruling 16).
   const stopped = stoppedElsewhere(
     root,
     new Set([...context.onDisk, ...openElsewhere.map((entry) => entry.id)]),
+    savedGuardLines,
   );
   return {
     commits,
@@ -448,6 +471,14 @@ export function readSituation(root: string, context: SituationContext): Situatio
       documents: tree.documents,
     }),
     stoppedElsewhere: stopped,
+    // A done change on another branch whose records have not landed, named on the base (J-289, ruling 3).
+    doneElsewhere: doneOnTwins(root, context.onDisk, savedGuardLines),
+    // An open change whose record another branch's twin holds, named on the base, one open in another worktree left to its own line (J-296, ruling 4).
+    openOnTwins: openOnTwins(
+      root,
+      new Set([...context.onDisk, ...openElsewhere.map((entry) => entry.id)]),
+      savedGuardLines,
+    ),
     predating: readPredating(root, context.proceed),
     openElsewhere,
     remote: readRemote(root),

@@ -13,6 +13,8 @@ import {
 } from "../core/guidance-receipts.ts";
 import { createNodeFileIo, type AtomicWriteFailed, type FileIo } from "./fs/io.ts";
 import { withWorkspaceWrite } from "./fs/workspace-write.ts";
+import { RECORDS } from "../core/store.ts";
+import { recordsPath, recordsRoot } from "./store.ts";
 
 /** Evidence the store could not read or write; the call it belongs to is never reported as recorded. */
 export class ReceiptStoreFailed extends Error {
@@ -79,15 +81,12 @@ export class GuidanceRequests {
   #path(id?: string): Result<string, Failure> {
     if (id !== undefined && !z.uuid().safeParse(id).success)
       return err(new ReceiptStoreFailed("configuration", "request id"));
-    const dirs = [
-      ".greenline",
-      ".greenline/tmp",
-      ".greenline/ledger",
-      ".greenline/ledger/receipts",
-    ];
+    const dirs = [RECORDS.ledger, RECORDS.receipts].map((directory) =>
+      join(recordsRoot(this.#root), directory),
+    );
     for (const directory of dirs) {
       try {
-        const stat = lstatSync(join(this.#root, directory));
+        const stat = lstatSync(directory);
         if (stat.isSymbolicLink() || !stat.isDirectory())
           return err(new ReceiptStoreFailed("unavailable", "receipt directory"));
       } catch (error) {
@@ -95,11 +94,7 @@ export class GuidanceRequests {
           return err(new ReceiptStoreFailed("unavailable", "receipt directory"));
       }
     }
-    const path = join(
-      this.#root,
-      ".greenline/ledger/receipts",
-      id === undefined ? "" : `${id}.json`,
-    );
+    const path = recordsPath(this.#root, "receipts", id === undefined ? "" : `${id}.json`);
     if (id !== undefined) {
       try {
         const stat = lstatSync(path);

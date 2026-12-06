@@ -2,14 +2,14 @@
 
 [`greenline inspect` opens the repository as a local app in your browser]{claim: greenline inspect opens the repository as a local app in your browser} at
 http://127.0.0.1:7433/ or your chosen `--port`. It ends when you stop the
-process. Run it inside an initialized Git repository. Each page reads the
-repository as it stands when you open it, again when you press Reload or `r`,
-and again when you come back to the window; it contacts no service and keeps
-no copy of what it shows.
+process. Run it inside an initialized Git repository. Each page reads this
+checkout's records folder and the repository as they stand when you open
+it, again when you press Reload or `r`, and again when you come back to the
+window; it contacts no service and keeps no copy of what it shows.
 
 Each page reads one document, built once and kept until something it shows
-changes: a record or a file in a change's folder, a commit, the staged files
-or the installed files. The first read of a page in a large repository takes
+changes: a record or a file in a change's folder, a commit, the staged files,
+a fetch of the other twins or the installed files. The first read of a page in a large repository takes
 a second or two; after that it answers at once, and a change to one change's
 folder rebuilds that change's page and the lists, not every page. Run
 `greenline inspect --timing` to see each read's time and whether it came
@@ -30,8 +30,9 @@ drawing or a capture, opens at `/pictures/<id>`. The addresses of greenline
 discussions and pictures the address's words name, so you find the page
 that moved.
 
-While it serves, it keeps `.greenline/tmp/inspect.json`, its address and
-its process, which git ignores; it removes the file when it stops, and a
+While it serves, it keeps an address file in the store's local folder,
+`local/inspect/<checkout>.json`, with its address and its process; it
+removes the file when it stops, and a
 file left by a process that is gone counts as not serving. The agent reads
 it, so its replies carry the address of the page your turn calls for in a
 `View` row, and name each thing you can open, a change, its frame map, the
@@ -53,8 +54,8 @@ greenline view --help                      # every kind it names
 
 It prints the full address and nothing else. Where the inspector is not
 running, it starts one in the background on a free local port first, so
-you never start it to follow a link; its process id stands in
-`.greenline/tmp/inspect.json`, so you can stop it as you stop any process.
+you never start it to follow a link; its process id stands in that address
+file, so you can stop it as you stop any process.
 Every address is on 127.0.0.1.
 
 ## What you can read
@@ -63,19 +64,25 @@ Every page names things the way you would. A change shows as its name, its
 id's words without the date, such as "Dense list", beside the agent's
 sentence of why; a plan shows as its name, a discussion as its idea, a
 picture as its title and a note as its words. The id stays the link's
-address, and you see it when you hover over the name. Every list opens with
+address, and you see it when you hover over the name. [Each change, commit,
+discussion, plan, picture and note says who wrote it, on which branch and
+twin, and how its commits are bound]{claim: The inspector says who wrote each item and how its commits are bound}: the author is read from greenline's
+own commits in the store, your handle or git's name and the agent, and
+reads "not recorded" where that commit names none. Every list opens with
 one line: how many there are, how many stand in each state, and the newest.
 While a page reads it says what it is reading; a list with nothing in it
 says what would appear there and why nothing does; and a read that fails
 names what could not be read and why, with Read again beside it.
 
 [Five places sit in the bar at the top: Desk, Changes, Interface, Knowledge
-and Practice, each with its tabs.]{claim: The inspector's places are Desk, Changes, Interface, Knowledge and Practice} Interface shows only where your manifest
-names an interface. A list opens a record's page, and the link above its
+and Practice, each with its tabs.]{claim: The inspector's places are Desk, Changes, Interface, Knowledge and Practice} Interface shows only where your settings
+name an interface. A list opens a record's page, and the link above its
 title leads back. To the right of the places sit the search, Reload, the
-light and dark switch and a dot saying how fresh the page is: Live just
-after a read, then how long ago it read, and Stopped once the inspector no
-longer answers.
+light and dark switch, a dot saying how fresh the page is, Live just after
+a read, then how long ago it read, and Stopped once the inspector no longer
+answers, and beside it the picture's age: how long ago this store last
+fetched the other twins, fresh for ten minutes, or No picture where it has
+no artifacts remote, which links People.
 
 Lists come in groups you open and close, each group's head saying how many
 it holds, how they stand and, while it is closed, the mark of the state
@@ -112,7 +119,14 @@ opens the same fold the same way.
   drifted, by change with how many commits behind, a failing check,
   greenline's health and your open notes, each with its mark), and the open
   discussions by their idea. Your last look is kept in this browser and set
-  when you leave the desk.
+  when you leave the desk. **People**, the Desk's other tab at `/people`,
+  shows the others as facts: who holds which branch, by handle, git's name
+  and clone, the claim's files, since when, when this machine last saw it
+  move and whether it is stale; each open change on another person's twin
+  by its id, state, author and date alone, with `greenline show <id>` named
+  to read one; the handles claimed; and the decisions this checkout has not
+  been told. No line of another person's record is shown
+  ([sharing](./sharing.md#other-people)).
 - **Changes:** every change the practice made, the most recently active
   first: those open grouped as waiting on you, in progress, stopped and
   proposed, then the finished ones by the day they closed, or by plan with
@@ -185,14 +199,14 @@ opens the same fold the same way.
   taken and whether you or the agent decided it, and the research reports
   it drew on; the nodes left closed stand faint with why and the untouched
   ones are named in a line. The **Plans** tab lists each plan directory
-  under `.greenline/plans/` with its tickets' progress; a plan's page shows
+  under the records folder's `plans/` with its tickets' progress; a plan's page shows
   the planning change, the tickets ready to start, each ticket with its
   intent, scope, acceptance, the entries it comes after, its mode and the
   change records that name it, and the plan documents with their mark.
   Progress and the ready tickets are derived as greenline status derives
   them; nothing is written. The **Discussions** tab holds ideas explored
   before they become changes, or instead of one, each a record under
-  `.greenline/ledger/discussions/` (the [discussions page](discussions.md)):
+  `ledger/discussions/` (the [discussions page](discussions.md)):
   every discussion with its state, its idea, when it was last touched and
   the changes it promoted. A discussion's page has its idea as its title,
   its state with your words that set it quoted, the changes it promoted as
@@ -200,6 +214,12 @@ opens the same fold the same way.
   settled ones folded, its sections rendered, and its research reports,
   each opening in place. The desk shows the open and parked ones, and a
   change promoted from a discussion links to it at the head of its page.
+  The **Bindings** tab, `/bindings`, and a change's own at
+  `/bindings/<id>`, lists each change's commits with the state of each,
+  bound, late, guess, raw or loose, said in words, and the record commit it
+  is tied to, then each record commit with the code commits tied to it,
+  the change's landing, and the twins this one waits to merge with
+  ([the records](./records.md#bindings-a-commit-and-its-record)).
 - **Interface:** the **Pages** tab shows one card per page of your app,
   the newest capture on top: the page's address, the newest capture's
   picture, or where it kept none a wireframe drawn from the boxes of its
@@ -237,7 +257,7 @@ opens the same fold the same way.
   is quiet and says what makes it, and the atlas's says the sentence to say
   to the agent.
   The **Decisions** tab, `/knowledge/decisions`, reads the decisions book
-  `.greenline/DECISIONS.md` rendered, each change it quotes by its name,
+  `DECISIONS.md` in the records folder rendered, each change it quotes by its name,
   its root statements counted and shown as a card per root; Source shows
   its text with each line numbered, and Edit opens the text beside its
   preview, with the line that says what saving does above Save, the
@@ -247,7 +267,7 @@ opens the same fold the same way.
   that none is written yet and what is kept there, with the same Source and
   Edit. The decision records in docs/adr/ with each one's status and date,
   each folding open in place, `GLOSSARY.md` and the work guide
-  `.greenline/WORK.md` open from their cards; a long document has an
+  `WORK.md` open from their cards; a long document has an
   outline beside it. The **Pictures** tab holds the figures, the diagrams,
   the map's and the journeys first, each card with the question its brief
   says it answers, its kind, its finish, text, branded SVG or
@@ -299,8 +319,8 @@ opens the same fold the same way.
   `/practice/roster/<skill>`, with what it is for, its loads by step, the
   changes that loaded it and every load. A load says what entered the
   agent's context, not what it followed. The **Settings** tab shows the
-  installation as a form: the harnesses, proceeding without waiting, the
-  trials, the skills grouped by kind as the roster groups them with what
+  installation as a form: the harnesses, proceeding without waiting, which
+  it saves in your own settings, the trials, the skills grouped by kind as the roster groups them with what
   each is for and its loads, and the connectors, with a bar at the foot
   naming the changes you have not saved, what saving writes and that the
   sync is separate; while the installed files do not match the settings a
@@ -334,6 +354,8 @@ name. Every action has a key:
 | -------------------- | -------------------------------------------------------- |
 | `/` or ⌘K            | open the search                                          |
 | `g` then `d c i k p` | go to Desk, Changes, Interface, Knowledge, Practice      |
+| `g` then `b`         | go to Bindings, under Changes                            |
+| `g` then `w`         | go to People, under the Desk                             |
 | `j` `k`, then Enter  | move over the groups and the rows, and open a row's page |
 | `o` or Space         | open or close the group or the fold you are on           |
 | `l` `h`              | open, or close, the group or the fold you are on         |
@@ -378,24 +400,34 @@ app drawn from sample data.
 
 ## Saving a choice
 
-Settings live in .greenline/manifest.json. The decisions book lives in
-.greenline/DECISIONS.md; its repository-memory contract is in the installed
-WORK.md. House rulings are dash bullets under `## House rulings` outside
-AGENTS.md's managed markers. The stanza is optional; the inspector's editor
-can create it when you save actual rules. You can edit these files directly
-or use the inspector. The record views change nothing; Knowledge saves the
-decisions book and the house rulings, Settings saves the installation, and
-a picture's page deletes that picture.
+The project's settings live in `.greenline.json`, and your own, such as
+`proceed` and `ground`, in your greenline home's `settings.json`. The
+decisions book lives in the records folder's `DECISIONS.md`; its
+repository-memory contract is in the installed WORK.md. House rulings are
+dash bullets under `## House rulings` outside AGENTS.md's managed markers.
+The stanza is optional; the inspector's editor can create it when you save
+actual rules. You can edit these files directly or use the inspector. The
+record views change nothing; Knowledge saves the decisions book and the
+house rulings, Settings saves the installation, and a picture's page
+deletes that picture.
+
+A save of a file in the records folder, the decisions book, a note on a
+capture, a pick or a picture's delete, writes the file and then runs
+`greenline save`, so it is saved on this checkout's twin when the page
+answers, and the answer says so or gives the save's refusal with the file
+left as written. A save of `.greenline.json` or of the house rulings
+edits the code's files and commits nothing.
 
 **Delete this visual** removes a durable picture and its manifest after you
 confirm, and the change's list of its pictures follows; like a save, it
 checks the revision the page read and refuses a picture that changed since.
-Git keeps the picture in its history.
+The records' history keeps the picture.
 
 A save checks the revision your page opened. If another edit intervenes, it
 refuses and keeps your draft on the page. A changed save records the file's
-latest before/after hashes and time in .greenline/policy-changes.json. Git
-preserves history; this compact marker is not a queue of assessments.
+latest before/after hashes and time in the records folder's
+`policy-changes.json`. The records' history is kept by the store; this
+compact marker is not a queue of assessments.
 [Saving does not prove that the decision's consequences have been
 handled.]{claim: Local policy edits retain evidence and do not imply successful sync}
 
@@ -405,8 +437,28 @@ choice intact. Conflicting managed content and orphans require explicit
 resolution; user edits are never silently erased. Connectors are enabled and
 disabled with `greenline connectors`, not here. Credentials come from the
 process environment and cannot be entered or saved here. Checks are declared
-with `greenline check --declare`, and the hooks are turned on or off in the
-manifest's `hooks`; Practice's Checks tab shows both as they stand.
+with `greenline check --declare`, and the hooks are turned on or off in
+`.greenline.json`'s `hooks`; Practice's Checks tab shows both as they stand.
+
+## Pages to share
+
+`greenline inspect --export <folder>` writes the viewer as read-only pages
+into an empty folder, and serves nothing:
+
+```bash
+greenline inspect --export ~/Desktop/shop-records
+```
+
+It writes this checkout's twin as last saved, never an unsaved edit, the
+records that carry their owner's yes and the project's knowledge beside
+them: the desk, the changes with their pages and Bindings, and the
+knowledge. `index.html` opens from the folder with no server, and an
+address it does not hold says so. Nothing of the store's local folder,
+your settings or another person's twin reaches the pages, and a path of
+your machine a document names is written as words. The pages offer no
+save, sync, capture or pick, and load nothing from anywhere. It refuses a
+folder that holds a file it did not write, and one inside the repository
+or the greenline home; it sends nothing, and an agent may run it.
 
 ## When it refuses
 

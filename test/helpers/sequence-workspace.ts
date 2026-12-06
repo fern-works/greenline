@@ -8,18 +8,12 @@
  * The suite runs only under GREENLINE_SEQUENCES=1, which the
  * lifecycle-sequences gate row sets (scripts/lib/lifecycle-sequences.mjs).
  */
-import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { recordsAt, at } from "./records.ts";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { expect } from "vitest";
 import { ok } from "../../src/commons/result.ts";
 import {
   factsFileName,
@@ -28,13 +22,15 @@ import {
   serializeFacts,
   startedFacts,
 } from "../../src/core/facts.ts";
-import { GIT_HOOK_NAMES, gitHookScript, HOOKS_DIRECTORY } from "../../src/core/git-hooks.ts";
 import { HOOKS_ON } from "../../src/core/manifest.ts";
 import { runCheckCli } from "../../src/shell/cli/check.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { registerGitHooks } from "../../src/shell/hooks.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "./writer.ts";
+import { writeShim } from "./cli.ts";
+import { withPersonalChoices } from "./settings.ts";
+import { follow, recordsOf, save, savedRecord } from "./records.ts";
 
 /** Whether this run holds the sequence suite: only under GREENLINE_SEQUENCES=1. */
 export const SEQUENCES_OFF: boolean = process.env["GREENLINE_SEQUENCES"] !== "1";
@@ -45,7 +41,8 @@ export const SEQUENCE_TIMEOUT: number = 180_000;
 export const ID: string = "2026-10-27-shelf";
 export const BRANCH: string = `greenline/${ID}`;
 export const GROUND: string = "feature/find-by-author";
-export const RECORD: string = `.greenline/ledger/${ID}.md`;
+/** The record's old place in the project, which `placed` takes to the records folder (J-249, ruling 19). */
+export const RECORD: string = `ledger/${ID}.md`;
 const REVISION = "c".repeat(64);
 const cleanup: string[] = [];
 const originalPath = process.env["PATH"] ?? "";
@@ -63,12 +60,7 @@ export function useShim(): void {
   if (shim === "") {
     shim = mkdtempSync(join(tmpdir(), "greenline-sequence-shim-"));
     cleanup.push(shim);
-    const entry = join(import.meta.dirname, "hooks-entry.ts");
-    writeFileSync(
-      join(shim, "greenline"),
-      `#!/bin/sh\nexec "${process.execPath}" "${entry}" "$@"\n`,
-    );
-    chmodSync(join(shim, "greenline"), 0o755);
+    writeShim(shim);
   }
   process.env["PATH"] = [shim, originalPath].join(":");
 }
@@ -89,8 +81,15 @@ export interface Workspace {
 /** The remote a sequence runs against: a forge's URL pushed into a bare repository, a path, or none. */
 export type Origin = "forge" | "path" | "none";
 
+/**
+ * The clone a sequence runs in (J-247 S2): a default clone, whose git hooks refuse only a commit's record
+ * claims while the harness hook holds the agent's acts, or a strict one, whose git hooks refuse every act
+ * they refused before.
+ */
+export type Clone = "default" | "strict";
+
 /** A workspace on `main` with the hooks registered, its manifest's checks declared, and its remote. */
-export function workspace(origin: Origin): Workspace {
+export function workspace(origin: Origin, clone: Clone = "default"): Workspace {
   useShim();
   const root = mkdtempSync(join(tmpdir(), "greenline-sequence-"));
   cleanup.push(root);
@@ -104,18 +103,17 @@ export function workspace(origin: Origin): Workspace {
   };
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
+  if (clone === "strict") git("config", "--local", "greenline.strict", "true");
   write("a.txt", "a\n");
   write(
-    ".greenline/manifest.json",
-    `${JSON.stringify({ schemaVersion: 6, targets: ["claude-code"], proceed: "none", checks: [], hooks: HOOKS_ON }, null, 2)}\n`,
+    ".greenline.json",
+    `${withPersonalChoices({ format: 1, targets: ["claude-code"], proceed: "none", checks: [], hooks: HOOKS_ON })}\n`,
   );
-  for (const name of GIT_HOOK_NAMES) {
-    write(`${HOOKS_DIRECTORY}/${name}`, gitHookScript(name));
-    chmodSync(join(root, HOOKS_DIRECTORY, name), 0o755);
-  }
+  // Paired and its records folder built before the first commit, so the pair is committed with the settings, as init commits it (J-249).
+  recordsOf(root);
   git("add", ".");
   git("commit", "--quiet", "-m", "start");
   registerGitHooks(root, HOOKS_ON);
@@ -123,7 +121,7 @@ export function workspace(origin: Origin): Workspace {
     root,
     git,
     write,
-    read: (path: string) => readFileSync(join(root, path), "utf8"),
+    read: (path: string) => readFileSync(at(root, path), "utf8"),
   };
   if (origin !== "none") {
     const bare = mkdtempSync(join(tmpdir(), "greenline-sequence-remote-"));
@@ -162,8 +160,23 @@ export function outcomeOf(lines: readonly string[]): readonly string[] {
   ];
 }
 
-/** A change record in the ledger guide's front matter, with a frame and, when given, a close section. */
+/** The quick record's sections between its frame and its close, each step's line, which a done record keeps whole (J-271, ruling 2). */
+const QUICK_STEPS = [
+  ["plan", "the shelf's index by author"],
+  ["anticipate", "none at quick"],
+  ["build", "the index and the search"],
+  ["review", "none at quick"],
+  ["verify", "the search finds the author's books"],
+] as const;
+
+/**
+ * A change record in the ledger guide's front matter, with a frame and, when
+ * given, a close section; a done record carries every section its mode keeps,
+ * since the save refuses done on a section status would find missing
+ * (J-271, ruling 2).
+ */
 export function recordText(lines: readonly string[], close?: string): string {
+  const done = lines.includes("state: done");
   return [
     "---",
     "mode: quick",
@@ -176,24 +189,43 @@ export function recordText(lines: readonly string[], close?: string): string {
     "",
     "find a book by its author",
     "",
-    ...(close === undefined ? [] : ["## close", "", close, ""]),
+    ...(done ? QUICK_STEPS.flatMap(([step, line]) => [`## ${step}`, "", line, ""]) : []),
+    ...(close === undefined && !done ? [] : ["## close", "", close ?? "the checks green", ""]),
   ].join("\n");
 }
 
-/** Write the record and commit it, and its folder, alone. */
-export function commitRecord(space: Workspace, text: string, message: string): Ran {
+/**
+ * Write the record in the records folder and save it with `greenline save`
+ * (J-249, rulings 4 and 17): the writer checks its claims and commits it,
+ * and its folder, on the checkout's twin; no record rides in a code commit.
+ * @param space the workspace
+ * @param text the record's text
+ * @returns the save's exit and its streams
+ */
+export function saveRecord(space: Workspace, text: string): Ran {
   space.write(RECORD, text);
-  space.git("add", "--", RECORD, ...(folderHolds(space) ? [`.greenline/ledger/${ID}/`] : []));
-  return space.git("commit", "--quiet", "-m", message);
+  return save(space.root);
 }
 
-const folderHolds = (space: Workspace): boolean => {
-  try {
-    return readdirSync(join(space.root, ".greenline/ledger", ID)).length > 0;
-  } catch {
-    return false;
-  }
-};
+/**
+ * The change's record as the twin of the code's branch last saved it.
+ * @param space the workspace
+ * @returns its text, or undefined where the twin holds none
+ */
+export const savedText = (space: Workspace): string | undefined => savedRecord(space.root, ID);
+
+/**
+ * Check out a branch and follow it with the records folder, as the code's
+ * `post-checkout` starts the follower (J-249, ruling 13).
+ * @param space the workspace
+ * @param args the checkout's arguments
+ * @returns git's exit and its streams
+ */
+export function checkout(space: Workspace, ...args: string[]): Ran {
+  const ran = space.git("checkout", "--quiet", ...args);
+  follow(space.root);
+  return ran;
+}
 
 /** Write a code file and commit it. */
 export function commitCode(space: Workspace, path: string, message: string): Ran {
@@ -217,7 +249,7 @@ export function writeCheck(space: Workspace, code: number, at: string): void {
     installation: REVISION,
   });
   space.write(
-    `.greenline/ledger/${ID}/checks/${factsFileName(startedAt, "seq001")}`,
+    `ledger/${ID}/checks/${factsFileName(startedAt, "seq001")}`,
     serializeFacts(finishedFacts(started, { kind: "exited", code }, 5)),
   );
 }
@@ -235,7 +267,7 @@ export async function checkOnMerge(space: Workspace, code: number): Promise<stri
       stdio: "ignore",
     },
   );
-  const folder = join(space.root, ".greenline/ledger", ID, "checks");
+  const folder = recordsAt(space.root, "ledger", ID, "checks");
   const newest = readdirSync(folder).sort().at(-1) ?? "";
   const facts = parseFacts(readFileSync(join(folder, newest), "utf8"), "facts");
   return facts._tag === "ok" ? facts.value.commit : null;
@@ -335,7 +367,9 @@ export function writeEvent(
         cwd: space.root,
         model: "gpt-6.1-sol",
         tool_name: "apply_patch",
-        tool_input: { command: `*** Begin Patch\n*** Add File: ${path}\n+x\n*** End Patch\n` },
+        tool_input: {
+          command: `*** Begin Patch\n*** Add File: ${at(space.root, path)}\n+x\n*** End Patch\n`,
+        },
         tool_use_id: call,
       }
     : {
@@ -344,6 +378,62 @@ export function writeEvent(
         tool_name: "Write",
         tool_use_id: call,
         cwd: space.root,
-        tool_input: { file_path: join(space.root, path), content: "x" },
+        tool_input: { file_path: at(space.root, path), content: "x" },
       };
+}
+
+/**
+ * An agent's shell command before the tool runs, on each harness's payload (J-247 S2): what the harness
+ * hook answers on Claude Code's event and on Codex's, the command itself never run.
+ * @param space the workspace
+ * @param call the tool call's id, made apart for each harness
+ * @param command the command's text
+ * @returns each harness's answer
+ */
+export function agentRuns(
+  space: Workspace,
+  call: string,
+  command: string,
+): readonly (readonly [Harness, Ran])[] {
+  return (["claude-code", "codex"] as const).map(
+    (harness) =>
+      [
+        harness,
+        fire(
+          space,
+          harness,
+          shellEvent(space, harness, "PreToolUse", `${call}-${harness}`, command),
+        ),
+      ] as const,
+  );
+}
+
+/**
+ * A commit of what the index stages, held while no change is open (J-247 S2): in a strict clone git's
+ * pre-commit refuses the owner's commit, and in a default clone the harness hook holds the agent's on
+ * each harness's payload, the command never run; the refusal holds the fact given either way.
+ * @param space the workspace
+ * @param clone the clone's kind
+ * @param call the tool call's id, for the default clone's events
+ * @param message the commit's message
+ * @param fact what the refusal says
+ */
+export function heldCommit(
+  space: Workspace,
+  clone: Clone,
+  call: string,
+  message: string,
+  fact: string,
+): void {
+  if (clone === "strict") {
+    const refused = space.git("commit", "--quiet", "-m", message);
+    expect(refused.code).not.toBe(0);
+    expect(refused.err).toContain(fact);
+    return;
+  }
+  for (const [harness, ran] of agentRuns(space, call, `git commit -m "${message}"`)) {
+    expect(ran.code, harness).toBe(2);
+    expect(ran.err, harness).toContain(fact);
+    expect(ran.err, harness).toContain("greenline's harness hook");
+  }
 }

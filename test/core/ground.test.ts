@@ -165,3 +165,18 @@ describe("J-114 S1 git's list of checkouts", () => {
     expect(parseWorktreeList("")).toEqual([]);
   });
 });
+
+describe("J-251 a personal install's ground", () => {
+  it("offers the branch alone, and states a standing worktree as the branch", () => {
+    expect(groundSettingLine(undefined, { branch: "main", offered: true }, true)).toBe(
+      "ground: no change open; the proposal offers a branch of its own, greenline/<id>, and no worktree, since a personal install's files are untracked and a new worktree holds none of them",
+    );
+    expect(groundSettingLine("worktree", undefined, true)).toContain(
+      "a personal install offers none",
+    );
+    expect(groundSettingLine("branch", undefined, true)).toBe(groundSettingLine("branch"));
+    expect(groundSettingLine(undefined, { branch: "main", offered: true })).toContain(
+      "or a worktree",
+    );
+  });
+});

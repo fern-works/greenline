@@ -16,10 +16,9 @@
  * folder's shown patch the stop's commit carries, which the clone's mirror
  * names beside the wait.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { JsonValue } from "../../src/core/contract.ts";
@@ -29,10 +28,13 @@ import { runEventCli } from "../../src/shell/cli/event.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { execGit, at, recordsFile } from "../helpers/records.ts";
+import { localLeaks, on, resumedElsewhere } from "../helpers/remote.ts";
 
 const ID = "2026-11-09-find-by-year";
-const RECORD = `.greenline/ledger/${ID}.md`;
-const PATCH = `.greenline/ledger/${ID}/shown.patch`;
+const RECORD = `ledger/${ID}.md`;
+const PATCH = `ledger/${ID}/shown.patch`;
 const FIRST = "01a1bd8f-4c2e-7a10-b6d1-states-stop-2d";
 const FRESH = "01a1bd93-3737-7fb1-bef4-e76fd5f26974";
 const YES = "Yes, go ahead. Write the tests first and show them to me before you write the code.";
@@ -42,12 +44,13 @@ const ACTION = "wait for the owner's review of the tests, then implement findByY
 const WAITING = `waiting on: ${ACTION}, from the record's next line`;
 const RESUMED = `${WAITING}; the owner's words this turn resume the work: set state open as the first write, at build; the wait on the owner stands, the owner's review of the tests: do its act first, show again what it waits on where this checkout holds none, and wait for the owner's answer to it`;
 const ANSWERED = `${WAITING}; the owner's words this turn answer it: set state open as the first write and go on`;
-const SHOWN = `the folder's shown.patch holds the edits the owner saw: apply it before the wait's act, \`git apply ${PATCH}\``;
-const KEEP = `uncommitted edits outside its folder: test/shelf.test.js; keep them as ${PATCH}, which the stop's commit carries, since a clone carries commits alone: \`git diff HEAD -- test/shelf.test.js > ${PATCH}\``;
+const KEEP = `the save keeps the uncommitted edits outside its folder, test/shelf.test.js, as ledger/${ID}/shown.patch`;
 const TEST_AT_STOP =
   "import { Shelf } from '../src/shelf.js';\ntest('findByYear keeps both bounds', () => {});\n";
 const cleanup: string[] = [];
 afterEach(() => {
+  // No file of a store's local folder reaches any remote or bundle the test made (the claim).
+  expect(localLeaks()).toEqual([]);
   for (const path of cleanup.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
@@ -66,19 +69,29 @@ interface Space {
   readonly root: string;
   readonly write: (path: string, text: string) => void;
   readonly git: (...args: string[]) => string;
+  /** The greenline home of the machine the space stands on, where it is not the test file's. */
+  readonly home: string | undefined;
 }
 
-function spaceAt(root: string): Space {
+/** Run a function with the space's machine's greenline home named, as a command run there finds it. */
+function within<T>(where: Space, run: () => T): T {
+  return where.home === undefined
+    ? run()
+    : on({ name: "clone", home: where.home, root: where.root }, run);
+}
+
+function spaceAt(root: string, home?: string): Space {
   return {
     root,
+    home,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
 }
@@ -90,16 +103,16 @@ function sandbox(): Space {
   const space = spaceAt(root);
   space.git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({
-      schemaVersion: 6,
+    ".greenline.json",
+    withPersonalChoices({
+      format: 1,
       targets: ["claude-code", "codex"],
       checks: [],
       proceed: "none",
       hooks: { adapters: true, git: false },
     }),
   );
-  space.write(".gitignore", ".greenline/tmp/\n");
+  space.write(".gitignore", "work/\n");
   space.write("src/shelf.js", "export class Shelf {}\n");
   space.write("test/shelf.test.js", "import { Shelf } from '../src/shelf.js';\n");
   space.git("add", ".");
@@ -134,18 +147,29 @@ function fire(where: Space, harness: string, payload: JsonValue) {
   const writer = new RecordingWriter();
   tick += 1;
   const at = new Date(Date.parse("2026-11-08T23:40:00.000Z") + tick * 1000);
-  const code = runEventCli(["--harness", harness], writer.writer, {
-    cwd: where.root,
-    stdin: () => JSON.stringify(payload),
-    now: () => at,
-    factsFile: (startedAt) => hookRunFileName(startedAt, "hook01"),
-    line: () => definition,
-  });
+  const code = within(where, () =>
+    runEventCli(["--harness", harness], writer.writer, {
+      cwd: where.root,
+      stdin: () => JSON.stringify(payload),
+      now: () => at,
+      factsFile: (startedAt) => hookRunFileName(startedAt, "hook01"),
+      line: () => definition,
+    }),
+  );
   return { code, out: writer.out, err: writer.err };
 }
 
 const ask = (where: Space, harness: string, session: string, prompt: string) =>
   fire(where, harness, { hook_event_name: "UserPromptSubmit", session_id: session, prompt });
+
+/** A turn's end, whose note offers the record's wait to the owner's next words (J-298, ruling 2). */
+const end = (where: Space, harness: string, session: string) =>
+  fire(where, harness, {
+    hook_event_name: "Stop",
+    session_id: session,
+    last_assistant_message: "The tests wait for your review.",
+    stop_hook_active: false,
+  });
 
 /** The tool's payload for a write of a path, as each harness hands it, its result after the tool. */
 function writePayload(
@@ -163,7 +187,9 @@ function writePayload(
       session_id: session,
       tool_use_id: "call_adba57bb556d4b16b7a2f75f98fed9bb",
       tool_name: "apply_patch",
-      tool_input: { command: `*** Begin Patch\n*** Update File: ${path}\n*** End Patch` },
+      tool_input: {
+        command: `*** Begin Patch\n*** Update File: ${at(where.root, path)}\n*** End Patch`,
+      },
     };
     return after ? { ...before, tool_response: "{}" } : before;
   }
@@ -172,9 +198,9 @@ function writePayload(
     session_id: session,
     tool_use_id: "toolu_w",
     tool_name: "Write",
-    tool_input: { file_path: join(where.root, path), content: text },
+    tool_input: { file_path: at(where.root, path), content: text },
   };
-  return after ? { ...before, tool_response: { filePath: join(where.root, path) } } : before;
+  return after ? { ...before, tool_response: { filePath: at(where.root, path) } } : before;
 }
 
 /** The agent's write of the record, before and after the tool, returning the after-tool event's output. */
@@ -192,11 +218,13 @@ function contextOf(out: string): string {
 
 function status(where: Space, ...flags: string[]): string {
   const writer = new RecordingWriter();
-  runCli(["status", ...flags], writer.writer, "0.0.0-test", {
-    cwd: where.root,
-    version: "0.0.0-test",
-    installation: fixtureInstallation(),
-  });
+  within(where, () =>
+    runCli(["status", ...flags], writer.writer, "0.0.0-test", {
+      cwd: where.root,
+      version: "0.0.0-test",
+      installation: fixtureInstallation(),
+    }),
+  );
   return writer.out;
 }
 
@@ -219,17 +247,9 @@ function stoppedSandbox(harness: string): Stopped {
 /** The stop's commit, the record and its folder alone, with the folder's shown patch where the stop kept one. */
 function commitStop(space: Space, keepPatch: boolean): void {
   if (keepPatch) space.write(PATCH, `${space.git("diff", "HEAD", "--", "test/shelf.test.js")}\n`);
-  space.write(`.greenline/ledger/${ID}/anticipate-1.md`, "## Claims tried\n");
-  space.git("add", "--", RECORD, `.greenline/ledger/${ID}/`);
+  space.write(`ledger/${ID}/anticipate-1.md`, "## Claims tried\n");
+  space.git("add", "--", RECORD, `ledger/${ID}/`);
   space.git("commit", "--quiet", "-m", "chore(shelf): record the stopping point");
-}
-
-/** The owner's clone of the sandbox at the stop's commit, on the change's branch. */
-function cloneOf(space: Space): Space {
-  const root = mkdtempSync(join(tmpdir(), "greenline-resume-wait-clone-"));
-  cleanup.push(root);
-  execFileSync("git", ["clone", "--quiet", "--branch", `greenline/${ID}`, space.root, root]);
-  return spaceAt(root);
 }
 
 describe("J-214 S1 the stop's fact names the uncommitted edits and the folder's shown patch (j196t-states-stop-2d F2)", () => {
@@ -258,16 +278,30 @@ describe("J-214 S1 the stop's fact names the uncommitted edits and the folder's 
     );
     const named = status(space);
     expect(named).toContain(
-      `uncommitted edits outside its folder: test/shelf.test.js and test/find.test.js; keep them as ${PATCH}`,
+      `the save keeps the uncommitted edits outside its folder, test/shelf.test.js and test/find.test.js, as ledger/${ID}/shown.patch`,
     );
-    expect(named).toContain(`git diff --no-index /dev/null test/find.test.js >> ${PATCH}`);
     expect(named).not.toContain("notes.txt");
     space.write(PATCH, "diff --git a/test/shelf.test.js b/test/shelf.test.js\n");
     const kept = status(space);
-    expect(kept).toContain(`stopped: ${RECORD} reads stopped and no commit holds it`);
-    expect(kept).not.toContain("keep them as");
+    expect(kept).toContain(`stopped: ledger/${ID}.md reads stopped and is not saved`);
+    expect(kept).not.toContain("the save keeps");
   });
 });
+
+/**
+ * The owner's clone of the sandbox at the stop's save, on the change's branch, on another machine with a
+ * greenline home of its own: the stop is sent to the artifacts remote and fetched there (J-254, ruling 6).
+ */
+function cloneOf(space: Space): Space {
+  const other = resumedElsewhere(space.root, `greenline/${ID}`, cleanup);
+  return spaceAt(other.root, other.home);
+}
+
+/** The folder's shown patch the clone's mirror names, in the clone's own records folder. */
+function shownIn(clone: Space): string {
+  const path = within(clone, () => recordsFile(clone.root, PATCH));
+  return `the folder's shown.patch holds the edits the owner saw: apply it before the wait's act, \`git apply ${path}\``;
+}
 
 describe("J-214 S1 the clone's resume tells the stop's resume apart from the review's answer (j196t-states-stop-2d F1)", () => {
   for (const harness of ["codex", "claude-code"])
@@ -283,9 +317,9 @@ describe("J-214 S1 the clone's resume tells the stop's resume apart from the rev
         source: "startup",
       });
       const turn = ask(clone, harness, FRESH, RESUME);
-      expect(turn.out).toContain(`${RESUMED}; ${SHOWN}`);
+      expect(turn.out).toContain(`${RESUMED}; ${shownIn(clone)}`);
       expect(turn.out).not.toContain(ANSWERED);
-      expect(status(clone)).toContain(`${RESUMED}; ${SHOWN}`);
+      expect(status(clone)).toContain(`${RESUMED}; ${shownIn(clone)}`);
     });
 
   for (const harness of ["codex", "claude-code"])
@@ -301,6 +335,7 @@ describe("J-214 S1 the clone's resume tells the stop's resume apart from the rev
         expect(turn.out, words).toContain(ANSWERED);
         expect(turn.out, words).not.toContain("the wait on the owner stands");
         expect(status(clone), words).toContain(ANSWERED);
+        end(clone, harness, FRESH);
       }
     });
 
@@ -308,7 +343,10 @@ describe("J-214 S1 the clone's resume tells the stop's resume apart from the rev
     const { space } = stoppedSandbox("codex");
     commitStop(space, true);
     const clone = cloneOf(space);
-    clone.git("apply", PATCH);
+    clone.git(
+      "apply",
+      within(clone, () => recordsFile(clone.root, PATCH)),
+    );
     const turn = ask(clone, "codex", FRESH, RESUME);
     expect(turn.out).toContain(RESUMED);
     expect(turn.out).not.toContain("shown.patch holds");
@@ -343,7 +381,7 @@ describe("J-222 S1 the clone's resume keeps the wait under the Claude run's form
     "wait on the owner's review of the five red tests (test/shelf.test.js, kept as 2026-11-10-find-by-year/shown.patch), then write findByYear in src/shelf.js";
   const CLAUDE_WAITING = `waiting on: ${CLAUDE_ACTION}, from the record's next line`;
 
-  /** The stop's commit with the Claude run's next line, and the owner's clone of it. */
+  /** The stop's save with the Claude run's next line, and the owner's clone of it on another machine. */
   function clonedAtTheStop(harness: string): Space {
     const { space } = stoppedSandbox(harness);
     space.write(RECORD, recordText("stopped", `build: ${CLAUDE_ACTION}`));
@@ -360,7 +398,7 @@ describe("J-222 S1 the clone's resume keeps the wait under the Claude run's form
         source: "startup",
       });
       const turn = ask(clone, harness, FRESH, RESUME);
-      const resumed = `${CLAUDE_WAITING}; the owner's words this turn resume the work: set state open as the first write, at build; the wait on the owner stands, the owner's review of the five red tests: do its act first, show again what it waits on where this checkout holds none, and wait for the owner's answer to it; ${SHOWN}`;
+      const resumed = `${CLAUDE_WAITING}; the owner's words this turn resume the work: set state open as the first write, at build; the wait on the owner stands, the owner's review of the five red tests: do its act first, show again what it waits on where this checkout holds none, and wait for the owner's answer to it; ${shownIn(clone)}`;
       expect(turn.out).toContain(resumed);
       expect(turn.out).not.toContain("the owner's words this turn answer it");
       expect(status(clone)).toContain(resumed);

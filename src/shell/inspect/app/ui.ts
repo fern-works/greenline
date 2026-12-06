@@ -5,6 +5,7 @@ import {
   type ComponentChild,
   type ComponentChildren,
 } from "preact";
+import { herePath, hereSearch, isStatic, linkHeld, moveTo } from "./location.ts";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type {
   ChangedFiles,
@@ -18,6 +19,7 @@ import type {
   StripStep,
 } from "../../../core/inspector/documents.ts";
 import { readDocument, Refused } from "./client.ts";
+import { CHANGE_ID_SOURCE } from "../../../core/store.ts";
 
 /*
  * The few parts every view draws from: a state word, a tag, a callout, an
@@ -227,7 +229,10 @@ export function drawReading<T>(
             h(
               "p",
               null,
-              `${reading.message} The repository holds no record at this address; the view lists what it holds.`,
+              // A static export's refusal says what it holds in its own words (J-256, ruling 9).
+              isStatic()
+                ? reading.message
+                : `${reading.message} The repository holds no record at this address; the view lists what it holds.`,
             ),
           ),
         )
@@ -264,9 +269,19 @@ const TONES: ReadonlyMap<string, StateTone> = new Map<string, StateTone>([
   ...["open", "in-progress", "in progress", "now", "current"].map(
     (word) => [word, "accent"] as const,
   ),
-  ...["done", "passed", "fresh", "promoted", "ok", "written", "registered", "addressed"].map(
-    (word) => [word, "pass"] as const,
-  ),
+  ...[
+    "done",
+    "passed",
+    "fresh",
+    "promoted",
+    "ok",
+    "written",
+    "registered",
+    "addressed",
+    "bound",
+    "late",
+    "landed",
+  ].map((word) => [word, "pass"] as const),
   ...[
     "failed",
     "error",
@@ -277,7 +292,9 @@ const TONES: ReadonlyMap<string, StateTone> = new Map<string, StateTone>([
     "did not finish",
     "refused",
   ].map((word) => [word, "fail"] as const),
-  ...["drifting", "drift", "warning", "warnings"].map((word) => [word, "warn"] as const),
+  ...["drifting", "drift", "warning", "warnings", "guess", "loose"].map(
+    (word) => [word, "warn"] as const,
+  ),
   ...["note", "your note"].map((word) => [word, "info"] as const),
   ...[
     "stopped",
@@ -291,6 +308,8 @@ const TONES: ReadonlyMap<string, StateTone> = new Map<string, StateTone>([
     "not run",
     "none",
     "off",
+    "raw",
+    "not recorded",
   ].map((word) => [word, "idle"] as const),
 ]);
 
@@ -304,6 +323,9 @@ const SETTLED: ReadonlySet<string> = new Set([
   "written",
   "registered",
   "addressed",
+  "bound",
+  "late",
+  "landed",
   "failed",
   "error",
   "stale",
@@ -365,6 +387,7 @@ const SPOKEN: ReadonlyMap<string, string> = new Map([
   ["not-run", "not run"],
   ["not-yet", "not yet"],
   ["in-plan", "in plan"],
+  ["late", "bound late"],
 ]);
 
 /** A short value in mono, such as a skill's name. */
@@ -507,7 +530,10 @@ function useNames(): Reading<Names> {
 }
 
 /** A change's id standing whole in a sentence: not a folder's path or a file's name that begins with it. */
-const CHANGE_ID_IN_TEXT = /(?<![\w/.-])(\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*)(?![\w/-]|\.[\w/])/g;
+const CHANGE_ID_IN_TEXT = new RegExp(
+  String.raw`(?<![\w/.-])(${CHANGE_ID_SOURCE})(?![\w/-]|\.[\w/])`,
+  "g",
+);
 
 /**
  * A sentence in the practice's own words, such as a finding of greenline
@@ -596,7 +622,7 @@ function namedRecord(props: RecordLinkProps, names: Reading<Names>): ComponentCh
 
 /** A reference by its name, the id the hover's words and the address the link's. */
 function drawnRef(ref: Ref, plain: boolean): ComponentChild {
-  return plain
+  return plain || linkHeld(ref.address) === null
     ? h("span", { class: "record-name", "data-component": "RecordLink", title: ref.id }, ref.name)
     : h(
         "a",
@@ -793,6 +819,27 @@ export function suggestionsFor(path: string, names: Names): readonly SearchEntry
 }
 
 /**
+ * An address a static export does not hold, typed or shared (J-256, ruling
+ * 9): the words that it is not held, and nothing else.
+ * @param props the address
+ * @returns the words
+ */
+export function NotHeld(props: { readonly path: string }): ComponentChild {
+  return h(
+    "section",
+    { "data-component": "NotHeld" },
+    h("h1", null, "Not in this export"),
+    h(
+      "p",
+      { class: "lede" },
+      "This export does not hold the page at ",
+      h("span", { class: "mono" }, props.path),
+      ". It holds the desk, the changes and the knowledge of this checkout's twin as last saved.",
+    ),
+  );
+}
+
+/**
  * The page for an address the app does not show: it says so in a sentence,
  * offers the records the address's words name, and the way back. An address
  * of an earlier inspector lands here and finds the page that moved.
@@ -860,7 +907,7 @@ function notFound(path: string, names: Reading<Names>): ComponentChild {
 /*
  * The second cut's primitives (J-164 S1): the icons the bar draws, the
  * section system (a section's head, the list box and the group with its
- * band), the fold of one artefact with its Read, Source and JSON views, the
+ * band), the fold of one artifact with its Read, Source and JSON views, the
  * lines added and removed in their two tones, and the bar's read age.
  */
 
@@ -1012,7 +1059,7 @@ const GROUPS_KEY = "greenline-inspect-groups";
 function keptOpen(id: string): boolean | undefined {
   try {
     const kept = JSON.parse(sessionStorage.getItem(GROUPS_KEY) ?? "{}");
-    const value = kept[`${location.pathname}#${id}`];
+    const value = kept[`${herePath()}#${id}`];
     return value === true || value === false ? value : undefined;
   } catch {
     return undefined;
@@ -1027,7 +1074,7 @@ function keptOpen(id: string): boolean | undefined {
 function keepOpen(id: string, open: boolean): void {
   try {
     const kept = JSON.parse(sessionStorage.getItem(GROUPS_KEY) ?? "{}");
-    kept[`${location.pathname}#${id}`] = open;
+    kept[`${herePath()}#${id}`] = open;
     sessionStorage.setItem(GROUPS_KEY, JSON.stringify(kept));
   } catch {
     // A browser that keeps no storage opens each group by its rule again.
@@ -1160,7 +1207,7 @@ export function viewAsked(search: string, views: readonly FoldView[]): FoldView 
   return views.find((view) => view === asked);
 }
 
-/** Where the view picked for each kind of artefact is kept in the browser. */
+/** Where the view picked for each kind of artifact is kept in the browser. */
 const VIEW_KEY = "greenline-inspect-view";
 
 function keptView(kind: string, views: readonly FoldView[]): FoldView | undefined {
@@ -1261,7 +1308,7 @@ function numbered(text: string): ComponentChild {
   );
 }
 
-/** An artefact's raw text: mono on the well, each line numbered, with Copy. */
+/** An artifact's raw text: mono on the well, each line numbered, with Copy. */
 export function SourceView(props: { readonly text: string }): ComponentChild {
   const lines = props.text.replace(/\n$/, "").split("\n").length;
   return h(
@@ -1277,7 +1324,7 @@ export function SourceView(props: { readonly text: string }): ComponentChild {
   );
 }
 
-/** An artefact's document as JSON, pretty-printed, with a link to its address where it has one. */
+/** An artifact's document as JSON, pretty-printed, with a link to its address where it has one. */
 export function JsonView(props: {
   readonly text: string;
   readonly address: string | null;
@@ -1288,7 +1335,7 @@ export function JsonView(props: {
     h(
       "div",
       { class: "source-tools" },
-      props.address === null
+      props.address === null || isStatic()
         ? h("span", null, "as the page holds it")
         : h(
             "a",
@@ -1321,11 +1368,11 @@ export interface FoldHeld {
   readonly json: { readonly text: string; readonly address: string | null } | null;
 }
 
-/** One fold of one artefact. */
-export interface ArtefactFoldProps<K extends DocumentKind> {
+/** One fold of one artifact. */
+export interface ArtifactFoldProps<K extends DocumentKind> {
   /** Its anchor on the page. */
   readonly id: string;
-  /** The kind of artefact, under which the view the owner picks is remembered. */
+  /** The kind of artifact, under which the view the owner picks is remembered. */
   readonly kind: string;
   /** The component's name, which the render check counts. */
   readonly component: string;
@@ -1343,7 +1390,7 @@ export interface ArtefactFoldProps<K extends DocumentKind> {
 }
 
 /** The views a fold offers: Read always, Source and JSON where it has them. */
-function viewsOf<K extends DocumentKind>(props: ArtefactFoldProps<K>): readonly FoldView[] {
+function viewsOf<K extends DocumentKind>(props: ArtifactFoldProps<K>): readonly FoldView[] {
   if (props.document !== undefined) return ["read", "source", "json"];
   const held = props.held;
   return [
@@ -1384,9 +1431,8 @@ function follow(
   if (address === null) return;
   if (open) {
     const next = viewAddress(address, view);
-    if (`${location.pathname}${location.search}` !== next) history.replaceState(null, "", next);
-  } else if (location.pathname === address && closed !== null)
-    history.replaceState(null, "", closed);
+    if (`${herePath()}${hereSearch()}` !== next) moveTo(next, true);
+  } else if (herePath() === address && closed !== null) moveTo(closed, true);
 }
 
 /** A fold's document, read when it opens, in the view the switch shows. */
@@ -1404,7 +1450,7 @@ function FoldReading<K extends DocumentKind>(props: {
         return h(JsonView, { text: JSON.stringify(read, null, 2), address: document.address });
       const source = document.source(read);
       return source === null
-        ? h(Empty, { title: "This artefact holds no raw text of its own." })
+        ? h(Empty, { title: "This artifact holds no raw text of its own." })
         : h(SourceView, { text: source });
     },
     document.reads,
@@ -1425,13 +1471,13 @@ function heldView(held: FoldHeld, view: FoldView): ComponentChildren {
  * opens; it follows its fold's toggle, lets the address follow it, and keeps
  * the view the owner picks for the kind.
  */
-function FoldOpen<K extends DocumentKind>(props: ArtefactFoldProps<K>): ComponentChild {
+function FoldOpen<K extends DocumentKind>(props: ArtifactFoldProps<K>): ComponentChild {
   const views = viewsOf(props);
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(props.open);
   const [view, setView] = useState<FoldView>(
     () =>
-      (props.open ? viewAsked(location.search, views) : undefined) ??
+      (props.open ? viewAsked(hereSearch(), views) : undefined) ??
       keptView(props.kind, views) ??
       "read",
   );
@@ -1451,8 +1497,8 @@ function FoldOpen<K extends DocumentKind>(props: ArtefactFoldProps<K>): Componen
   const pick = (next: FoldView): void => {
     setView(next);
     keepView(props.kind, next);
-    if (props.address !== null && location.pathname === props.address)
-      history.replaceState(null, "", viewAddress(props.address, next));
+    if (props.address !== null && herePath() === props.address)
+      moveTo(viewAddress(props.address, next), true);
   };
   return h(
     "div",
@@ -1463,7 +1509,7 @@ function FoldOpen<K extends DocumentKind>(props: ArtefactFoldProps<K>): Componen
 
 /** What an open fold draws: its switch where it offers more than one view, then the view. */
 function foldContent<K extends DocumentKind>(
-  props: ArtefactFoldProps<K>,
+  props: ArtifactFoldProps<K>,
   views: readonly FoldView[],
   view: FoldView,
   pick: (view: FoldView) => void,
@@ -1484,7 +1530,7 @@ function foldContent<K extends DocumentKind>(
  * reads its document, nothing where it starts closed. A drawing of a page
  * without a browser (the tests') draws this in its place.
  */
-FoldOpen.firstPaint = <K extends DocumentKind>(props: ArtefactFoldProps<K>): ComponentChildren =>
+FoldOpen.firstPaint = <K extends DocumentKind>(props: ArtifactFoldProps<K>): ComponentChildren =>
   !props.open
     ? null
     : props.document !== undefined
@@ -1494,13 +1540,13 @@ FoldOpen.firstPaint = <K extends DocumentKind>(props: ArtefactFoldProps<K>): Com
         : props.held.read();
 
 /**
- * One fold of one artefact (J-164 S1): its facts in the head, and once open
+ * One fold of one artifact (J-164 S1): its facts in the head, and once open
  * its view, Read the default, Source its raw text with line numbers and
  * Copy, JSON its document with its address, switched by the chips in the
  * head or by `v`. Several folds open at once; the address follows the last
  * one opened. A fold that reads its own document reads it when it opens.
  */
-export function ArtefactFold<K extends DocumentKind>(props: ArtefactFoldProps<K>): ComponentChild {
+export function ArtifactFold<K extends DocumentKind>(props: ArtifactFoldProps<K>): ComponentChild {
   return h(
     "details",
     {
@@ -1659,7 +1705,7 @@ export function FilesLine(props: {
           "span",
           {
             class: "meta",
-            title: "greenline's own trees, .agents/, .claude/ and .greenline/, counted apart",
+            title: "greenline's own trees, .agents/ and .claude/, counted apart",
           },
           `and ${String(files.installed)} of greenline's own`,
         ),
@@ -2066,4 +2112,17 @@ function choiceTiles(
         )
       : null,
   );
+}
+
+/**
+ * A link to one of the app's pages, or its words alone in a static export
+ * that leaves the page out (J-256, ruling 9).
+ */
+export function HeldLink(props: {
+  readonly href: string;
+  readonly children?: ComponentChildren;
+}): ComponentChild {
+  return linkHeld(props.href) === null
+    ? h("span", null, props.children)
+    : h("a", { href: props.href }, props.children);
 }

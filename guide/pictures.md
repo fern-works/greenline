@@ -1,7 +1,7 @@
 # The pictures
 
 The agent explains with pictures as well as words, on three layers: a
-picture inside a reply, a durable picture kept in the repository, and the
+picture inside a reply, a durable picture kept with the records, and the
 atlas, the repository's map with a page per subsystem.
 
 ## In the reply
@@ -93,7 +93,7 @@ with `--replaces <name>`, and `greenline status` then names the first one
 as replaced (GL0609), yours to delete in the inspector; nothing is
 deleted for you. An anatomy figure keeps its page alone in the home: its
 build script and model are the change's record, copied into
-`.greenline/ledger/<id>/sources/<slug>/`. A
+`ledger/<id>/sources/<slug>/`. A
 fresh agent a picture skill starts is the skill's, not one of the change's
 steps, so the mode's count of fresh agents leaves it out, whatever the
 mode, quick and its one agent included, and the status line names it
@@ -116,9 +116,9 @@ A state chart the agent drew can be checked afterwards with the
 verify-formally start, which the agent offers after the chart; the check is
 no picture of its own.
 
-Every durable picture lives in `.greenline/visuals/`: a change's under its
-id, the map under `map/`, the atlas's pages and journeys under
-`subsystems/`, the project's diagram style guide `style-guide.md` with its
+Every durable picture lives in the visual home, `visuals/` in the records
+folder ([the records](./records.md)): a change's under its id, the map
+under `map/`, the atlas's pages and journeys under `subsystems/`, the project's diagram style guide `style-guide.md` with its
 manifest `style-guide.visual.json`, and the captures of a page you take from
 the inspector while no change is open under `interface/`. Beside each picture stands its manifest, `<slug>.visual.json`,
 with its title, its kind, the skill that made it, the change, the commit it
@@ -143,7 +143,7 @@ refuses one before the yes, an ask in words you never said, a fragment of
 your message, a question that asks for no picture, and a manifest naming a
 file its commit does not hold. The ask is your whole message asking for a
 lasting picture, or a whole sentence of it, as you said it. A picture keeps
-its bytes in the repository: one that loads a script, a font or an image
+its bytes with the records: one that loads a script, a font or an image
 from the web is named by status (GL0608). When the change closes, a
 picture takes the commit it closes at only where no file it covers changed
 since the picture's own commit; a picture whose files changed keeps its
@@ -192,12 +192,16 @@ for the map of the subsystems, and the explain start traces the answer from
 the code. For the first pages it proposes the candidate subsystems, from the
 tree, the entry points, the dependencies and the files that change most, or
 from the plan's modules on a new repository, and writes nothing until you
-pick. Each picked subsystem then gets a page with the files it covers and the
-commit it was read at, and one or more journeys through it, each a durable
-picture. `.greenline/visuals/atlas.json` is the index.
+pick. Each picked subsystem then gets a page with the files it covers and
+their content when it was read, and one or more journeys through it, each
+a durable picture. The atlas keeps one file for each page, under
+`visuals/atlas/`.
 
-When a change touches a page's files, the page drifts and status reports
-it. The close of that change refreshes it without asking: one fresh agent
+A page is current while the files it covers hold the content it names,
+whoever drew it and on whichever branch: a page another branch's records
+hold current for your tree is taken from there, saved here and not drawn
+again, and the status says so on its `reuse:` line. When a change touches
+a page's files, the page drifts and status reports it. The close of that change refreshes it without asking: one fresh agent
 re-reads only the files that changed and rewrites only the pages and
 journeys they touch, and the map when a page changed, up to three pages,
 its cost in the change's record. The change cannot be marked done until
@@ -221,9 +225,9 @@ change across two subsystems, twenty commits since the map was made, or a
 third of the pages drifting, so the agent can tell you the map is behind.
 
 The repository's own documents, its README and the pages under `docs/`,
-drift like atlas pages. Discovery lists them in
-`.greenline/visuals/documents.json`, each with the files it covers and
-whether you or the practice wrote it, and the status line counts those that
+drift like atlas pages. Discovery lists them under `visuals/documents/`,
+one file for each document, with the files it covers and whether you or
+the practice wrote it, and the status line counts those that
 drifted, such as `docs: 1 page drifting: README.md`. The close names a
 document its change made stale; a document you wrote is refreshed only on
 your ask.

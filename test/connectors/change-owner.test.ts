@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { call, gardenWorkspace, runs, stored, type GardenWorkspace } from "./garden-fixture.ts";
 import { run } from "./workspace.ts";
+import { recordsAt } from "../helpers/records.ts";
 
 /**
  * S7: a garden consultation binds to a change. A request opened with
@@ -29,17 +29,17 @@ function fresh(prefix: string): GardenWorkspace {
 
 /** A change record in the workspace's ledger, in a state. */
 function record(garden: GardenWorkspace, id: string, state: string): void {
-  mkdirSync(join(garden.root, ".greenline/ledger"), { recursive: true });
+  mkdirSync(recordsAt(garden.root, "ledger"), { recursive: true });
   const next = state === "stopped" ? 'next: "build: go on"\n' : "";
   writeFileSync(
-    join(garden.root, `.greenline/ledger/${id}.md`),
+    recordsAt(garden.root, `ledger/${id}.md`),
     `---\nmode: quick\nchoice: accepted\nwhy: "the login form"\nstate: ${state}\n${next}---\n`,
   );
 }
 
 /** The collection files a workspace holds. */
 function listed(garden: GardenWorkspace): readonly string[] {
-  const directory = join(garden.root, ".greenline/ledger/receipts");
+  const directory = recordsAt(garden.root, "ledger/receipts");
   return existsSync(directory) ? readdirSync(directory) : [];
 }
 
@@ -64,10 +64,7 @@ describe("a request a change owns", () => {
     expect(request.owner).toEqual({ kind: "change", change: CHANGE });
     expect(request.binding).toEqual({ state: "publication", origin: ENDPOINT, snapshot: A });
     expect(request.receipts[0]).toMatchObject({ outcome: "received", roots: ["."] });
-    const file = readFileSync(
-      join(garden.root, `.greenline/ledger/receipts/${request.id}.json`),
-      "utf8",
-    );
+    const file = readFileSync(recordsAt(garden.root, `ledger/receipts/${request.id}.json`), "utf8");
     expect(file).not.toContain("Synthetic text");
   });
 
@@ -82,6 +79,17 @@ describe("a request a change owns", () => {
     const request = stored(garden, handle);
     expect(request.owner).toEqual({ kind: "change", change: CHANGE });
     expect(request.receipts.map((entry) => entry.operation)).toEqual(["snapshot", "read"]);
+  });
+
+  it("J-250 S1 a request takes the change a unique prefix of its id names", async () => {
+    const garden = fresh("prefix");
+    record(garden, CHANGE, "open");
+    const owned = await call(garden, ["snapshot", "--change", CHANGE.slice(0, -2)]);
+    expect(owned.code).toBe(0);
+    expect(stored(garden, owned.reply.request ?? "").owner).toEqual({
+      kind: "change",
+      change: CHANGE,
+    });
   });
 
   it("S7 a request a change owns takes its roots from the call, and the repository root when it names none", async () => {
@@ -102,13 +110,14 @@ describe("a request a change owns", () => {
       "an earlier ledger file that is not a change",
       "README",
       undefined,
-      "no change record 'README'",
+      // No change's id begins with it, so the prefix is refused (J-250, ruling 18).
+      "'README' begins no change's id in the records folder",
     ],
   ])("S7 refuses %s, running nothing and writing nothing", async (_, id, state, message) => {
     const garden = fresh("refused");
     if (state === "broken") {
-      mkdirSync(join(garden.root, ".greenline/ledger"), { recursive: true });
-      writeFileSync(join(garden.root, `.greenline/ledger/${CHANGE}.md`), "no front matter\n");
+      mkdirSync(recordsAt(garden.root, "ledger"), { recursive: true });
+      writeFileSync(recordsAt(garden.root, `ledger/${CHANGE}.md`), "no front matter\n");
     } else if (state !== undefined) record(garden, CHANGE, state);
     const refused = await call(garden, ["snapshot", "--change", id]);
     expect(refused.code).toBe(1);
@@ -250,8 +259,8 @@ describe("a collection of another owner or version", () => {
       receipts: [],
       advisories: [],
     };
-    mkdirSync(join(garden.root, ".greenline/ledger/receipts"), { recursive: true });
-    const file = join(garden.root, `.greenline/ledger/receipts/${id}.json`);
+    mkdirSync(recordsAt(garden.root, "ledger/receipts"), { recursive: true });
+    const file = recordsAt(garden.root, `ledger/receipts/${id}.json`);
     writeFileSync(file, `${JSON.stringify(earlier, null, 2)}\n`);
     const continued = await call(garden, ["read", "--request", id, "--id", "example-rule"]);
     expect(continued.code).toBe(1);

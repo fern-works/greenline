@@ -5,7 +5,7 @@ import { parseManifest } from "../../src/core/manifest.ts";
 describe("guidance configuration leaves the manifest", () => {
   it("refuses a manifest that still declares guidance in any form, with no converter (D-20)", () => {
     const base = {
-      schemaVersion: 6,
+      format: 1,
       targets: ["codex"],
       skills: { include: [], exclude: [] },
     };

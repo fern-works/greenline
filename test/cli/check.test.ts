@@ -12,16 +12,17 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ok } from "../../src/commons/result.ts";
 import { ContractParseFailed } from "../../src/core/contract.ts";
 import { parseFacts, type CheckFacts } from "../../src/core/facts.ts";
 import { runCheckCli, type CheckEnvironment } from "../../src/shell/cli/check.ts";
-import { workingTreeId } from "../../src/shell/code-tree.ts";
+import { practiceFiles, workingTreeId } from "../../src/shell/code-tree.ts";
 import { listFilesRecursive } from "../../src/shell/fs/walk.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, recordsOf, saveUnchecked, recordsAt, local } from "../helpers/records.ts";
+import { join } from "node:path";
 
 const installation = fixtureInstallation();
 const node = process.execPath;
@@ -54,7 +55,7 @@ function workspace(
   const outside = mkdtempSync(join(tmpdir(), "check-terminal-"));
   cleanup.push(root, outside);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
@@ -62,10 +63,10 @@ function workspace(
   writeFileSync(join(root, "a.txt"), "a\n");
   git("add", "a.txt");
   git("commit", "--quiet", "-m", "one");
-  mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
-  writeFileSync(join(root, ".greenline", "ledger", "README.md"), "# The ledger\n");
+  mkdirSync(recordsAt(root, "ledger"), { recursive: true });
+  writeFileSync(recordsAt(root, "ledger", "README.md"), "# The ledger\n");
   for (const [id, text] of Object.entries(records))
-    writeFileSync(join(root, ".greenline", "ledger", `${id}.md`), text);
+    writeFileSync(recordsAt(root, "ledger", `${id}.md`), text);
   return { root, git, terminal: join(outside, "terminal.log") };
 }
 
@@ -75,6 +76,9 @@ async function check(
   overrides: Partial<CheckEnvironment> = {},
 ): Promise<{ readonly code: number; readonly err: string; readonly out: string }> {
   const writer = new RecordingWriter();
+  // A test that wrote the settings again takes back the pair the records folder was built under.
+  if (existsSync(join(space.root, ".git")) && existsSync(join(space.root, ".greenline.json")))
+    recordsOf(space.root);
   const terminal = openSync(space.terminal, "a");
   try {
     const code = await runCheckCli(argv, writer.writer, {
@@ -91,7 +95,7 @@ async function check(
 }
 
 function factsOf(root: string, change: string): readonly CheckFacts[] {
-  const folder = join(root, ".greenline", "ledger", change, "checks");
+  const folder = recordsAt(root, "ledger", change, "checks");
   return readdirSync(folder)
     .sort()
     .map((name) => {
@@ -125,28 +129,32 @@ describe("greenline check runs the command", () => {
       startedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       commit: space.git("rev-parse", "HEAD"),
       tree: tree.kind === "tree" ? tree.id : "unknown",
+      // The key of the practice files the tree left out (J-292, ruling 3).
+      practice: practiceFiles(space.root).key,
       installation: installation.revision,
       outcome: { kind: "exited", code: 3 },
       durationMs: expect.any(Number),
     });
     expect(result.err).toMatch(
-      /^greenline check: exit 3; facts in \.greenline\/ledger\/2026-10-04-fix\/checks\/\d{8}T\d{9}Z-[0-9a-f]{6}\.json\n$/,
+      /^greenline check: exit 3; facts in ledger\/2026-10-04-fix\/checks\/\d{8}T\d{9}Z-[0-9a-f]{6}\.json\n$/,
     );
   });
 
-  it("S4 a secret the command prints reaches the terminal and no file under .greenline", async () => {
+  it("J-250 S1 a secret the command prints reaches the terminal and no file of the store's local folder or the records folder", async () => {
     const space = workspace();
     const script =
       "const t = ['sec', 'ret-', '7f3a91'].join(''); console.log(t); console.error(t);";
     expect((await check(space, ["--", node, "-e", script])).code).toBe(0);
     expect(readFileSync(space.terminal, "utf8")).toBe("secret-7f3a91\nsecret-7f3a91\n");
-    const greenline = join(space.root, ".greenline");
-    const files = listFilesRecursive(greenline);
+    const folders = [local(space.root, "local"), recordsOf(space.root)].filter((folder) =>
+      existsSync(folder),
+    );
+    const files = folders.flatMap((folder) =>
+      listFilesRecursive(folder).map((file) => join(folder, file)),
+    );
     expect(files.some((file) => file.includes("checks/"))).toBe(true);
     for (const file of files)
-      expect([file, readFileSync(join(greenline, file), "utf8").includes("secret-7f3a91")]).toEqual(
-        [file, false],
-      );
+      expect([file, readFileSync(file, "utf8").includes("secret-7f3a91")]).toEqual([file, false]);
   });
 
   it("S4 two runs never share a facts file", async () => {
@@ -164,7 +172,7 @@ describe("greenline check runs the command", () => {
     });
     expect((await check(space, ["--", node, "-e", ""])).code).toBe(0);
     expect(factsOf(space.root, "2026-10-04-fix")).toHaveLength(1);
-    expect(existsSync(join(space.root, ".greenline", "ledger", "2026-10-01-old"))).toBe(false);
+    expect(existsSync(recordsAt(space.root, "ledger", "2026-10-01-old"))).toBe(false);
   });
 
   it("S4 --change names any change, a finished one included", async () => {
@@ -224,7 +232,7 @@ describe("greenline check runs the command", () => {
       out: "",
     });
     expect(existsSync(join(space.root, "ran"))).toBe(false);
-    expect(existsSync(join(space.root, ".greenline", "ledger", "2026-10-04-fix"))).toBe(false);
+    expect(existsSync(recordsAt(space.root, "ledger", "2026-10-04-fix"))).toBe(false);
   });
 
   it("S4 help needs no installation and runs nothing", async () => {
@@ -243,6 +251,8 @@ describe("greenline check runs the command", () => {
 
   it("J-84 S1 a merged-result check run after the merge's commit names the merge, and one run on the staged merge names the commit before it", async () => {
     const space = workspace();
+    // The record saved on the base's twin, so the base holds it when the feature's twin is cut (J-249, ruling 13).
+    saveUnchecked(space.root);
     const base = space.git("rev-parse", "--abbrev-ref", "HEAD");
     space.git("checkout", "--quiet", "-b", "feature");
     writeFileSync(join(space.root, "b.txt"), "b\n");
@@ -274,9 +284,9 @@ describe("J-135 S2 a run of the interface check carries its name", () => {
       "2026-10-04-fix": record("open", ['interface: "yes, app"']),
     });
     writeFileSync(
-      join(space.root, ".greenline", "manifest.json"),
+      join(space.root, ".greenline.json"),
       JSON.stringify({
-        schemaVersion: 6,
+        format: 1,
         targets: ["claude-code"],
         checks: [],
         interface: {
@@ -315,13 +325,15 @@ describe("greenline check runs a declared check in the directory it is declared 
   ): Workspace {
     const space = workspace();
     writeFileSync(
-      join(space.root, ".greenline", "manifest.json"),
+      join(space.root, ".greenline.json"),
       JSON.stringify({
-        schemaVersion: 6,
+        format: 1,
         targets: ["claude-code"],
         checks: checks.map((entry) => ({ ...entry, command: `${node} probe.js` })),
       }),
     );
+    // The settings written again take back the pair the records folder was built under.
+    recordsOf(space.root);
     for (const dir of [".", ...checks.map((entry) => entry.dir)]) {
       mkdirSync(join(space.root, dir), { recursive: true });
       writeFileSync(join(space.root, dir, "probe.js"), "require('fs').writeFileSync('ran', '')\n");
@@ -361,9 +373,7 @@ describe("greenline check runs a declared check in the directory it is declared 
     expect(refused.err).toBe(
       `greenline check: '${node} probe.js' is declared as 'web' in apps/web and 'api' in apps/api; run greenline check from the directory of the one this run is, which runs it there\n`,
     );
-    expect(existsSync(join(space.root, ".greenline", "ledger", "2026-10-04-fix", "checks"))).toBe(
-      false,
-    );
+    expect(existsSync(recordsAt(space.root, "ledger", "2026-10-04-fix", "checks"))).toBe(false);
     const api = await check(space, ["--", node, "probe.js"], {
       cwd: join(space.root, "apps", "api"),
     });
@@ -379,9 +389,9 @@ describe("greenline check runs a declared check in the directory it is declared 
   it("J-98 S1 refuses a declared check whose directory does not stand, running nothing", async () => {
     const space = workspace();
     writeFileSync(
-      join(space.root, ".greenline", "manifest.json"),
+      join(space.root, ".greenline.json"),
       JSON.stringify({
-        schemaVersion: 6,
+        format: 1,
         targets: ["claude-code"],
         checks: [{ name: "web", command: `${node} probe.js`, dir: "apps/web" }],
       }),
@@ -389,7 +399,7 @@ describe("greenline check runs a declared check in the directory it is declared 
     const result = await check(space, ["--", node, "probe.js"]);
     expect(result.code).toBe(2);
     expect(result.err).toBe(
-      "greenline check: the declared check 'web' runs in apps/web, which is no directory of the repository; correct the declaration in .greenline/manifest.json\n",
+      "greenline check: the declared check 'web' runs in apps/web, which is no directory of the repository; correct the declaration in .greenline.json\n",
     );
   });
 });
@@ -405,7 +415,7 @@ describe("greenline check refuses, runs nothing and writes no facts", () => {
     expect(result).toEqual({ code: 2, err: `greenline check: ${message}\n`, out: "" });
     expect(existsSync(join(space.root, "ran"))).toBe(false);
     expect(
-      readdirSync(join(space.root, ".greenline", "ledger")).filter((name) => !name.endsWith(".md")),
+      readdirSync(recordsAt(space.root, "ledger")).filter((name) => !name.endsWith(".md")),
     ).toEqual([]);
   }
 
@@ -422,7 +432,7 @@ describe("greenline check refuses, runs nothing and writes no facts", () => {
     await refusedWith(
       workspace(),
       ["--change", "2026-10-04-other", ...marking],
-      "no change record '2026-10-04-other' in .greenline/ledger/",
+      "no change record '2026-10-04-other' in ledger/",
     );
   });
 
@@ -522,10 +532,7 @@ describe("greenline check refuses, runs nothing and writes no facts", () => {
 describe("greenline check fails without running", () => {
   it("S4 facts that cannot be written stop the run before the command starts", async () => {
     const space = workspace();
-    writeFileSync(
-      join(space.root, ".greenline", "ledger", "2026-10-04-fix"),
-      "a file, not a folder\n",
-    );
+    writeFileSync(recordsAt(space.root, "ledger", "2026-10-04-fix"), "a file, not a folder\n");
     const result = await check(space, marking);
     expect(result.code).toBe(1);
     expect(result.err).toMatch(
@@ -552,13 +559,13 @@ describe("greenline check fails without running", () => {
   it("J-84 S2 a facts file already standing is never written over: nothing runs, and the fact is kept", async () => {
     const space = workspace();
     await check(space, ["--", node, "-e", ""]);
-    const folder = join(space.root, ".greenline", "ledger", "2026-10-04-fix", "checks");
+    const folder = recordsAt(space.root, "ledger", "2026-10-04-fix", "checks");
     const [standing] = readdirSync(folder);
     const before = readFileSync(join(folder, standing ?? ""), "utf8");
     const result = await check(space, marking, { factsFile: () => standing ?? "" });
     expect(result.code).toBe(1);
     expect(result.err).toBe(
-      `greenline check: the facts file .greenline/ledger/2026-10-04-fix/checks/${standing ?? ""} already stands, and a recorded fact is never written over, so nothing ran; run the check again\n`,
+      `greenline check: the facts file ledger/2026-10-04-fix/checks/${standing ?? ""} already stands, and a recorded fact is never written over, so nothing ran; run the check again\n`,
     );
     expect(readFileSync(join(folder, standing ?? ""), "utf8")).toBe(before);
     expect(existsSync(join(space.root, "ran"))).toBe(false);
@@ -578,7 +585,7 @@ describe("greenline check -- <command> reads the step from the record", () => {
     // Quick runs plan inline, so the first run step not yet written after frame is plan.
     expect(recorded(space)).toEqual(["plan"]);
     expect(result.err).toMatch(
-      /^greenline check: exit 0; facts in \.greenline\/ledger\/2026-10-04-fix\/checks\/\S+\.json; step plan, read from the record\n$/,
+      /^greenline check: exit 0; facts in ledger\/2026-10-04-fix\/checks\/\S+\.json; step plan, read from the record\n$/,
     );
   });
 
@@ -636,7 +643,7 @@ describe("greenline check keeps the facts it recorded", () => {
     await check(space, ["--", node, "-e", ""]);
     await check(space, ["--", node, "-e", "process.exit(1)"]);
     await check(space, ["--", node, "-e", ""]);
-    const folder = join(space.root, ".greenline", "ledger", "2026-10-04-fix", "checks");
+    const folder = recordsAt(space.root, "ledger", "2026-10-04-fix", "checks");
     const names = readdirSync(folder).sort();
     const facts = factsOf(space.root, "2026-10-04-fix");
     expect(facts.map((each) => each.previous)).toEqual([undefined, names[0], names[1]]);
@@ -645,7 +652,7 @@ describe("greenline check keeps the facts it recorded", () => {
   it("J-84 S2 a rerun of the same command gets a new facts file, the earlier one kept as it was", async () => {
     const space = workspace();
     await check(space, ["--", node, "-e", "process.exit(1)"]);
-    const folder = join(space.root, ".greenline", "ledger", "2026-10-04-fix", "checks");
+    const folder = recordsAt(space.root, "ledger", "2026-10-04-fix", "checks");
     const [first] = readdirSync(folder);
     const before = readFileSync(join(folder, first ?? ""), "utf8");
     expect((await check(space, ["--", node, "-e", "process.exit(1)"])).code).toBe(1);
@@ -657,16 +664,14 @@ describe("greenline check keeps the facts it recorded", () => {
 describe("greenline check --probe marks a probe recorded by mistake", () => {
   async function recorded(space: Workspace): Promise<string> {
     await check(space, ["--", node, "-e", "process.exit(1)"]);
-    const [name] = readdirSync(
-      join(space.root, ".greenline", "ledger", "2026-10-04-fix", "checks"),
-    );
+    const [name] = readdirSync(recordsAt(space.root, "ledger", "2026-10-04-fix", "checks"));
     return name ?? "";
   }
 
   it("J-84 S2 marks the named fact a probe, by its name or its path, every other fact kept, and runs nothing", async () => {
     const space = workspace();
     const name = await recorded(space);
-    const path = `.greenline/ledger/2026-10-04-fix/checks/${name}`;
+    const path = `ledger/2026-10-04-fix/checks/${name}`;
     const [before] = factsOf(space.root, "2026-10-04-fix");
     const result = await check(space, ["--change", "2026-10-04-fix", "--probe", path]);
     expect(result).toEqual({
@@ -688,7 +693,7 @@ describe("greenline check --probe marks a probe recorded by mistake", () => {
     const space = workspace();
     const name = await recorded(space);
     mkdirSync(join(space.root, "deep", "inside"), { recursive: true });
-    const path = `.greenline/ledger/2026-10-04-fix/checks/${name}`;
+    const path = `ledger/2026-10-04-fix/checks/${name}`;
     const result = await check(space, ["--probe", path], {
       cwd: join(space.root, "deep", "inside"),
     });
@@ -700,7 +705,7 @@ describe("greenline check --probe marks a probe recorded by mistake", () => {
     const space = workspace();
     const marker = [
       "const fs = require('fs');",
-      "const dir = '.greenline/ledger/2026-10-04-fix/checks';",
+      `const dir = ${JSON.stringify(join(recordsOf(space.root), "ledger/2026-10-04-fix/checks"))};`,
       "const file = dir + '/' + fs.readdirSync(dir)[0];",
       "const facts = JSON.parse(fs.readFileSync(file, 'utf8'));",
       "fs.writeFileSync(file, JSON.stringify({ ...facts, probe: true }));",
@@ -724,11 +729,11 @@ describe("greenline check --probe marks a probe recorded by mistake", () => {
       "--change",
       "2026-10-03-other",
       "--probe",
-      `.greenline/ledger/2026-10-04-fix/checks/${name}`,
+      `ledger/2026-10-04-fix/checks/${name}`,
     ]);
     expect(elsewhere).toEqual({
       code: 2,
-      err: `greenline check: no facts file '.greenline/ledger/2026-10-04-fix/checks/${name}' among the checks of '2026-10-03-other'\n`,
+      err: `greenline check: no facts file 'ledger/2026-10-04-fix/checks/${name}' among the checks of '2026-10-03-other'\n`,
       out: "",
     });
     expect((await check(space, ["--probe", "20261004T120000000Z-ffffff.json"])).code).toBe(2);
@@ -780,7 +785,7 @@ describe("greenline check --round runs a fresh agent's check in its scratch fold
       environment: { ...process.env, TMPDIR: "/host/tmp", TMP: "/host/tmp", TEMP: "/host/tmp" },
     });
     expect(result.code).toBe(0);
-    const scratch = join(space.root, ".greenline", "tmp", "2026-10-04-fix", "review-2");
+    const scratch = local(space.root, "work", "2026-10-04-fix", "review-2");
     const told: unknown = JSON.parse(readFileSync(join(space.root, "told"), "utf8"));
     // TMPDIR, TMP, TEMP, and the temporary directory node reads from them.
     expect(told).toEqual([scratch, scratch, scratch, scratch]);
@@ -795,7 +800,7 @@ describe("greenline check --round runs a fresh agent's check in its scratch fold
     });
     const told: unknown = JSON.parse(readFileSync(join(space.root, "told"), "utf8"));
     expect(Array.isArray(told) ? told[0] : told).toBe("/host/tmp");
-    expect(existsSync(join(space.root, ".greenline", "tmp"))).toBe(false);
+    expect(existsSync(local(space.root, "work"))).toBe(false);
   });
 
   it("J-89 S3 refuses a --round without its --step, one that is no number, and one no fresh agent of the record's mode takes, running nothing", async () => {
@@ -818,16 +823,14 @@ describe("greenline check --round runs a fresh agent's check in its scratch fold
       "greenline check: review under careful gives 2 agents, so --round is 1 to 2\n",
     );
     expect(existsSync(join(space.root, "ran"))).toBe(false);
-    expect(existsSync(join(space.root, ".greenline", "ledger", "2026-10-04-fix", "checks"))).toBe(
-      false,
-    );
-    expect(existsSync(join(space.root, ".greenline", "tmp"))).toBe(false);
+    expect(existsSync(recordsAt(space.root, "ledger", "2026-10-04-fix", "checks"))).toBe(false);
+    expect(existsSync(local(space.root, "work"))).toBe(false);
   });
 
   it("J-89 S3 the help names --round and the scratch folder it sets TMPDIR to", async () => {
     const text = (await check(workspace(), ["--help"])).out.replace(/\s+/g, " ");
     expect(text).toContain("--round <n>");
     expect(text).toContain("TMPDIR");
-    expect(text).toContain(".greenline/tmp/<id>/<step>-<n>/");
+    expect(text).toContain("<step>-<n>/ in the change's working folder");
   });
 });

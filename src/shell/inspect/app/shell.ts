@@ -1,4 +1,5 @@
 import { h, type ComponentChild } from "preact";
+import { herePath, hereSearch, isStatic, linkHeld, moveTo, shownAt } from "./location.ts";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type {
   AtlasDocument,
@@ -10,10 +11,10 @@ import type {
   RosterDocument,
 } from "../../../core/inspector/documents.ts";
 import { placeOf, pathOf, viewOf, VIEWS, type Place, type ViewName } from "./addresses.ts";
-import { FootBar, LiveDot, PlaceLinks, placesShown } from "./bar.ts";
+import { ExportedDot, FootBar, LiveDot, PictureDot, PlaceLinks, placesShown } from "./bar.ts";
 import { CatalogueView } from "./catalogue.ts";
 import { answering, post, readDocument } from "./client.ts";
-import { commandFor, KEYS, type KeyCommand } from "./keys.ts";
+import { commandFor, keysShown, type KeyCommand } from "./keys.ts";
 import {
   matchEntries,
   paletteEntries,
@@ -29,6 +30,7 @@ import {
   NamesProvider,
   nextView,
   NotFound,
+  NotHeld,
   ReadAgain,
   useDocument,
   type FoldView,
@@ -45,6 +47,9 @@ import { LitPlace, PlaceView, SavedContext } from "./views.ts";
  * print. The open page reads the repository again on Reload, on `r` and
  * when the window regains focus.
  */
+
+/** The base an app path is read against, which a page opened from a folder, whose origin is opaque, cannot give. */
+const APP_BASE = "http://app.invalid";
 
 /** Today's page kept its records behind hash anchors; an address of that form now names no page. */
 const OLD_ANCHOR =
@@ -88,6 +93,10 @@ function parentOf(place: Place): Place | undefined {
       return { page: "plans" };
     case "discussion":
       return { page: "discussions" };
+    case "bindings":
+      return place.change === undefined ? undefined : { page: "bindings" };
+    case "people":
+      return { page: "now" };
     case "subsystem":
     case "document":
       return { page: "atlas", tab: "subsystems" };
@@ -312,7 +321,7 @@ function Keys(props: { readonly close: () => void }): ComponentChild {
         h(
           "tbody",
           null,
-          KEYS.map((entry) =>
+          keysShown().map((entry) =>
             h("tr", null, h("td", null, h("kbd", null, entry.keys)), h("td", null, entry.does)),
           ),
         ),
@@ -328,11 +337,13 @@ function Keys(props: { readonly close: () => void }): ComponentChild {
 
 /** The app: the bar, the page the address shows, the palette and the keys. */
 export function App(): ComponentChild {
-  const [place, setPlace] = useState<Place | undefined>(placeOf(location.pathname));
+  // Every placement goes through shownAt: a static export draws only the words for an address it does not hold.
+  const [shown, setShown] = useState(shownAt(herePath()));
+  const place = shown.held ? shown.place : undefined;
   const [generation, setGeneration] = useState(0);
   const [readAt, setReadAt] = useState(new Date());
   const [notice, setNotice] = useState(
-    OLD_ANCHOR.test(location.hash)
+    !isStatic() && OLD_ANCHOR.test(location.hash)
       ? `The address ${location.hash} names no page: the inspector's addresses are paths now, such as /changes/<id>.`
       : "",
   );
@@ -345,6 +356,8 @@ export function App(): ComponentChild {
   const afterG = useRef(false);
   // Interface stands where the manifest names the workspace's interface roots; a read that fails keeps it.
   const facing = useDocument("/api/interface", "interface");
+  // The picture's age beside the page's own (J-256, ruling 14), read again with every reading.
+  const picture = useDocument("/api/picture", "picture-age");
   const hasApp =
     facing.state === "ready"
       ? facing.document.pages.available
@@ -353,8 +366,10 @@ export function App(): ComponentChild {
         : undefined;
 
   const go = (path: string): void => {
-    if (path !== `${location.pathname}${location.search}`) history.pushState(null, "", path);
-    setPlace(placeOf(new URL(path, location.origin).pathname));
+    // A static export goes nowhere it does not hold, so the address and the page never part.
+    if (linkHeld(path) === null) return;
+    if (path !== `${herePath()}${hereSearch()}`) moveTo(path);
+    setShown(shownAt(new URL(path, APP_BASE).pathname));
     setNotice("");
     setLit(null);
   };
@@ -466,7 +481,7 @@ export function App(): ComponentChild {
   useEffect(() => {
     applyTheme(storedTheme());
     const onPop = (): void => {
-      setPlace(placeOf(location.pathname));
+      setShown(shownAt(herePath()));
       setLit(null);
     };
     const onClick = (event: MouseEvent): void => {
@@ -489,20 +504,25 @@ export function App(): ComponentChild {
         !href.startsWith("/")
       )
         return;
-      const url = new URL(href, location.origin);
+      const url = new URL(href, APP_BASE);
       if (placeOf(url.pathname) === undefined) return;
       event.preventDefault();
+      // A link in rendered prose can name a page a static export leaves out; it goes nowhere.
+      if (linkHeld(url.pathname) === null) return;
       go(url.pathname);
     };
     const onFocus = (): void => reload();
     // The read age moves on while the page stands open.
     const tick = setInterval(() => setNow(new Date()), 30_000);
     window.addEventListener("popstate", onPop);
+    // A static export keeps its address after `#`, which a link or the history moves (J-256, ruling 9).
+    if (isStatic()) window.addEventListener("hashchange", onPop);
     document.addEventListener("click", onClick);
     window.addEventListener("focus", onFocus);
     return () => {
       clearInterval(tick);
       window.removeEventListener("popstate", onPop);
+      window.removeEventListener("hashchange", onPop);
       document.removeEventListener("click", onClick);
       window.removeEventListener("focus", onFocus);
     };
@@ -600,7 +620,10 @@ export function App(): ComponentChild {
                   },
                   h(Icon, { name: "theme" }),
                 ),
-                h(LiveDot, { live, readAt }),
+                isStatic() ? h(ExportedDot, null) : h(LiveDot, { live, readAt }),
+                picture.state === "ready"
+                  ? h(PictureDot, { picture: picture.document.picture, at: now })
+                  : null,
               ),
             ),
           ),
@@ -611,18 +634,22 @@ export function App(): ComponentChild {
             h(
               LitPlace.Provider,
               { value: setLit },
-              place === undefined
-                ? h(NotFound, { path: location.pathname })
-                : place.page === "catalogue"
-                  ? h(CatalogueView, null)
-                  : h(PlaceView, { place }),
+              !shown.held
+                ? h(NotHeld, { path: shown.path })
+                : place === undefined
+                  ? h(NotFound, { path: herePath() })
+                  : place.page === "catalogue"
+                    ? h(CatalogueView, null)
+                    : h(PlaceView, { place }),
             ),
           ),
           h(FootBar, { places, current }),
           h(
             "footer",
             { class: "foot" },
-            "A local page: it reads this repository and contacts no service. It writes only the saves you make here.",
+            isStatic()
+              ? "A static export of this checkout's twin as last saved, the records with their owner's yes: read only, it saves nothing and reads no server."
+              : "A local page: it reads this repository and contacts no service. It writes only the saves you make here.",
           ),
           overlay === "palette"
             ? h(Palette, {

@@ -33,9 +33,9 @@ it.each(["include", "exclude"])(
     try {
       expect(runCli(["init", "--yes"], new RecordingWriter().writer, "test", env)).toBe(0);
       writeFileSync(
-        join(root, ".greenline/manifest.json"),
+        join(root, ".greenline.json"),
         JSON.stringify({
-          schemaVersion: 6,
+          format: 1,
           targets: ["codex", "claude-code"],
           skills: { [field]: ["grilling", "griling", "GRILLING"] },
         }),
@@ -52,13 +52,13 @@ it.each(["include", "exclude"])(
           {
             code: "GL0102",
             severity: "error",
-            path: ".greenline/manifest.json",
+            path: ".greenline.json",
             message: `skills.${field}[1]: Unknown skill 'griling'; see the installed skill list in AGENTS.md.`,
           },
           {
             code: "GL0102",
             severity: "error",
-            path: ".greenline/manifest.json",
+            path: ".greenline.json",
             message: `skills.${field}[2]: Unknown skill 'GRILLING'; see the installed skill list in AGENTS.md.`,
           },
         ],
@@ -95,9 +95,9 @@ it("D11 status accepts extra names in both lists even when those methods are not
     expect(runCli(["init", "--yes"], new RecordingWriter().writer, "test", env)).toBe(0);
     expect(existsSync(join(root, ".agents/skills/architecture-map/SKILL.md"))).toBe(false);
     writeFileSync(
-      join(root, ".greenline/manifest.json"),
+      join(root, ".greenline.json"),
       JSON.stringify({
-        schemaVersion: 6,
+        format: 1,
         targets: ["codex", "claude-code"],
         skills: { include: ["architecture-map"], exclude: ["architecture-map"] },
       }),
@@ -119,9 +119,9 @@ it("D11 roster-less status reports unavailable installation without guessing ski
   try {
     expect(runCli(["init", "--yes"], new RecordingWriter().writer, "test", env)).toBe(0);
     writeFileSync(
-      join(root, ".greenline/manifest.json"),
+      join(root, ".greenline.json"),
       JSON.stringify({
-        schemaVersion: 6,
+        format: 1,
         targets: ["codex", "claude-code"],
         skills: { include: ["griling"] },
       }),

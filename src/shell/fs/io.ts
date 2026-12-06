@@ -39,13 +39,35 @@ export function atomicWriteFile(
   content: string,
   executable = false,
 ): Result<void, AtomicWriteFailed> {
+  return replaceThrough(path, content, executable, true);
+}
+
+/**
+ * Replace a file's content through a temporary file and a rename, as
+ * `atomicWriteFile` does, with no fsync: for a derived file or a note that a
+ * crash may lose, since its readers rebuild or recover what it held (J-252,
+ * ruling 10: each fsync costs a commit's hook about 3 ms).
+ * @param path the file
+ * @param content its new content
+ * @returns ok, or why the write failed
+ */
+export function replaceFile(path: string, content: string): Result<void, AtomicWriteFailed> {
+  return replaceThrough(path, content, false, false);
+}
+
+function replaceThrough(
+  path: string,
+  content: string,
+  executable: boolean,
+  durable: boolean,
+): Result<void, AtomicWriteFailed> {
   const tempPath = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
   try {
     mkdirSync(dirname(path), { recursive: true });
     const fd = openSync(tempPath, "w");
     try {
       writeSync(fd, content, null, "utf8");
-      fsyncSync(fd);
+      if (durable) fsyncSync(fd);
     } finally {
       closeSync(fd);
     }

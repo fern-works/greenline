@@ -1,19 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  HOOKS_ON,
-  MANIFEST_SCHEMA_VERSION,
-  NO_PROCEED,
-  type Manifest,
-} from "../../src/core/manifest.ts";
+import { HOOKS_ON, SETTINGS_FORMAT, NO_PROCEED, type Manifest } from "../../src/core/manifest.ts";
 import { noteSeen, proposalLines } from "../../src/shell/habits-owed.ts";
 import { compileInstallation } from "../../src/shell/installation.ts";
+import { gitWorkspace, recordsAt } from "../helpers/records.ts";
 
 /**
  * The invariants start's floor in a workspace (J-195 S1): the list the
- * start writes, `.greenline/ledger/<id>/invariants.md`, read by the
+ * start writes, `ledger/<id>/invariants.md`, read by the
  * situation line from the session that wrote it before a change opens,
  * each entry on a public contract or a security boundary a floor seen.
  */
@@ -23,7 +18,7 @@ if (compiled._tag !== "ok") throw new Error("the corpus does not compile");
 const installation = compiled.value;
 
 const MANIFEST: Manifest = {
-  schemaVersion: MANIFEST_SCHEMA_VERSION,
+  format: SETTINGS_FORMAT,
   targets: ["codex", "claude-code"],
   skills: { exclude: [], include: [] },
   connectors: {},
@@ -40,11 +35,11 @@ afterEach(() => {
 });
 
 function workspace(boundary: string): string {
-  const root = mkdtempSync(join(tmpdir(), "greenline-invariants-"));
+  const root = gitWorkspace("greenline-invariants-");
   roots.push(root);
-  mkdirSync(join(root, ".greenline", "ledger", ID), { recursive: true });
+  mkdirSync(recordsAt(root, "ledger", ID), { recursive: true });
   writeFileSync(
-    join(root, ".greenline", "ledger", ID, "invariants.md"),
+    recordsAt(root, "ledger", ID, "invariants.md"),
     [
       "| Invariant | Relied on at | Door | Boundary |",
       "| --- | --- | --- | --- |",
@@ -58,7 +53,7 @@ function workspace(boundary: string): string {
 describe("J-195 S1 the invariants list raises a floor on the situation line", () => {
   it("names the entry on a public contract as a floor seen, from the list the session wrote", () => {
     const root = workspace("public contract");
-    noteSeen(root, "session-1", [`.greenline/ledger/${ID}/invariants.md`]);
+    noteSeen(root, "session-1", [`ledger/${ID}/invariants.md`]);
     const { situation } = proposalLines({
       root,
       installation,
@@ -73,7 +68,7 @@ describe("J-195 S1 the invariants list raises a floor on the situation line", ()
 
   it("raises none for an entry on no such boundary, nor for a list the session never saw", () => {
     const plain = workspace("none");
-    noteSeen(plain, "session-1", [`.greenline/ledger/${ID}/invariants.md`]);
+    noteSeen(plain, "session-1", [`ledger/${ID}/invariants.md`]);
     expect(
       proposalLines({
         root: plain,
@@ -113,13 +108,13 @@ describe("J-226 S1 the situation line names a floor seen that the acting change'
 
   function opened(floors: string): string {
     const root = workspace("public contract");
-    writeFileSync(join(root, ".greenline", "ledger", `${ID}.md`), open(floors));
+    writeFileSync(recordsAt(root, "ledger", `${ID}.md`), open(floors));
     return root;
   }
 
   it("names the invariant's floor with its cure while the record's line is empty, and as before once it holds it", () => {
     const lines = (root: string): string => {
-      noteSeen(root, "session-1", [`.greenline/ledger/${ID}/invariants.md`]);
+      noteSeen(root, "session-1", [`ledger/${ID}/invariants.md`]);
       return proposalLines({
         root,
         installation,

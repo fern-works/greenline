@@ -28,7 +28,7 @@ const EMPTY = {
 } as const;
 
 describe("J-129 S1 the orientation the situation names", () => {
-  it("counts the documents by extension, leaving out .greenline/ and the installed files", () => {
+  it("J-250 S1 counts the documents by extension, leaving out the installed files, the guides among them", () => {
     expect(
       documentsAt(
         [
@@ -41,12 +41,12 @@ describe("J-129 S1 the orientation the situation names", () => {
           "spec.pdf",
           "plan.docx",
           "AGENTS.md",
-          ".greenline/WORK.md",
+          ".claude/skills/WORK.md",
           "src/app.ts",
           "LICENSE",
           ".gitignore",
         ],
-        new Set(["AGENTS.md"]),
+        new Set(["AGENTS.md", ".claude/skills/WORK.md"]),
       ),
     ).toBe(8);
   });
@@ -217,7 +217,7 @@ describe("J-130 S1 the remote's kind the situation names", () => {
 
 /** What a request for a branch cut before the install owes under `proceed: regular` (j196t-wait-proceed-1c, finding F1). */
 const OWED =
-  "; a request for their files under proceed regular proposes the merge of main into the branch as the one yes, asks no direction first, and once it is done the owner starts a new session there";
+  "; a request for their files under proceed regular proposes the merge of main into the branch as the one yes, asks no direction first, and once it is done opens the record with that yes, a record being no edit of the code, and the owner starts a new session there, which carries on from it";
 
 describe("J-213 S1 the branches before the practice the situation names (j196t-wait-proceed-1c)", () => {
   it("names the branches, with what a request for their files owes where proceed names a mode, and none where none is", () => {

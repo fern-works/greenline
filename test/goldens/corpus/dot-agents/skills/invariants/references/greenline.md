@@ -4,7 +4,7 @@ This page holds where the list lands in the workspace and the line that reads it
 
 ## Where its work lands
 
-The list is `.greenline/ledger/<id>/invariants.md`, under the id the change's proposal will name, written before the proposal so the proposal can name its floors; the record cites it as `[invariants](<id>/invariants.md)` and its `## start` section names `invariants`. Asked for in a question with no change to come, the list stands in the reply alone. The file holds one table with these four columns, in this order:
+The list is `ledger/<id>/invariants.md`, under the id the change's proposal will name, its date, a slug and the status's four characters, written before the proposal so the proposal can name its floors; the record cites it as `[invariants](<id>/invariants.md)` and its `## start` section names `invariants`. Asked for in a question with no change to come, the list stands in the reply alone. The file holds one table with these four columns, in this order:
 
 ```markdown
 | Invariant | Relied on at | Door | Boundary |

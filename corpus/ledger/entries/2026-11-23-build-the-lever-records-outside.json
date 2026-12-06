@@ -1,0 +1,73 @@
+{
+  "schema": "greenline.entry/v2",
+  "id": "2026-11-23-build-the-lever-records-outside",
+  "kind": "change",
+  "previous": {
+    "id": "2026-11-23-build-records-outside",
+    "sha256": "b532e15411a1565b5f7e05c7bfdc2d9a8f6e7fb04ea283f8dee09f2fe81aae54"
+  },
+  "subject": "skill:build-the-lever",
+  "recipe": "203ed58a49e5cee59c1b4cdd63325cccb4f50df91d691072f801bc37a2c5b475",
+  "result": "2d43cb567e6c043c9b193e80e20da7b30cedfff726ce8ed19bd7f62de7482bd0",
+  "pages": [],
+  "gist": "The text names the records folder by its printed path",
+  "reason": "J-250 moved the last greenline files out of the project: the skill names no greenline folder there, names each place by its path in the records folder, says a record is saved, and opens with the inert sentence.",
+  "authorisedBy": {
+    "date": "2026-11-23",
+    "words": "J-250 S1, on the operator's words of 2026-11-22, \"now start the promotion\" and \"we want super fast implementation for the jobs like implementer + one reviewer + one fix loop per job\": the last greenline files leave the project, so the shipped text names no greenline folder there, names a record's place by its path in the records folder the status prints, and each skill opens with the sentence that makes it inert where greenline is not installed, an edit of the kind home"
+  },
+  "ruling": [
+    {
+      "date": "2026-10-08",
+      "words": "the operator's rulings of 2026-10-08 on the intake R3 (\"everything is good\", and \"yes go ahead\" on the portable forms of R21), the verdicts standing and every contradiction ruled as recommended; principle-build-the-lever is a copy, a new trial habit build-the-lever, its fan-out bullet dropped under R20 of 2026-10-07: greenline runs subagents one after another, never in parallel, and uses no worktrees (\"we are not doing worktrees and parralel susbs at all ... only linear sub flow\")"
+    },
+    {
+      "date": "2026-10-08",
+      "words": "under R22 of 2026-10-08, the re-cut brief accepted as recommended (\"yes amend, with one change\"): the names of the roster table and the trial names stand, and show-me stays implicit"
+    },
+    {
+      "date": "2026-10-09",
+      "words": "J-59, on the operator's words of 2026-10-09 ('okay then implement all of this'): a gist of at most twelve words on every account whose reason is stated; no text, measure or method changes"
+    },
+    {
+      "date": "2026-10-18",
+      "words": "The operator's words of 2026-10-18 on the redesign (N-56, items 2 and 7), \"we need the upstream prose upfront and references hold how to work meaning the artefacts etc\" and, on the ingest procedures, \"we wanna have there prose .. what we don't wanna have is there artefact system and fit them to use ours\"; and J-93 S2's finalise words of 2026-10-19, \"Fast route, merged slices, parallel jobs (Recommended)\": a skill's front is the upstream prose its recipe cuts, and its mechanics, where its work lands, its section's form, its depths at each mode and its commands, stand on its references page"
+    },
+    {
+      "date": "2026-10-22",
+      "words": "The operator's card of 2026-10-22, \"One refresh job now, before the visual jobs (Recommended)\", and J-112's finalise words of 2026-10-24, \"lock in all the jobs\": the five moved sources refreshed to their heads, each change read and taken only where it improves the method"
+    },
+    {
+      "date": "2026-10-28",
+      "words": "The operator's words of 2026-10-28 on the keeper of a prose method, \"ingestion of prose skills from upstream kind of needs a thinking in direction of a cli based keeper, holder kind of architecture which makes sure the prose worked\", with the card \"Draft J-153 now, with the roster audit\" and the card \"Adopt the four-part test with the cost classes and the caps\": a feature of greenline is prose plus its keeper, and each skill's recipe lists the promises its pages state, each with the fact, hold, record or oracle that keeps it, or its gap marked by the keeper test (J-153 S4)"
+    },
+    {
+      "date": "2026-11-05",
+      "words": "The operator's words of 2026-11-05, \"I saw the linear run inspect and realised very less skills were invoked and I have a feeling that more could have been selected and used; we need widening of invocation cases and make it a bit loose\", and \"okay then please lock on both these jobs\": every start and habit carries its invocation cases as trigger rows, loosened by mode within the mode's reading budget, its description naming the same cases"
+    },
+    {
+      "date": "2026-11-06",
+      "words": "The operator's card of 2026-11-06, \"Finalise at 300 words a front (Recommended)\", on the sixth of the seven cuts of the card of 2026-11-05, \"Cut all seven (Recommended)\": the block under 1,500 words and a skill's front under 300; each front keeps the sentences its step reads first, and every other sentence moves unchanged, in its order, to the page the front points to"
+    },
+    {
+      "date": "2026-11-23",
+      "words": "J-250 S1, on the operator's words of 2026-11-22, \"now start the promotion\" and \"we want super fast implementation for the jobs like implementer + one reviewer + one fix loop per job\": the last greenline files leave the project, so the shipped text names no greenline folder there, names a record's place by its path in the records folder the status prints, and each skill opens with the sentence that makes it inert where greenline is not installed, an edit of the kind home"
+    }
+  ],
+  "measure": {
+    "stub": false,
+    "sources": [
+      {
+        "source": "pstack",
+        "segments": 26,
+        "taken": 21,
+        "exact": 19,
+        "retention": 0.9047619047619048,
+        "coverage": 0.8076923076923077,
+        "meetsMinimum": true,
+        "creditLine": false
+      }
+    ],
+    "growth": 300
+  }
+}

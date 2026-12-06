@@ -25,10 +25,10 @@ const close = [page("skills/close/SKILL.md"), page("skills/close/references/gree
 describe("J-89 S3 a fresh agent works in its own scratch folder", () => {
   it("the ledger guide's one brief names the agent's scratch folder and the rule, and the checks name --round", () => {
     expect(ledger).toContain(
-      "the path of its report, the absolute path of its scratch folder, `.greenline/tmp/<id>/<step>-<n>/`, and the skill it works by",
+      "the path of its report, the absolute path of its scratch folder, `<step>-<n>/` in the change's working folder, and the skill it works by",
     );
     expect(ledger).toContain(
-      "Every working file the agent writes goes in its scratch folder, or where its skill names under `.greenline/tmp/<id>/`, never the host's temporary directory, and a working file there is a finding.",
+      "Every working file the agent writes goes in its scratch folder, or where its skill names in the change's working folder, never the host's temporary directory, and a working file there is a finding.",
     );
     expect(ledger).toContain(
       "A fresh agent gives the `--step` and the `--round <n>` its brief names, and `check` runs the command with `TMPDIR` set to that agent's scratch folder.",
@@ -41,13 +41,15 @@ describe("J-89 S3 a fresh agent works in its own scratch folder", () => {
     );
     // J-93 S2: the scratch folder's path and the round stand on review's references page.
     const reviewPage = page("skills/review/references/greenline.md");
-    expect(reviewPage).toContain("and its scratch folder `.greenline/tmp/<id>/review-<n>/`.");
+    expect(reviewPage).toContain(
+      "and its scratch folder `review-<n>/` in the change's working folder.",
+    );
     expect(reviewPage).toContain(
       "a fresh reviewer adding the `--round <n>` its brief names, which sets `TMPDIR` to its scratch folder",
     );
     expect(brief.split("never the host's temporary directory").length).toBe(2);
     expect(verify).toContain(
-      "its scratch folder, `.greenline/tmp/<id>/verify-1/`, by its absolute path, and this skill to work by.",
+      "its scratch folder, `verify-1/` in the change's working folder, by its absolute path, and this skill to work by.",
     );
     expect(verify).toContain(
       "`greenline check --change <id> --step verify -- <command>`, a fresh verifier adding the `--round <n>` its brief names,",
@@ -59,11 +61,11 @@ describe("J-89 S3 a fresh agent works in its own scratch folder", () => {
 
   it("the scratch sentence stands on build's page and the block keeps its promise, naming no TMPDIR", () => {
     expect(page("skills/build/references/greenline.md")).toContain(
-      "yours or a fresh agent's, goes under `.greenline/tmp/<id>/`, never the host's temporary directory",
+      "yours or a fresh agent's, goes in the change's working folder, never the host's temporary directory",
     );
     // J-174: its own change's folder, never another's.
     expect(block).toContain(
-      "Every scratch file goes under its own change's `.greenline/tmp/<id>/`, never the host's temporary directory.",
+      "Every scratch file goes in its change's working folder, never the host's temporary directory.",
     );
     expect(page("skills/build/references/greenline.md")).toContain(
       "That folder is this change's own, under its own id:",
@@ -75,7 +77,7 @@ describe("J-89 S3 a fresh agent works in its own scratch folder", () => {
 describe("J-89 S3 the record counts every agent started", () => {
   it("the ledger guide states the starts row's form and says the cost counts every start in one sentence", () => {
     expect(ledger).toContain(
-      "| `starts` | each fresh agent the line's depths started, stated with the cost: one item per start, `\"<step> <n>\"`, or `\"<step> <n> restarted\"` for a restart; a method's agent, a picture's helper among them, is listed nowhere here, and git's hooks refuse a commit of a record whose start names no step |",
+      '| `starts` | each fresh agent the line\'s depths started, stated with the cost: one item per start, `"<step> <n>"`, or `"<step> <n> restarted"` for a restart; a method\'s agent, a picture\'s helper among them, is listed nowhere here, and `greenline save` refuses a record whose start names no step |',
     );
     expect(ledger).toContain(
       "`agents` counts every start, a restarted agent one more line in `starts` and one more count, and `greenline status` reports an `agents` below the builder and the starts the record names, in `starts` or by a fresh agent's report in its folder, as GL0409, which the close clears before `done`.",
@@ -91,7 +93,7 @@ describe("J-89 S3 the record counts every agent started", () => {
       "and the cost, the agents and the rounds the change used, with `starts` naming the starts of the line's steps alone, such as `review 1`, a restart one more line, `review 1 restarted`, and one more agent; a method's agent, a picture's helper among them, is named in the section it serves and listed nowhere.",
     );
     expect(close).toContain(
-      "Set `done` only once `greenline status --change <id>` reports no cost below the starts the record names (GL0409).",
+      "Set `done` only once `greenline status --change <id>` reports no cost below the starts the record names (GL0409), and no other error: `greenline save` refuses `done` on each error the status would raise on the record, a section the mode keeps missing (GL0402) among them, in the status's words, and a notice never.",
     );
   });
 });

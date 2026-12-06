@@ -8,7 +8,7 @@ import {
 } from "../../core/interface-facets.ts";
 import { changeOfBranch } from "../../core/git-hooks.ts";
 import { dealViewPath } from "../../core/deal-ask.ts";
-import { findGitRoot } from "../git.ts";
+import { findGitRoot } from "../store.ts";
 import { recordDeal } from "../deal-view.ts";
 import { branchFacts, workspaceManifest } from "../hooks.ts";
 import { installedCatalog, readInterfaceRulings } from "../interface.ts";

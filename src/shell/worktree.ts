@@ -1,5 +1,6 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { checkoutNameOf, recordsRoot } from "./store.ts";
 import { recordFacts, recordPath } from "../core/git-hooks.ts";
 import { parseWorktreeList } from "../core/ground.ts";
 import { readGit } from "./code-tree.ts";
@@ -23,7 +24,12 @@ import { removeWorktree } from "./git.ts";
 
 /** What the cleanup did: the worktree removed, none there to remove, or kept and why. */
 export type WorktreeRemoval =
-  | { readonly kind: "removed"; readonly path: string }
+  | {
+      readonly kind: "removed";
+      readonly path: string;
+      /** The records checkout the worktree named, whose folder goes with it (J-253, ruling 15). */
+      readonly checkout: string | undefined;
+    }
   | { readonly kind: "absent"; readonly reason: string }
   | { readonly kind: "kept"; readonly path: string | undefined; readonly reason: string };
 
@@ -44,10 +50,31 @@ function real(path: string): string {
 /** A change's state as a checkout's working tree holds its record, undefined where none reads. */
 function stateAt(checkout: string, id: string): string | undefined {
   try {
-    return recordFacts(readFileSync(join(checkout, recordPath(id)), "utf8")).state;
+    return recordFacts(readFileSync(join(recordsRoot(checkout), recordPath(id)), "utf8")).state;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The checkout whose records folder decides a change's shared working
+ * folder at its worktree's cleanup (J-250, ruling 21): the working files are
+ * the store's, one folder for each change whatever checkout wrote them, and
+ * a change worked in a worktree of its own keeps its record in that
+ * worktree's records folder. Where the checkout tidy runs in holds no record
+ * of the change, its worktree's is read, as the worktree's own state is.
+ * @param root the repository root tidy runs in
+ * @param id the change
+ * @returns the checkout to read the change's record in
+ */
+export function changeRecordCheckout(root: string, id: string): string {
+  if (stateAt(root, id) !== undefined) return root;
+  const listed = readGit(root, ["worktree", "list", "--porcelain"]);
+  if (listed._tag === "err") return root;
+  const entry = parseWorktreeList(listed.value).find(
+    (candidate) => !candidate.main && candidate.branch === `greenline/${id}`,
+  );
+  return entry !== undefined && stateAt(entry.path, id) !== undefined ? entry.path : root;
 }
 
 /**
@@ -104,8 +131,10 @@ export function removeChangeWorktree(root: string, id: string): WorktreeRemoval 
           ", ",
         )}${dirty.length > 3 ? ", ..." : ""}): commit it, or have the owner's words throw it away, before the worktree goes`,
     };
+  // The worktree's records checkout is read before git removes the folder that names it.
+  const checkout = checkoutNameOf(entry.path);
   const removed = removeWorktree(root, entry.path);
   return removed._tag === "ok"
-    ? { kind: "removed", path }
+    ? { kind: "removed", path, checkout }
     : { kind: "kept", path, reason: `git would not remove it: ${removed.error.message}` };
 }

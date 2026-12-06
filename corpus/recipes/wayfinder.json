@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "wayfinder is the start for a decision space too large for one session, spanning more than one context: it charts that space as the map of a plan directory, and works it down until the way is clear.",
           "kind": "method",
           "reason": "The opening paragraph in the skill's own voice: wayfinder fires for a decision space too large for one session and spanning contexts, defers a single design to grilling or grill-with-docs and a settled compact change to implement, keeps its decision tickets as map.md checklist items with no TKT id that reach delivery only through to-tickets, and names how its methods are loaded; the diff aligns it against upstream's first paragraph, which survives as the next hunk; re-cut at S17: the map lives in the planning change's plan directory, its decisions in that directory's decisions.md and research notes, frame and its references carrying the methods a ticket loads. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
@@ -561,7 +568,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe map is `.greenline/plans/<NNN-name>/map.md`, its front matter `status: draft` while it is written and `status: complete` once the way is clear.",
+          "text": "## Where its work lands\n\nThe map is `plans/<id>/map.md`, its front matter `status: draft` while it is written and `status: complete` once the way is clear.",
           "kind": "home",
           "reason": "wayfinder's mechanics: the map's path in its plan directory and its marks, held apart since J-93 S2.",
           "gist": "The map's path and its marks"

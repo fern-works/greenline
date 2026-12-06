@@ -7,12 +7,27 @@
  * bundle keeps a single stdout/stderr surface.
  */
 import type { ConnectorStatus } from "../../core/connectors/registry.ts";
-import type { ChangesReport } from "../../core/status.ts";
+import type { ChangesReport, FindingKind } from "../../core/status.ts";
 import type { Situation } from "../../core/situation.ts";
 import type { TidyReason } from "../../core/tidy.ts";
 import type { DiscussionsReport } from "../../core/discussion.ts";
 import type { FactRow } from "../../core/facts-table.ts";
+import type { PairState } from "../../core/pair.ts";
+import type { OthersReport } from "../../core/others.ts";
 import { renderHooksText, type HooksReport } from "../../core/adapters.ts";
+import type { LeftOut } from "../../core/render.ts";
+
+/** A personal install's report (J-251): each harness it leaves out, with the tracked file that stops it. */
+export interface PersonalReport {
+  readonly leftOut: readonly LeftOut[];
+}
+
+/** The follow a refused save before a switch holds the records folder by (J-284, ruling 4): the twin it stays on, the twin of the code's branch the follow was for, and why. */
+export interface TwinHeld {
+  readonly twin: string;
+  readonly toward: string;
+  readonly reason: string;
+}
 
 export const EXIT_OK: number = 0;
 export const EXIT_FAILURE: number = 1;
@@ -109,6 +124,29 @@ export const GL = {
   visualDeleted: "GL0610",
 } as const;
 
+/** Each finding's code; a finding fails `status`, and the save that sets a record done refuses on it (J-271, ruling 2). */
+const FINDING_CODES = {
+  unparsed: GL.changeUnparsed,
+  mismatch: GL.changeMismatch,
+  "below-floor": GL.changeBelowFloor,
+  "checks-failed": GL.changeChecksFailed,
+  "cited-missing": GL.changeCitedMissing,
+  "ticket-mode": GL.changeTicketMode,
+  "planning-below-careful": GL.changePlanningBelowCareful,
+  "brief-unwritten": GL.changeBriefUnwritten,
+  "cost-below-starts": GL.changeCostBelowStarts,
+  "record-form": GL.changeRecordForm,
+} satisfies Readonly<Record<FindingKind, string>>;
+
+/**
+ * A finding's code, as `status` prints it and the save's done door names it.
+ * @param kind the finding's kind
+ * @returns its code
+ */
+export function findingCode(kind: FindingKind): string {
+  return FINDING_CODES[kind];
+}
+
 /**
  * GL0105's message for a command that needs a repository and finds none.
  * Whether to create one is the owner's decision, so the words an agent
@@ -164,6 +202,26 @@ export interface Envelope {
   readonly hooks?: HooksReport;
   /** The open change's facts table, present on status's default view while a change is open (J-144 S1). */
   readonly facts?: readonly FactRow[];
+  /** The codebase's store in the greenline home, where the artifacts are, present on init, sync and remove (J-248). */
+  readonly store?: string;
+  /** The pair's state, decided with no remote, present on status's default view (J-248). */
+  readonly pair?: PairState;
+  /** This checkout's records folder by its whole path, present on init, sync and status where one stands (J-249, ruling 25). */
+  readonly recordsFolder?: string;
+  /** The store's local folder by its whole path, beside the records folder: the working files, the sessions and the calls (J-250, ruling 24). */
+  readonly localFolder?: string;
+  /** The four characters a change's id ends in, in this checkout: the last four of its name (J-250, rulings 17 and 24). */
+  readonly idTail?: string;
+  /** The personal install's report, present on init, sync and status of a personal install alone (J-251). */
+  readonly personal?: PersonalReport;
+  /** The twin this checkout's records folder is on, present beside the records folder (J-262, ruling 7). */
+  readonly twin?: string;
+  /** The code folder of the checkout that holds the twin of this checkout's branch, where this one works on its holding twin, and null where this checkout holds it (J-262, ruling 7). */
+  readonly twinHolder?: string | null;
+  /** The follow a refused save before a switch holds the records folder by, present beside the twin: the twin the folder stays on, the twin of the code's branch the follow was for and why, null where no refused save holds it (J-284, ruling 4). */
+  readonly twinHeld?: TwinHeld | null;
+  /** Other people's twin claims, their open changes and the decisions not yet told, as typed fields, present on status where a store stands (J-255, ruling 15). */
+  readonly others?: OthersReport;
 }
 
 /** What tidy removed and kept: each folder's path from the root, and for a kept one why, whether keeping it refused the request, and the sentence. */
@@ -223,6 +281,8 @@ export function writeHumanResult(writer: CliWriter, envelope: Envelope, text?: s
   // A command with a view of its own places the hooks' lines in it.
   if (text === undefined && envelope.hooks !== undefined)
     writer.stdout.write(renderHooksText(envelope.hooks));
+  if (envelope.store !== undefined)
+    writer.stdout.write(`  the artifacts are in ${envelope.store}\n`);
   // The words first, what to do before its cause, then the severity and the code for the agent and the viewer (J-144 S3).
   for (const item of envelope.diagnostics) {
     const path = item.path === undefined ? "" : ` (${item.path})`;

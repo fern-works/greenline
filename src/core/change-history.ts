@@ -1,10 +1,11 @@
-import { CHANGE_ID } from "./change.ts";
+import { CHANGE_ID, PROJECT_FOLDER, RECORDS, STORE } from "./store.ts";
 
 /**
  * A change's commits (`workshop/components/artifact-system.md`), derived
  * from one reading of git history and stored nowhere. A commit belongs to a
- * change when it carries the change's `Greenline-Change:` trailer or touches
- * the change's record or folder under `.greenline/ledger/`. A change's commits
+ * change when its binding ties it to the change (J-252, ruling 14), as the
+ * history reader gives it, never by a typed `Greenline-Change:` line, or touches
+ * the change's record or folder under `ledger/`. A change's commits
  * are a set, not a range, so a planning change and its tickets interleaved on
  * one branch keep their own; a commit that belongs to two changes is shared
  * and both keep it. When the history is shallow or git cannot read it, every
@@ -19,7 +20,7 @@ export interface LoggedCommit {
   readonly hash: string;
   /** Its parents, the first parent first; two or more make a merge. */
   readonly parents: readonly string[];
-  /** The values of its `Greenline-Change:` trailers. */
+  /** The changes its binding ties it to, as the history reader reads the store's index (J-252). */
   readonly changes: readonly string[];
   /** The paths it touched against its first parent; a merge lists none. */
   readonly paths: readonly { readonly status: PathStatus; readonly path: string }[];
@@ -54,7 +55,7 @@ export type ChangeCommits =
   | {
       readonly kind: "known";
       readonly commits: readonly ChangeCommit[];
-      /** The union of those commits' paths, sorted, with `.greenline/` left out. */
+      /** The union of those commits' paths, sorted, with `.greenline.json` and the old folder left out. */
       readonly files: readonly string[];
     };
 
@@ -63,7 +64,7 @@ export type CodeTarget =
   | { readonly kind: "commit"; readonly hash: string }
   | { readonly kind: "working-tree" };
 
-/** The files that differ from a commit, sorted, with `.greenline/` left out, or why git cannot say. */
+/** The files that differ from a commit, sorted, with the practice's own left out, or why git cannot say. */
 export type FilesReading =
   | { readonly kind: "files"; readonly files: readonly string[] }
   | { readonly kind: "unknown"; readonly reason: string };
@@ -73,28 +74,14 @@ export type HistoryList =
   | { readonly kind: "unknown"; readonly why: HistoryGap }
   | { readonly kind: "known"; readonly items: readonly string[] };
 
-// A ledger path whose first segment is not a change id belongs to no change:
-// the managed guide and the garden receipts share the folder (README.md, receipts/).
-const LEDGER = ".greenline/ledger/";
-const WORKSPACE = ".greenline/";
-
-/** The change a ledger path belongs to: its record `<id>.md` or anything under its folder `<id>/`. */
-function changeOfPath(path: string): string | undefined {
-  if (!path.startsWith(LEDGER)) return undefined;
-  const rest = path.slice(LEDGER.length);
-  const slash = rest.indexOf("/");
-  const id = slash === -1 ? (rest.endsWith(".md") ? rest.slice(0, -3) : "") : rest.slice(0, slash);
-  return CHANGE_ID.test(id) ? id : undefined;
+/** Whether a path is the practice's own in history: the settings file, or one under the old project folder (J-250). */
+function practiceOwn(path: string): boolean {
+  return path === STORE.settings || path.startsWith(`${PROJECT_FOLDER}/`);
 }
 
-/** Every change a commit belongs to: its trailers and the ledger paths it touched. */
+/** Every change a commit belongs to: its binding's, since no record rides in a code commit (J-249, ruling 23; J-252). */
 function changesOfCommit(commit: LoggedCommit): ReadonlySet<string> {
-  const ids = new Set(commit.changes);
-  for (const { path } of commit.paths) {
-    const id = changeOfPath(path);
-    if (id !== undefined) ids.add(id);
-  }
-  return ids;
+  return new Set(commit.changes);
 }
 
 /**
@@ -115,9 +102,7 @@ export function commitsOfChanges(
       const mine = owners.filter((entry) => entry.ids.has(id));
       const files = new Set(
         mine.flatMap((entry) =>
-          entry.commit.paths
-            .map((touched) => touched.path)
-            .filter((path) => !path.startsWith(WORKSPACE)),
+          entry.commit.paths.map((touched) => touched.path).filter((path) => !practiceOwn(path)),
         ),
       );
       return [
@@ -132,13 +117,17 @@ export function commitsOfChanges(
   );
 }
 
+/** A change record's path in the records folder, its id captured. */
+const RECORD_PATH = new RegExp(`^${RECORDS.ledger}/([^/]+)\\.md$`);
+
 /**
- * The changes whose record history shows as added and later deleted: the
- * first commit in the log's topological order that touched
- * `.greenline/ledger/<id>.md` deleted it. Across a merge that order is not
- * the order of HEAD's own line, so `status` confirms each against the
- * records on disk.
- * @param history what the history reader found
+ * The changes whose record history shows as added and later deleted, read
+ * from the twin's history in the artifacts since J-249 (ruling 20), where a
+ * session's end snapshot commits a deleted file with no word to anyone: the
+ * first commit in the log's topological order that touched `ledger/<id>.md`
+ * deleted it. Across a merge that order is not the order of the twin's own
+ * line, so `status` confirms each against the records folder.
+ * @param history what the twin's history reader found, its paths in the records folder
  * @returns the ids, sorted, or why history cannot say
  */
 export function deletedRecords(history: GitHistory): HistoryList {
@@ -147,8 +136,8 @@ export function deletedRecords(history: GitHistory): HistoryList {
   const added = new Set<string>();
   for (const commit of history.commits)
     for (const { status, path } of commit.paths) {
-      const id = changeOfPath(path);
-      if (id === undefined || path !== `${LEDGER}${id}.md`) continue;
+      const id = RECORD_PATH.exec(path)?.[1];
+      if (id === undefined || !CHANGE_ID.test(id)) continue;
       if (!latest.has(id)) latest.set(id, status);
       if (status === "A") added.add(id);
     }
@@ -164,7 +153,7 @@ export function deletedRecords(history: GitHistory): HistoryList {
 /**
  * The commits that belong to no change: on HEAD's first-parent line, not
  * merges, touching at least one file greenline did not install (outside
- * `.greenline/` and not among `installed`), and carrying no trailer and no
+ * `.greenline.json` and the old folder and not among `installed`), and carrying no trailer and no
  * ledger path of a change. `status` bounds and counts them.
  * @param history what the history reader found
  * @param installed the paths greenline installs and owns in the workspace, such as its skill files
@@ -181,9 +170,7 @@ export function unclaimedCommits(history: GitHistory, installed: ReadonlySet<str
     if (
       commit.parents.length <= 1 &&
       changesOfCommit(commit).size === 0 &&
-      commit.paths.some(
-        (touched) => !touched.path.startsWith(WORKSPACE) && !installed.has(touched.path),
-      )
+      commit.paths.some((touched) => !practiceOwn(touched.path) && !installed.has(touched.path))
     )
       items.push(commit.hash);
     next = commit.parents[0];

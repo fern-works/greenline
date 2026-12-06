@@ -1,8 +1,13 @@
 import { sha256Hex } from "../../commons/hash.ts";
+import type { Pair } from "../../core/pair.ts";
+import { commitInstall } from "../pairing.ts";
+import { openStore } from "../store.ts";
+import type { CliEnvironment } from "./command-environment.ts";
 import {
   type FileTarget,
   type LockFileMap,
   type ManagedPlanEntry,
+  UNMANAGED_OCCUPANT,
 } from "../../core/managed-file.ts";
 import { LOCK_SCHEMA_VERSION, type LockFile } from "../../core/lock.ts";
 import { type DesiredFile } from "../../core/render.ts";
@@ -84,6 +89,53 @@ export function blockedSummary(
     return `${base}; broken block markers cannot be forced: repair the markers or delete the file, then re-run`;
   }
   return base;
+}
+
+/**
+ * The paths init forces (J-281, ruling 2): those `--force-managed` names,
+ * and under `--force-managed-all` every planned path a conflict blocks that
+ * has a target to write. A broken block has none, so it stays blocked. A
+ * forced path is written as `--force-managed <path>` writes it: a whole file
+ * whole, a shared file's block or entries merged beside the owner's text.
+ * Nothing of an earlier release is read.
+ * @param plan the plan
+ * @param targets the composed targets
+ * @param forceManaged the paths `--force-managed` names
+ * @param all whether `--force-managed-all` was given
+ * @returns the paths forced, each once
+ */
+export function forcedPaths(
+  plan: readonly ManagedPlanEntry[],
+  targets: ReadonlyMap<string, FileTarget>,
+  forceManaged: readonly string[],
+  all: boolean,
+): readonly string[] {
+  if (!all) return forceManaged;
+  const conflicts = plan
+    .filter((entry) => entry.kind === "conflict" && targets.has(entry.path))
+    .map((entry) => entry.path);
+  return [...new Set([...forceManaged, ...conflicts])];
+}
+
+/**
+ * Init's summary line for a blocked run (J-281, ruling 3): where every
+ * conflict is a file greenline did not write on a path it plans, the line
+ * names `--force-managed-all` beside `--force-managed <path>` and says what
+ * forcing keeps; any other conflict keeps the summary sync gives.
+ * @param blocked the conflicts no force covers
+ * @param snapshot the workspace's snapshot
+ * @returns the GL0107 line
+ */
+export function initBlockedSummary(
+  blocked: readonly ManagedPlanEntry[],
+  snapshot: WorkspaceSnapshot,
+): string {
+  const unmanaged = blocked.every(
+    (entry) => entry.reason === UNMANAGED_OCCUPANT && !snapshot.blockFailures.has(entry.path),
+  );
+  return unmanaged
+    ? "managed paths are occupied by files greenline did not write; re-run with --force-managed-all to take every one, or --force-managed <path> for one: a whole file is overwritten, and AGENTS.md, CLAUDE.md and a harness's settings keep your text outside greenline's block and entries"
+    : blockedSummary(blocked, snapshot);
 }
 
 interface PlanExecution {
@@ -184,3 +236,43 @@ export function configWrite(
     effect: existing === undefined ? { kind: "create", path } : { kind: "update", path },
   };
 }
+
+/**
+ * The install's store (steps two and three, J-248, ruling 11): the
+ * codebase's store with its first commit built from the pair's id, then the
+ * lock's body under its digest, the pairing file and the format number
+ * committed on the artifacts' `main`, each step reported to the test's seam
+ * after it is written. Run again on what a stop left, it finishes the same.
+ * @param root the workspace's root
+ * @param pair the pair `.greenline.json` carries
+ * @param lock the lock's body and its digest
+ * @param env the environment, with the seam a test stops the install at
+ * @returns the store's folder, or the diagnostic naming why git refused
+ */
+export function installStore(
+  root: string,
+  pair: Pair,
+  lock: { readonly body: string; readonly digest: string },
+  env: CliEnvironment,
+): StoreInstalled {
+  const unavailable = (store: string, message: string): StoreInstalled => ({
+    kind: "refused",
+    diagnostic: diagnostic(
+      GL.ioFailure,
+      "error",
+      `the artifacts' store at ${store} could not be written: ${message}; run 'greenline sync' to finish the install`,
+    ),
+  });
+  const store = openStore(root, pair);
+  if (store._tag === "err") return unavailable(store.error.store, store.error.message);
+  env.afterInstallWrite?.("store");
+  const committed = commitInstall(store.value, pair, lock);
+  if (committed._tag === "err") return unavailable(store.value, committed.error.message);
+  env.afterInstallWrite?.("lock");
+  return { kind: "installed", store: store.value };
+}
+
+/** The install's store written, or the diagnostic that names why git refused. */
+export type StoreInstalled =
+  | { readonly kind: "installed"; readonly store: string }
+  | { readonly kind: "refused"; readonly diagnostic: Diagnostic };

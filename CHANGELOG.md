@@ -6,6 +6,63 @@ commit; a release moves the lines into the version's section.
 
 ## Unreleased
 
+## 0.3.0 (2026-12-06)
+
+greenline 0.3.0 moves a project's records out of its repository; a 0.2 workspace is not carried, and these notes give the git commands that remove its tracked folder.
+
+A project now holds one settings file, `.greenline.json`, beside the files the install writes, and its records live in your greenline home, `~/.greenline/`: one store for each codebase, found by the pair `.greenline.json` names, and one records folder for each checkout, outside the project, where the agent writes every record and `greenline save` commits it. The records never enter a commit of your code. A second checkout or a branch keeps its records on a twin of its own, which lands with the code, and once you share, a private artifacts remote beside the code's carries the records to your other machines and to the people you work with, never to more readers than the code has. The agent still proposes one of three modes, quick, regular or careful, before any edit, and greenline still works offline with no account, no key and no service.
+
+This version neither reads, moves nor converts the folder greenline 0.2 kept inside the project, `.greenline/`: its change records, its plans, its pictures and the indexes of its atlas, map, documents and interface home are read by nothing, and a 0.2 CLI that meets a project 0.3.0 installed finds no manifest and treats it as not installed. Once a project has moved, draw the atlas again with the `explain` start, and run `greenline check interface` again for the interface home.
+
+To take a project from 0.2, finish or drop its open changes where you can, then keep the old folder in a commit as it last stood and remove it: `git add -A .greenline`, `git commit -m "Keep greenline 0.2's records" -- .greenline`, `git rm -r .greenline`, `git commit -m "Remove greenline 0.2's folder" -- .greenline` and `rm -rf .greenline`. Then install this version on the `PATH` with `npm install --global greenline@0.3.0` and in the project with `greenline init --force-managed-all`, which takes in one command every file 0.2 installed whose bytes this version changes, overwriting a skill file and keeping your own text outside greenline's block and entries in AGENTS.md, CLAUDE.md and the harnesses' settings; read `git status`, run `git add -A`, read `git diff --cached`, and commit with `git commit -m "Install greenline"`. The first commit keeps the old records' last state, so a change open at the upgrade loses nothing and the records stay in git's history; where the folder holds nothing new, git answers that commit with "nothing to commit", "no changes added to commit" or "nothing added to commit", and you go on. Finish a merge first, since git refuses a commit that names a path during one. The quickstart's section "A project that ran greenline 0.2" gives the same steps with what each answers.
+
+### The install and the records
+
+- greenline needs Node.js 24 or newer; Node 22 is no longer tested or supported.
+- greenline keeps a project's settings in one file, `.greenline.json`, and its records in a store under `~/.greenline/`; `greenline init --personal` installs the practice for one developer with every file it writes left untracked, `.greenline.json` among them, and `greenline init --team` turns it into the team's install and names every file the team now commits.
+- A change's record lives in its checkout's records folder, outside the project, and `greenline save` commits it there.
+- The status opens with the records folder's whole path, and a change's id ends in four random characters.
+- `init` says the next change commits the install while it is open and what the commit door holds; on a team install that change is not saved done while the install's files are uncommitted, and the resume view names them.
+- `greenline remove` takes the practice out of a project and prints where the records stay.
+
+### Commits and the hooks
+
+- A developer's own commit, push or rebase is never refused by greenline's git hooks; an agent's is held by the harness guard, and a clone that sets `greenline.strict` keeps the git refusals.
+- On a team install a commit made while a change is open is bound to its record by the trailers `Greenline-Agent`, `Greenline-Record` and `Greenline-Change`, and `greenline bindings --check` proves each binding; on a personal install no commit keeps a `Greenline-` trailer, the pages saying so where they order one and the commit hook taking out one typed into a message.
+- A check stays current while the code's tree is equal, and stands across the team install where no file of the code changed.
+- The guard's merge door reads a merge's message file, and on a personal install it finds a change by its branch.
+
+### Branches, twins and the landing
+
+- A second checkout of a repository on the same branch keeps its records on a twin of its own, and a deleted checkout's records pass to the checkout that remains; a removed clone's saves join the branch's records before its hold is released at the next command.
+- A branch's records ride its twin and reach the store's `main` when the code lands, by merge, rebase or squash; a branch made from the base starts its records from the store's `main`, and a change that reaches done with no code commit lands its records there at once, so its pictures, maps and decisions reach the team.
+- A merge or a rebase of the code is mirrored by a merge of the branches' records at the next command; a record both branches changed apart is left unmerged, `greenline status` names it, and `greenline settle <file>` merges it, keeping the text this checkout saved.
+- `greenline land <commit> --change <id>` lands a change on your word where greenline did not find its landing, `greenline status` names a landed change whose records moved on after its landing or whose landing was undone, and `greenline tidy --worktree` saves the worktree's records folder before it removes it.
+- A planning change's branch holds its tickets' commits and pushes on the planning record's saved landing words, and a change's commits count from its open.
+
+### Sharing and other people
+
+- `greenline attach`, `send`, `share`, `fetch`, `show`, `export` and `redact` carry a project's records to and from a private artifacts remote. Sharing, a redaction, a send at the level `off`, another remote's address and `--same-readers` are yours: an agent's command for them is refused with the command for you to run in your own terminal.
+- Other people's open changes show in the status as twin claims, the opening's others line naming each claim's holder and branch; `greenline takeover` hands a branch's records over, `greenline handle` claims your name on the records, and a new decision on the store's `main` is named once in each checkout.
+- A change stopped on another branch is named, with its wait, at the next turn's start on any branch, and a second clone finds it in the store; the status on the base names a change open on another branch, a done change waiting elsewhere and a change another live clone holds, never as a stale stop.
+- After a fault is lifted and after a takeover the status's lines say what holds, `greenline status --change` names a takeover, and a write through the shell gets the line about another person's claim.
+
+### The owner's words and the record
+
+- The owner's landing words are read for the act they ask and the one they refuse: a bare yes answers the landing only where the reply just before it offered the landing, an offer is answered only where a reply made it, a decline's sentence in the close is read whole, and a decline is saved only where the owner's words decline.
+- A yes answers the wait the turn before offered, even with "go on" after it, and words in the turn that writes a wait do not answer it.
+- A mode the owner chose below a floor is a notice, a record the owner keeps below a floor owes the mode proposed, and the status names a ready ticket of a complete list as opening under its approved mode with no wait.
+- `greenline save` refuses to set done a record the status would call an error, a done record goes back to open to be mended, a landing line may carry its base before the owner's words, a typed line's refusal names its form, and a folder a refused save holds is named in the status.
+- A session's start asks no save of a record the stop saved, a save across a switch says where it saved, `greenline tidy` names a record a door refused, the brief hints read the brief where it is written, a declared check run by hand is named while a change acts, and GL0452 names the report to link a file from.
+- The opening names each decision entry whole up to its bound, a line cut at the bound says so and names `greenline status --json`, which carries the entry whole, and the owes line reads the owner's own words, the record's why line only where none were kept.
+
+### The pictures, the inspector and the help
+
+- The atlas, the map, the documents and the interface home keep one file for each page or entry, each naming the content of the files it covers; a page is current while that content stands, and a current page another branch's records hold is taken before it is redrawn.
+- A picture keeps the maker of the write that made its bytes, and a map's ask owes the subsystems' discovery.
+- The inspector shows who wrote each item, on which branch and twin and how its commits are bound, with a Bindings view, a People view, the picture's age in its bar, and `greenline inspect --export <folder>`, which writes it as read-only pages.
+- `greenline --help` lists every command, the ones 0.3.0 adds among them, and names the sharing commands in its first lines.
+
 ## 0.2.1 (2026-11-20)
 
 greenline 0.2.1 installs with no advisory reported, its zod dependency moved past the advisory 0.2.0 carried, and the inspector draws its decisions page once, the editor and its root statements together.

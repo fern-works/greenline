@@ -13,10 +13,9 @@
  *   worktrees still held open copies of records the main checkout held done,
  *   and the status named them open. Such a copy is named as left behind.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
@@ -25,10 +24,13 @@ import { runEventCli } from "../../src/shell/cli/event.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { bindCommitTo } from "../helpers/bindings.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { execGit, local, at } from "../helpers/records.ts";
 
 const ID = "2026-11-10-year-filter";
 const OTHER = "2026-11-10-overdue-letters";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const TREE = `.worktrees/${ID}`;
 const SESSION = "019a6c33-5b1e-7d40-9a10-conduct-interface";
 const cleanup: string[] = [];
@@ -53,13 +55,13 @@ function checkoutAt(root: string): Space {
   return {
     root,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
 }
@@ -87,9 +89,9 @@ function recordText(state = "open"): string {
 function addTree(main: Space, id: string): Space {
   const path = `.worktrees/${id}`;
   main.git("worktree", "add", "--quiet", "-b", `greenline/${id}`, path, "main");
-  const tree = checkoutAt(join(main.root, path));
-  tree.write(`.greenline/ledger/${id}.md`, recordText());
-  tree.git("add", "--", `.greenline/ledger/${id}.md`);
+  const tree = checkoutAt(at(main.root, path));
+  tree.write(`ledger/${id}.md`, recordText());
+  tree.git("add", "--", `ledger/${id}.md`);
   tree.git("commit", "--quiet", "-m", "open the change");
   return tree;
 }
@@ -107,9 +109,9 @@ function worktreeOf(): Checkouts {
   const main = checkoutAt(root);
   main.git("init", "--quiet", "-b", "main");
   main.write(
-    ".greenline/manifest.json",
-    JSON.stringify({
-      schemaVersion: 6,
+    ".greenline.json",
+    withPersonalChoices({
+      format: 1,
       targets: ["claude-code", "codex"],
       checks: [],
       proceed: "none",
@@ -117,7 +119,7 @@ function worktreeOf(): Checkouts {
     }),
   );
   main.write("src/shelf.js", "export const shelf = () => [];\n");
-  main.write(".gitignore", ".greenline/tmp/\n.greenline/ledger/sessions/\n");
+  main.write(".gitignore", "work/\nskill-loads/\n");
   main.git("add", ".");
   main.git("commit", "--quiet", "-m", "start");
   writeFileSync(join(root, ".git", "info", "exclude"), "\n.worktrees/\n");
@@ -155,7 +157,7 @@ const started = (where: Space): string =>
 
 /** Codex's patch of the record under the worktree's path, from the session in the main checkout, which names the change for the session. */
 function patchRecord(main: Space, tree: Space): void {
-  const path = join(tree.root, RECORD);
+  const path = at(tree.root, RECORD);
   const patch = (name: string): JsonValue => ({
     hook_event_name: name,
     session_id: SESSION,
@@ -195,11 +197,26 @@ describe("J-228 S1 the mirror reads the change the session holds in its worktree
     }
   });
 
+  it("J-250 S1 gives a subagent the session's change in its worktree at the subagent's start", () => {
+    const { main, tree } = worktreeOf();
+    turn(main, "codex", "Yes, on a worktree of its own.");
+    patchRecord(main, tree);
+    const out = fire(main, "claude-code", {
+      hook_event_name: "SubagentStart",
+      session_id: SESSION,
+      cwd: main.root,
+      agent_id: "agent-1",
+      agent_type: "general-purpose",
+    });
+    expect(out).toContain(`greenline: change ${ID}, regular, open;`);
+    expect(out).not.toContain("greenline: no open change");
+  });
+
   it("prints the helpers the session's rollout shows it spawned for the change it holds in the worktree", () => {
     const { main, tree } = worktreeOf();
     turn(main, "codex", "Yes, on a worktree of its own.");
     patchRecord(main, tree);
-    const rollout = join(main.root, ".greenline", "tmp", "rollout.jsonl");
+    const rollout = local(main.root, "work", "rollout.jsonl");
     mkdirSync(join(rollout, ".."), { recursive: true });
     writeFileSync(
       rollout,
@@ -250,10 +267,13 @@ describe("J-228 S1 the landing's offer noted for the change the session holds in
       const { main, tree } = worktreeOf();
       turn(main, "codex", "Yes, on a worktree of its own.");
       patchRecord(main, tree);
-      // The close in the worktree: the record done there and committed with the change's trailer.
+      // The change's code in the worktree, bound to it, since a change with no code commit has nothing to land (J-282, ruling 2).
+      tree.write("src/year.js", "export const year = () => 2026;\n");
+      tree.git("add", "--", "src/year.js");
+      tree.git("commit", "--quiet", "-m", `feat(shelf): filter by year\n\nGreenline-Change: ${ID}`);
+      bindCommitTo(tree.root, ID);
+      // The close in the worktree: the record done there.
       tree.write(RECORD, recordText("done"));
-      tree.git("add", "--", RECORD);
-      tree.git("commit", "--quiet", "-m", `docs(ledger): close\n\nGreenline-Change: ${ID}`);
       fire(main, "codex", {
         hook_event_name: "Stop",
         session_id: SESSION,

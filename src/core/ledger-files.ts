@@ -1,6 +1,6 @@
-import { CHANGE_ID } from "./change.ts";
 import { ruled } from "./git-hooks.ts";
 import { gitInvocations } from "./guardrails.ts";
+import { CHANGE_ID_SOURCE, CHANGE_ID, RECORDS, recordsPattern } from "./store.ts";
 
 /**
  * The ledger's machine-written files (J-173 S1; the register's row of
@@ -29,8 +29,15 @@ export interface MachineFile {
   readonly forward: (change: string | undefined) => string;
 }
 
+/** The ledger and the visual home, as patterns. */
+const LEDGER = recordsPattern("ledger");
+const VISUALS = recordsPattern("visuals");
+
 /** A change's folder, its id captured. */
-const FOLDER = String.raw`\.greenline/ledger/(\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)`;
+const FOLDER = `${LEDGER}/(${CHANGE_ID_SOURCE})`;
+
+/** A path under a change's folder of the visual home, its change captured. */
+const CHANGE_VISUAL = new RegExp(`^${VISUALS}/(${CHANGE_ID_SOURCE})/`);
 
 /**
  * The machine-written files, in the order the SPEC's §3 lists them. The
@@ -41,7 +48,7 @@ export const MACHINE_FILES: readonly MachineFile[] = [
   {
     what: "the owner's marks",
     owner: "greenline mark",
-    path: /^\.greenline\/ledger\/(?:interface|\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\/marks\.jsonl$/,
+    path: new RegExp(String.raw`^${LEDGER}/(?:interface|${CHANGE_ID_SOURCE})/marks\.jsonl$`),
     forward: () =>
       "change them through greenline mark (list, add, propose, close), which records whose act each line is, and close a mark only on the owner's word",
   },
@@ -50,14 +57,21 @@ export const MACHINE_FILES: readonly MachineFile[] = [
     owner: "the hooks",
     path: new RegExp(`^${FOLDER}/visuals\\.json$`),
     forward: (change) =>
-      `keep the picture with greenline picture keep <file> --change ${change ?? "<id>"}, which writes it and its manifest under .greenline/visuals/${change ?? "<id>"}/, and the hooks list it`,
+      `keep the picture with greenline picture keep <file> --change ${change ?? "<id>"}, which writes it and its manifest under ${RECORDS.visuals}/${change ?? "<id>"}/, and the hooks list it`,
   },
   {
     what: "the change's frame map",
     owner: "the hooks",
     path: new RegExp(`^${FOLDER}/frame-map\\.json$`),
     forward: (change) =>
-      `write the frame section of .greenline/ledger/${change ?? "<id>"}.md and the hooks derive the map from it`,
+      `write the frame section of ${RECORDS.ledger}/${change ?? "<id>"}.md and the hooks derive the map from it`,
+  },
+  {
+    what: "the change's bindings",
+    owner: "the binder",
+    path: new RegExp(`^${FOLDER}/bindings\\.jsonl$`),
+    forward: () =>
+      "commit the code with git, whose hooks bind each commit, or bind one made with no hook with greenline bind <commit>",
   },
   {
     what: "a check's facts",
@@ -79,15 +93,9 @@ export const MACHINE_FILES: readonly MachineFile[] = [
       "read the skill's pages and the hooks note each load; the close's skills line copies what greenline status --change <id> lists",
   },
   {
-    what: "a session's skill loads",
-    owner: "the hooks",
-    path: /^\.greenline\/ledger\/sessions\//,
-    forward: () => "read the skill's pages and the hooks note each load",
-  },
-  {
     what: "the interface's path index",
     owner: "greenline check interface",
-    path: /^\.greenline\/ledger\/interface\/paths\.json$/,
+    path: new RegExp(String.raw`^${recordsPattern("interface")}/paths/[^/]+\.json$`),
     forward: () =>
       "capture the page with greenline check interface --url <origin> --path <path>, which writes its line",
   },
@@ -101,36 +109,36 @@ export const MACHINE_FILES: readonly MachineFile[] = [
   {
     what: "a request's receipt",
     owner: "greenline connectors",
-    path: /^\.greenline\/ledger\/receipts\//,
+    path: new RegExp(`^${recordsPattern("receipts")}/`),
     forward: () => "call the connector through greenline connectors call, which writes the receipt",
   },
   {
     what: "a capture's boxes file",
     owner: "greenline check interface",
-    path: /^\.greenline\/visuals\/.+\.boxes\.json$/,
+    path: new RegExp(String.raw`^${VISUALS}/.+\.boxes\.json$`),
     forward: () =>
       "take the capture again with greenline check interface --url <origin> --path <path>",
   },
   {
     what: "a kept picture or its manifest",
     owner: "greenline picture keep",
-    path: /^\.greenline\/visuals\/(\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\//,
+    path: CHANGE_VISUAL,
     forward: (change) =>
-      `draw the picture under .greenline/tmp/${change ?? "<id>"}/ and, on the owner's ask, keep it with greenline picture keep <file> --change ${change ?? "<id>"} --ask "<the owner's words>" --title "<title>" --form <form> --skill <skill> --summary "<what it shows and why>" --files <path>,<path>, which writes it and its manifest together`,
+      `draw the picture in the change's working folder, which greenline status names, and, on the owner's ask, keep it with greenline picture keep <file> --change ${change ?? "<id>"} --ask "<the owner's words>" --title "<title>" --form <form> --skill <skill> --summary "<what it shows and why>" --files <path>,<path>, which writes it and its manifest together`,
   },
   {
     what: "a research report",
     owner: "greenline research report",
     path: new RegExp(`^${FOLDER}/frame-research-[1-9]\\d*\\.md$`),
     forward: (change) =>
-      `write the report under .greenline/tmp/${change ?? "<id>"}/ and file it with greenline research report <file> --change ${change ?? "<id>"} --topic R<n>, which writes it into the change's folder`,
+      `write the report in the change's working folder, which greenline status names, and file it with greenline research report <file> --change ${change ?? "<id>"} --topic R<n>, which writes it into the change's folder`,
   },
   {
     what: "the record of what each owner-words line lifted",
     owner: "the hooks",
     path: /^\.git\/greenline\/lifts\.jsonl$/,
     forward: () =>
-      "ask the owner for the act and write their words in the record's line, then commit the record alone",
+      "ask the owner for the act and write their words in the record's line, then save the record with greenline save",
   },
 ];
 
@@ -154,7 +162,7 @@ const PICTURE = /\.(?:png|jpe?g|webp|gif|svg)$/i;
 
 /**
  * The folder under the ledger a picture is written in, or undefined for a
- * path that is no picture under `.greenline/ledger/`: the change's id for a
+ * path that is no picture under `ledger/`: the change's id for a
  * change's folder, the folder's name for any other, `.` for the ledger's
  * own top.
  * @param path the path from the repository's root
@@ -162,8 +170,8 @@ const PICTURE = /\.(?:png|jpe?g|webp|gif|svg)$/i;
  */
 export function pictureInLedger(path: string): string | undefined {
   const at = normalised(path);
-  if (!at.startsWith(".greenline/ledger/") || !PICTURE.test(at)) return undefined;
-  const rest = at.slice(".greenline/ledger/".length).split("/");
+  if (!at.startsWith(`${RECORDS.ledger}/`) || !PICTURE.test(at)) return undefined;
+  const rest = at.slice(`${RECORDS.ledger}/`.length).split("/");
   return rest.length > 1 ? rest[0] : ".";
 }
 
@@ -175,7 +183,7 @@ export function pictureInLedger(path: string): string | undefined {
  * which the guardrails' discard rule and its owner's words decide, so it
  * names none here.
  * @param path the restored path from the repository's root
- * @param folders the change folders that stand, `.greenline/visuals/<id>`, from the root
+ * @param folders the change folders that stand, `visuals/<id>`, from the root
  * @returns the folders it writes under, in the order given
  */
 export function restoredFolders(path: string, folders: readonly string[]): readonly string[] {
@@ -202,15 +210,13 @@ export function ledgerWriteRefusal(path: string, restore = false): string | unde
   if (folder !== undefined) {
     const change = CHANGE_ID.test(folder) ? folder : undefined;
     return ruled(
-      `a picture is no record, so ${at} is not written under the ledger; a lasting visual stands in the visual home, .greenline/visuals/${change ?? "<id>"}/, beside its manifest, kept with greenline picture keep on the owner's ask or by greenline check interface --url --path for a capture, and a working screenshot stays under .greenline/tmp/${change === undefined ? "" : `${change}/`}`,
+      `a picture is no record, so ${at} is not written under the ledger; a lasting visual stands in the visual home, ${RECORDS.visuals}/${change ?? "<id>"}/, beside its manifest, kept with greenline picture keep on the owner's ask or by greenline check interface --url --path for a capture, and a working screenshot stays in the change's working folder, which greenline status names`,
       "picture-in-ledger",
     );
   }
   const file = ledgerFileOf(at);
   if (file === undefined) return undefined;
-  const change =
-    new RegExp(`^${FOLDER}/`).exec(at)?.[1] ??
-    /^\.greenline\/visuals\/(\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\//.exec(at)?.[1];
+  const change = new RegExp(`^${FOLDER}/`).exec(at)?.[1] ?? CHANGE_VISUAL.exec(at)?.[1];
   if (file.owner === "greenline mark")
     return ruled(
       `the owner's marks are not edited by hand, so the write to ${at} is stopped; ${file.forward(change)}`,
@@ -238,14 +244,11 @@ export function ledgerWriteRefusal(path: string, restore = false): string | unde
   );
 }
 
-/** A path under a change's folder of the visual home, its change captured. */
-const CHANGE_VISUAL = /^\.greenline\/visuals\/(\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\//;
-
 /**
  * Whether a path from the root stands in a change's folder of the visual
  * home, which `greenline picture keep` alone writes (J-176 S1).
  * @param path the path from the repository's root
- * @returns true for a path under `.greenline/visuals/<id>/`
+ * @returns true for a path under `visuals/<id>/`
  */
 export function inChangeVisuals(path: string): boolean {
   return CHANGE_VISUAL.test(normalised(path));

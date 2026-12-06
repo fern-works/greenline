@@ -1,6 +1,6 @@
 # Desktop
 
-Read this page when the manifest's platform is desktop. Its one source is native macOS; Electron and Tauri apps take what fits and the web's craft pages for the rest.
+Read this page when the platform of `.greenline.json` is desktop. Its one source is native macOS; Electron and Tauri apps take what fits and the web's craft pages for the rest.
 
 - **The app's shape.** Name it first: a document app, a library, a utility or menu bar app, a professional workspace, a viewer, or a hybrid.
 - **Affordances before chrome.** For each surface, map its selection, commands, copy and paste, drag, undo, restored state and accessibility before choosing its chrome.

@@ -11,8 +11,9 @@ import {
   statSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { localPath, recordsRoot } from "./store.ts";
 import { z } from "zod";
-import { CHANGE_ID, nextStep, parseRecordForm } from "../core/change.ts";
+import { nextStep, parseRecordForm } from "../core/change.ts";
 import {
   codexSessionSource,
   isHarness,
@@ -23,18 +24,25 @@ import {
 } from "../core/adapters.ts";
 import { parseJson, type JsonValue } from "../core/contract.ts";
 import type { NormalisedEvent } from "../core/event.ts";
-import { recordPath } from "../core/git-hooks.ts";
-import { parseLock } from "../core/lock.ts";
+import { recordFacts, recordPath, type RecordFacts } from "../core/git-hooks.ts";
+import { storedLock } from "./settings.ts";
 import {
   answersRecord,
   recordAnswer,
+  recordWait,
   stopCommitLine,
+  doneElsewhereLine,
+  openOnTwinLine,
+  stoppedElsewhereLine,
   stoppedHeldLine,
   waitingLine,
+  type OfferedWait,
+  type OwnerTurn,
 } from "../core/mirror.ts";
 import { transcriptModel } from "../core/ground.ts";
 import type { ModesDefinition } from "../core/modes.ts";
 import { lineStations, recordPart } from "../core/progress.ts";
+import { readyTicketLine, readyTickets, type TicketRecord } from "../core/plan-documents.ts";
 import { stopNotHeld, type OwnerJournal, type ReportedModel } from "../core/record-lines.ts";
 import {
   lineCount,
@@ -42,7 +50,6 @@ import {
   onePerLoad,
   loadsOf,
   sessionLoadsOf,
-  SESSIONS_GITIGNORE,
   oldestFirst,
   parseChangeLoads,
   parseSessionFact,
@@ -54,52 +61,57 @@ import {
   type ShellReading,
   type SkillLoadFact,
 } from "../core/skill-loads.ts";
-import { planHasTickets } from "./changes.ts";
+import { planHasTickets, plansHere } from "./changes.ts";
 import { atomicWriteFile } from "./fs/io.ts";
 import { mainCheckout, sessionsHome } from "./git.ts";
 import { worktreesOf } from "./situation.ts";
 import {
   committedRecord,
+  doneOnTwins,
+  openOnTwins,
   editsToKeep,
+  recordIdsHere,
   shownPatchOwed,
   stoppedHere,
+  stoppedOnTwins,
   stopsUncommitted,
   workingRecord,
+  workingRecords,
 } from "./hooks.ts";
+import { indexedGuardLines } from "./writer.ts";
+import { CHANGE_ID, RECORDS, recordsPattern } from "../core/store.ts";
 
 /**
  * Where the skill loads land (J-116 S2; `../core/skill-loads.ts` reads them
  * from the event). A load happens before any record exists, at the
  * orientation, in frame's reading before the proposal, in a question turn,
  * on a resume, so every load is written first to the session's fact,
- * `.greenline/ledger/sessions/<date>-<session>.jsonl`, the main checkout's
- * for every worktree (J-215 S1), with the turn the
- * hooks number from each turn's start (the counter a working file under
- * `.greenline/tmp/sessions/` holds). When the session writes a change's
+ * `<date>-<session>.jsonl` in the store's local skill loads, shared by every
+ * checkout (J-250, ruling 21), with the turn the
+ * hooks number from each turn's start (the counter a local file of the
+ * store's sessions holds). When the session writes a change's
  * record, opening it or resuming it, the session names that change at that
  * turn, and the change's loads are the session's from that turn while its
- * record stays open, each appended to `.greenline/ledger/<id>/skills/<date>.jsonl`
+ * record stays open, each appended to `ledger/<id>/skills/<date>.jsonl`
  * with the step its record was in; a session that opens no change keeps its
  * loads as its own. A load goes to the change the branch holds open, the
  * session's naming deciding only where no one change stands open there
  * (J-135 S2). Both files are generated, append-only and output-free, and
- * `greenline tidy` removes neither; the sessions' folder carries its own
- * `.gitignore`, so a session's fact stays local to the clone, while the
- * change's file is committed with the change.
+ * `greenline tidy` removes neither; a session's fact is a local file of the
+ * store, never sent, while the change's file is saved with the change.
  */
 
-const LEDGER = ".greenline/ledger";
-/** The session facts' home, from the root. */
-const SESSIONS_HOME: string = `${LEDGER}/sessions`;
+const LEDGER = RECORDS.ledger;
 
 /**
- * The sessions' facts' folder: the main checkout's for every worktree of
- * the repository (J-215 S1), as the sessions' working files stand in one
- * home (J-199 S1), so a session in the main checkout that works in a
- * worktree of the change's own keeps one fact, read alike from both.
+ * The sessions' facts' folder: the store's local folder, shared by every
+ * checkout of the codebase (J-250, ruling 21), read through the main
+ * checkout's settings for every worktree of the repository (J-215 S1), so a
+ * session in the main checkout that works in a worktree of the change's own
+ * keeps one fact, read alike from both.
  */
 function sessionFactsHome(root: string): string {
-  return join(mainCheckout(root), SESSIONS_HOME);
+  return localPath(mainCheckout(root), "skillLoads");
 }
 
 /** A session id as a file name takes it: letters, digits and dashes, at most 80 of them. */
@@ -198,19 +210,6 @@ function sessionLines(root: string, session: string): readonly SessionLine[] {
   }
 }
 
-/**
- * The sessions' folder's own `.gitignore`, written where it is absent as a
- * session's fact is appended (J-135 S2): the folder's files, the ignore
- * file itself among them, are local, never committed and never swept by
- * `git clean -f`.
- */
-function ignoreSessions(root: string): void {
-  const path = join(sessionFactsHome(root), ".gitignore");
-  if (existsSync(path)) return;
-  mkdirSync(join(path, ".."), { recursive: true });
-  atomicWriteFile(path, SESSIONS_GITIGNORE);
-}
-
 /** Append one line to a JSON Lines file, making its folder. */
 function appendLine(path: string, value: SessionLine | SkillLoadFact): void {
   mkdirSync(join(path, ".."), { recursive: true });
@@ -233,7 +232,7 @@ function appendToChange(root: string, id: string, loads: readonly SkillLoadFact[
   // The files read and appended to under one hold, so two hooks at once never append one load twice (J-208 S1).
   holdingLoads(root, id, () => {
     for (const load of loadsMissing(keptLoads(root, id), loads))
-      appendLine(join(root, skillsFolder(id), `${load.at.slice(0, 10)}.jsonl`), load);
+      appendLine(join(recordsRoot(root), skillsFolder(id), `${load.at.slice(0, 10)}.jsonl`), load);
   });
 }
 
@@ -305,7 +304,7 @@ function holdingLoads(root: string, id: string, append: () => void): void {
 
 /** A change's loads as its folder's `skills/<date>.jsonl` files hold them, oldest first. */
 function keptLoads(root: string, id: string): readonly SkillLoadFact[] {
-  const folder = join(root, skillsFolder(id));
+  const folder = join(recordsRoot(root), skillsFolder(id));
   let names: readonly string[];
   try {
     names = readdirSync(folder)
@@ -469,7 +468,7 @@ function stepRead(
 ): StepRead {
   let text: string;
   try {
-    text = readFileSync(join(root, recordPath(id)), "utf8");
+    text = readFileSync(join(recordsRoot(root), recordPath(id)), "utf8");
   } catch {
     return { kind: "unread" };
   }
@@ -538,15 +537,7 @@ function fromRootOf(root: string, path: string): string | undefined {
 
 /** The paths the installation placed, from the lock; none when it cannot be read. */
 export function installedPaths(root: string): ReadonlySet<string> {
-  try {
-    const lock = parseLock(
-      readFileSync(join(root, ".greenline", "lock.json"), "utf8"),
-      ".greenline/lock.json",
-    );
-    return lock._tag === "ok" ? new Set(lock.value.files.keys()) : new Set();
-  } catch {
-    return new Set();
-  }
+  return new Set(storedLock(root)?.files.keys() ?? []);
 }
 
 /**
@@ -672,7 +663,6 @@ export function noteLoads(note: LoadNote): void {
   // What a reset took from the change's files comes back before this call's loads join both (J-198 S1).
   if (change !== undefined) rejoinLoads(home, change);
   if (safe !== undefined) {
-    ignoreSessions(root);
     for (const fact of facts)
       appendLine(sessionFactPath(root, safe, event.at), { ...fact, noted: change ?? null });
   }
@@ -731,7 +721,7 @@ export function takeLoadsNoted(root: string, call: string | null): boolean | und
 }
 
 /**
- * Write one line to the session's raw log, `.greenline/tmp/sessions/<session>.log.jsonl`
+ * Write one line to the session's raw log, `the store's local sessions/<session>.log.jsonl`
  * in the main checkout, a working file no commit carries (J-225 S1): an
  * error caught while a load is noted, in place of silence. Never fails.
  * @param root the repository root
@@ -759,8 +749,8 @@ export function logSessionError(
   }
 }
 
-/** A record's path from the root, `.greenline/ledger/<id>.md`, read for its id. */
-const RECORD = /^\.greenline\/ledger\/([^/]+)\.md$/;
+/** A record's path from the root, `ledger/<id>.md`, read for its id. */
+const RECORD = new RegExp(String.raw`^${recordsPattern("ledger")}/([^/]+)\.md$`);
 
 /**
  * The changes whose records a write-class tool writes, by their paths.
@@ -775,7 +765,9 @@ export function recordsWritten(
   base: string,
 ): readonly string[] {
   const ids = paths.flatMap((path) => {
-    const where = fromRootOf(root, isAbsolute(path) ? path : join(base, path));
+    const absolute = isAbsolute(path) ? path : join(base, path);
+    // A record stands in the checkout's records folder since J-249, its path read from the folder.
+    const where = fromRootOf(recordsRoot(root), absolute) ?? fromRootOf(root, absolute);
     const id = where === undefined ? undefined : RECORD.exec(where)?.[1];
     return id !== undefined && CHANGE_ID.test(id) ? [id] : [];
   });
@@ -805,7 +797,6 @@ export function nameChange(root: string, session: string, change: string, at: st
     rejoinLoads(root, change);
     return;
   }
-  ignoreSessions(root);
   appendLine(sessionFactPath(root, safe, at), { change, turn: turnOf(root, session), at });
   const joining = lines
     .slice(named + 1)
@@ -959,7 +950,7 @@ function stoppedInSession(
  * @param id the change, undefined where none stands open or stopped here
  * @param session the harness's session id, null for the session whose turn started last
  * @param journal the session's journaled messages of the owner, by its id (`ownerJournal`), read against the stopped line (J-228 S1)
- * @param words the owner's message of the turn, undefined where none stands
+ * @param turn the owner's words of the turn and the waits the turn before offered, undefined where none stands (J-298)
  * @returns the line, unindented
  */
 export function stoppedHeldText(
@@ -967,34 +958,34 @@ export function stoppedHeldText(
   id: string | undefined,
   session: string | null,
   journal: (session: string) => OwnerJournal,
-  words?: string,
+  turn?: OwnerTurn,
 ): string | undefined {
   if (id === undefined || !stoppedInSession(root, id, session, journal)) return undefined;
   const record = workingRecord(root, id);
-  return stoppedHeldLine(id, record?.stopped, recordAnswer(record, words));
+  return stoppedHeldLine(id, record?.stopped, recordAnswer(id, record, turn));
 }
 
 /**
- * The stop's commit the mirror and status name (J-210 S1, the run
+ * The stop's save the mirror and status name (J-210 S1, the run
  * j196t-states-stop-2c): one line for each record that reads stopped while
- * no commit holds the stop, until the commit stands, undefined where none
- * does. A record the owner's message of the turn answers or resumes
+ * its twin does not hold the stop as saved, until the save stands,
+ * undefined where none does. A record the owner's message of the turn answers or resumes
  * (`answersRecord`, J-205 S1, J-214 S1) owes none: its first write sets it
  * open. Where the tree holds uncommitted edits outside the folder and the
  * folder no shown patch, the line names them and the patch the stop keeps
  * (J-214 S1, `editsToKeep`).
  * @param root the repository root
- * @param words the owner's message of the turn, undefined where none stands
+ * @param turn the owner's words of the turn and the waits the turn before offered, undefined where none stands (J-298)
  * @param ids the changes to read, every record the working tree holds where none are given
  * @returns the lines, unindented and joined, or undefined
  */
 export function stopCommitText(
   root: string,
-  words: string | undefined,
+  turn: OwnerTurn | undefined,
   ids?: readonly string[],
 ): string | undefined {
   const owed = stopsUncommitted(root, ids).filter(
-    (id) => !answersRecord(workingRecord(root, id), words),
+    (id) => !answersRecord(id, workingRecord(root, id), turn),
   );
   return owed.length === 0
     ? undefined
@@ -1008,15 +999,162 @@ export function stopCommitText(
  * lacks its edits (`shownPatchOwed`); the mirror and `greenline status`
  * print it alike.
  * @param root the repository root
- * @param words the owner's message of the turn, undefined where none stands
+ * @param turn the owner's words of the turn and the waits the turn before offered, undefined where none stands (J-298)
  * @returns the line, unindented, or undefined where no one change stopped here waits on the owner
  */
-export function stoppedWaitText(root: string, words: string | undefined): string | undefined {
+export function stoppedWaitText(root: string, turn: OwnerTurn | undefined): string | undefined {
   const id = stoppedHere(root);
   const record = id === undefined ? undefined : workingRecord(root, id);
   return id === undefined || record === undefined
     ? undefined
-    : waitingLine(record, id, words, shownPatchOwed(root, id));
+    : waitingLine(id, record, turn, { stopped: true, shown: shownPatchOwed(root, id) });
+}
+
+/**
+ * Each change stopped on another branch, with its wait, while the branch
+ * names no change of its own (J-274, ruling 2; the run j258c-states-stop-1,
+ * whose first turn on main after the stop named no wait): read from the
+ * store's twins by their refs' files and their derived indexes alone, so a
+ * hook's event starts no git process more (ruling 5); a twin whose index is
+ * missing or stale is left for `greenline status`, which reads it through
+ * git. The mirror prints the lines at the turn's opening; the shown patch is
+ * named once the change's branch is reached, by its own waiting line.
+ * @param root the code checkout's root
+ * @param turn the owner's words of the turn and the waits the turn before offered, undefined where none stands (J-298)
+ * @returns the lines, unindented, by id
+ */
+export function stoppedElsewhereText(root: string, turn: OwnerTurn | undefined): readonly string[] {
+  return stoppedOnTwins(root, recordIdsHere(root), indexedGuardLines).map((entry) =>
+    stoppedElsewhereLine(
+      entry.id,
+      entry.branch,
+      recordFacts(entry.text),
+      turn,
+      entry.worktree,
+      entry.clone,
+    ),
+  );
+}
+
+/**
+ * The waits on the owner the records a turn's mirror reads name (J-298,
+ * rulings 2 and 3), which a turn's end notes as offered to the owner's next
+ * words and a session's opening notes at its first prompt: the change
+ * the branch holds, its record open or stopped; where it holds none, the one
+ * change stopped here and each change stopped on another branch, read from
+ * the store's twins by file reads alone, as the mirror reads them (J-274,
+ * ruling 5). Each wait is the record's next line's action (`recordWait`).
+ * @param root the code checkout's root
+ * @param change the change the branch holds, undefined where none
+ * @returns the waits, by change
+ */
+export function mirroredWaits(root: string, change: string | undefined): readonly OfferedWait[] {
+  const read = (id: string, record: RecordFacts | undefined): readonly OfferedWait[] => {
+    const wait = recordWait(record);
+    return wait === undefined ? [] : [{ change: id, wait }];
+  };
+  if (change !== undefined) return read(change, workingRecord(root, change));
+  const here = stoppedHere(root);
+  return [
+    ...(here === undefined ? [] : read(here, workingRecord(root, here))),
+    ...stoppedOnTwins(root, recordIdsHere(root), indexedGuardLines).flatMap((entry) =>
+      read(entry.id, recordFacts(entry.text)),
+    ),
+  ];
+}
+
+/**
+ * Each done change on another branch whose records have not landed, read
+ * on the default branch while the branch names no change of its own
+ * (J-289, ruling 3): from the store's twins by their refs' files and their
+ * derived indexes alone, so a hook's event starts no git process for it; a
+ * twin whose index is missing or stale is left for `greenline status`. The
+ * mirror prints the lines at the turn's opening.
+ * @param root the code checkout's root
+ * @returns the lines, unindented, by id
+ */
+export function doneElsewhereText(root: string): readonly string[] {
+  return doneOnTwins(root, recordIdsHere(root), indexedGuardLines).map((entry) =>
+    doneElsewhereLine(entry),
+  );
+}
+
+/**
+ * Each open change whose record another branch's twin holds, read on the
+ * default branch while the branch names no change of its own (J-296,
+ * ruling 4), a change open in another worktree of this clone left to its
+ * own line: from the store's twins by their refs' files and their derived
+ * indexes alone, so a hook's event starts no git process for it; a twin
+ * whose index is missing or stale is left for `greenline status`. The
+ * mirror prints the lines at the turn's opening.
+ * @param root the code checkout's root
+ * @param worktrees the changes open in other worktrees, named on their own line
+ * @returns the lines, unindented, by id
+ */
+export function openOnTwinsText(root: string, worktrees: readonly string[]): readonly string[] {
+  return openOnTwins(root, new Set([...recordIdsHere(root), ...worktrees]), indexedGuardLines).map(
+    (entry) => openOnTwinLine(entry),
+  );
+}
+
+/** The states a ticket's progress reads. */
+const TICKET_STATES = [
+  "open",
+  "stopped",
+  "done",
+  "dropped",
+] as const satisfies readonly TicketRecord["state"][];
+
+/** A record's state where a ticket's progress reads it, undefined for any other. */
+function ticketState(state: string | undefined): TicketRecord["state"] | undefined {
+  return TICKET_STATES.find((each) => each === state);
+}
+
+/**
+ * Each ready ticket of a complete list, as the turn's opening names it
+ * (J-285, ruling 2): the plans the records folder holds, each tickets file
+ * marked complete, read against the records that name its plan and ticket,
+ * as `greenline status` derives the ready frontier, each ticket with its
+ * plan and its approved mode, while the plan's planning record stands open
+ * or stopped; the records read as the turn's other record lines read them,
+ * only where a complete list stands.
+ * @param root the code checkout's root
+ * @param definition the loaded modes, undefined where none could be read
+ * @returns the lines, unindented, none where no ticket is ready
+ */
+export function readyTicketsText(
+  root: string,
+  definition: ModesDefinition | undefined,
+): readonly string[] {
+  if (definition === undefined) return [];
+  const complete = plansHere(root, definition).flatMap((plan) => {
+    const tickets = plan.contents._tag === "ok" ? plan.contents.value.tickets?.parsed : undefined;
+    return tickets?._tag === "ok" && tickets.value.status === "complete"
+      ? [{ name: plan.name, file: tickets.value }]
+      : [];
+  });
+  if (complete.length === 0) return [];
+  const entries = workingRecords(root);
+  const records = entries.flatMap(({ facts }) => {
+    const state = ticketState(facts.state);
+    return facts.plan === undefined || facts.ticket === undefined || state === undefined
+      ? []
+      : [{ plan: facts.plan, ticket: facts.ticket, state }];
+  });
+  // The planning records, which name the plan and no ticket: a done or dropped one opens no ticket.
+  const planning = (name: string): readonly string[] =>
+    entries.flatMap(({ facts }) =>
+      facts.plan === name && facts.ticket === undefined && facts.state !== undefined
+        ? [facts.state]
+        : [],
+    );
+  return complete.flatMap(({ name, file }) =>
+    readyTickets(
+      file,
+      records.filter((record) => record.plan === name),
+      planning(name),
+    ).map((ready) => readyTicketLine(ready, name)),
+  );
 }
 
 /**

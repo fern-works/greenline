@@ -26,7 +26,8 @@ describe("J-89 S1 the builder never handles a brief file", () => {
     expect(ledger).toContain(
       "The brief of every step that starts a fresh agent, design's, anticipate's, review's and verify's, is a file the builder never writes: `greenline brief --change <id> --step <step> --round <n>`",
     );
-    expect(ledger).toContain("`.greenline/ledger/<id>/brief-<step>-<n>.md`");
+    // J-250 S1: the brief is a local file of the change's working folder, which no save commits.
+    expect(ledger).toContain("`brief-<step>-<n>.md` in the change's working folder");
     expect(ledger).toContain("Start the agent with that path and nothing else.");
     expect(ledger).toContain(
       "The builder never opens, copies, diffs or derives a brief file, one the command wrote included: a read of one is a finding for the next review",
@@ -34,8 +35,8 @@ describe("J-89 S1 the builder never handles a brief file", () => {
     expect(ledger).toContain("(GL0408)");
     expect(ledger).toContain("anticipate's `--artifact` and `--contract`");
     expect(ledger).not.toContain("Anticipate's brief is the builder's file");
-    expect(ledger).not.toContain("`.greenline/tmp/<id>/brief-<step>-<n>.md`");
-    expect(work).not.toContain("`.greenline/tmp/<id>/brief-<step>-<n>.md`");
+    expect(ledger).not.toContain("`work/<id>/brief-<step>-<n>.md`");
+    expect(work).not.toContain("`work/<id>/brief-<step>-<n>.md`");
   });
 
   it("the reviewers page has the command write each reviewer's brief and the builder start the reviewer with its path alone", () => {
@@ -48,7 +49,7 @@ describe("J-89 S1 the builder never handles a brief file", () => {
       "Never open, copy, diff or derive a brief file, one the command wrote for you included: a read of one is a finding for the next review",
     );
     expect(reviewers).toContain("which the reviewer alone reads whole");
-    expect(reviewers).not.toContain(".greenline/tmp/<id>/brief-review-<n>.md");
+    expect(reviewers).not.toContain("work/<id>/brief-review-<n>.md");
   });
 
   it("the review skill and the reviewer's page say the same", () => {
@@ -73,12 +74,12 @@ describe("J-89 S1 the builder never handles a brief file", () => {
     expect(references("verify")).toContain(
       "The builder never writes, opens, copies, diffs or derives a brief file.",
     );
-    expect(verify + references("verify")).not.toContain(".greenline/tmp/<id>/brief-verify-1.md");
+    expect(verify + references("verify")).not.toContain("work/<id>/brief-verify-1.md");
   });
 
-  it("the close section links each brief the command wrote, from the status listing", () => {
+  it("J-250 S1 the close section names each brief the command wrote, from the status listing, never by a link", () => {
     expect(close).toContain(
-      "a link to each brief the change's status lists, taken from that listing and never by opening one",
+      "the name of each brief the change's status lists, taken from that listing and never by opening one, and never a link, since the tidy removes the working folder that holds them",
     );
     // J-93 S2: the status command and the brief command stand on close's references page.
     expect(references("close")).toContain(

@@ -1,6 +1,6 @@
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startInspector, type InspectorHandle } from "../../../src/shell/inspect/server.ts";
 import {
@@ -12,6 +12,7 @@ import {
   PLAN,
   PLANNING,
 } from "./homes-fixture.ts";
+import { recordsAt, at } from "../../helpers/records.ts";
 
 /**
  * The plans view through its real seam: the inspector's server over a
@@ -149,17 +150,17 @@ describe("the plans view, served", () => {
   });
 
   it("S2 answers a plan it does not hold, and a name that is not a plan's, with 404", async () => {
-    expect((await json("api/plans/007-absent")).status).toBe(404);
+    expect((await json("api/plans/2026-10-07-absent")).status).toBe(404);
     expect((await json("api/plans/..%2F..%2Fetc")).status).toBe(404);
     expect((await json("api/plans/%E0")).status).toBe(404);
   });
 
   it("S2 reads a raised ticket's opening mode as status does, and keeps a sibling plan's findings off the page", async () => {
-    const raised = `.greenline/ledger/2026-10-13-highlight.md`;
-    const sibling = `.greenline/plans/${PLAN}-v2`;
+    const raised = `ledger/2026-10-13-highlight.md`;
+    const sibling = `plans/${PLAN}-v2`;
     try {
       writeFileSync(
-        join(root, raised),
+        at(root, raised),
         [
           "---",
           "mode: regular",
@@ -183,9 +184,9 @@ describe("the plans view, served", () => {
           "",
         ].join("\n"),
       );
-      mkdirSync(join(root, sibling));
+      mkdirSync(at(root, sibling));
       writeFileSync(
-        join(root, sibling, "tickets.md"),
+        at(root, `${sibling}/tickets.md`),
         "---\nstatus: complete\n---\n\n## T1\n\nmode: quick\n",
       );
       const { body } = await json(`api/plans/${PLAN}`);
@@ -197,8 +198,8 @@ describe("the plans view, served", () => {
       expect(third.mode).toBe("quick");
       expect(JSON.stringify(body.plan.notes)).not.toContain(`${PLAN}-v2`);
     } finally {
-      rmSync(join(root, raised), { force: true });
-      rmSync(join(root, sibling), { recursive: true, force: true });
+      rmSync(at(root, raised), { force: true });
+      rmSync(at(root, sibling), { recursive: true, force: true });
     }
   });
 
@@ -214,10 +215,10 @@ describe("the plans view, served", () => {
         join(outside, "notes.md"),
         "---\nstatus: draft\n---\n\nPrivate note witness.\n",
       );
-      symlinkSync(join(outside, "plan"), join(root, ".greenline/plans/008-elsewhere"));
-      symlinkSync(join(outside, "notes.md"), join(root, `.greenline/plans/${PLAN}/notes.md`));
+      symlinkSync(join(outside, "plan"), recordsAt(root, "plans/2026-10-08-elsewhere"));
+      symlinkSync(join(outside, "notes.md"), recordsAt(root, `plans/${PLAN}/notes.md`));
       const list = await json("api/plans");
-      const elsewhere = await json("api/plans/008-elsewhere");
+      const elsewhere = await json("api/plans/2026-10-08-elsewhere");
       const plan = await json(`api/plans/${PLAN}`);
       for (const read of [list, elsewhere, plan]) {
         expect(JSON.stringify(read.body)).not.toContain("Private plan witness.");
@@ -226,14 +227,14 @@ describe("the plans view, served", () => {
       // A linked plan directory or document is no entry of the plans folder: never listed, never read.
       expect(elsewhere.status).toBe(404);
       expect(list.body.plans.map((entry: { name: string }) => entry.name)).not.toContain(
-        "008-elsewhere",
+        "2026-10-08-elsewhere",
       );
       expect(
         plan.body.plan.documents.map((document: { file: string }) => document.file),
       ).not.toContain("notes.md");
     } finally {
-      rmSync(join(root, ".greenline/plans/008-elsewhere"), { force: true });
-      rmSync(join(root, `.greenline/plans/${PLAN}/notes.md`), { force: true });
+      rmSync(recordsAt(root, "plans/2026-10-08-elsewhere"), { force: true });
+      rmSync(recordsAt(root, `plans/${PLAN}/notes.md`), { force: true });
       rmSync(outside, { recursive: true, force: true });
     }
   });
@@ -243,12 +244,12 @@ describe("the plans view, served", () => {
     const outside = mkdtempSync(join(tmpdir(), "greenline-plans-folder-outside-"));
     let linked: InspectorHandle | undefined;
     try {
-      renameSync(join(workspace.root, ".greenline/plans"), join(outside, "plans"));
+      renameSync(recordsAt(workspace.root, "plans"), join(outside, "plans"));
       writeFileSync(
         join(outside, "plans", PLAN, "spec.md"),
         "---\nstatus: complete\n---\n\nPrivate spec witness.\n",
       );
-      symlinkSync(join(outside, "plans"), join(workspace.root, ".greenline/plans"));
+      symlinkSync(join(outside, "plans"), recordsAt(workspace.root, "plans"));
       linked = await startInspector(workspace.root, workspace.env, 0);
       const list = await (await fetch(`${linked.url}api/plans`)).json();
       const plan = await fetch(`${linked.url}api/plans/${PLAN}`);

@@ -42,7 +42,7 @@
       "promise": "quick, the builder alone",
       "typicalRequest": "a settled one-commit fix",
       "fixRounds": 0,
-      "budget": { "words": 11384 },
+      "budget": { "words": 11634 },
       "steps": {
         "frame": { "depth": "inline" },
         "design": { "depth": "inline" },

@@ -1,17 +1,17 @@
 import { posix } from "node:path";
 import type { ChangedFile, ChangedFiles } from "../../core/inspector/documents.ts";
-import { parseLock } from "../../core/lock.ts";
+import { storedLock } from "../settings.ts";
 import { FixedAnswers, readGit } from "../code-tree.ts";
-import { createNodeFileIo } from "../fs/io.ts";
-import { readInstalledFile } from "./repository-read.ts";
+import { PROJECT_FOLDER, STORE } from "../../core/store.ts";
 
 /*
  * The files a change's commits touched (J-154 S3): each commit's files with
  * the lines added and removed, read from git once a process, since a
  * commit's id fixes them, and grouped by folder for the change page and the
  * desk. The files under the trees the installation writes, which its lock
- * lists, and the practice's own folder `.greenline/` are counted apart and
- * not listed: they are the installation's, not the change's code.
+ * lists, the settings file and the old project folder of a commit made
+ * before 0.3.0 are counted apart and not listed: they are the
+ * installation's or the practice's records, not the change's code.
  */
 
 /** One commit with its time and the files it touched. */
@@ -105,16 +105,15 @@ export function commitFiles(
 }
 
 /**
- * Whether a path is the installation's: under `.greenline/`, or a file its
- * lock lists.
+ * Whether a path is the installation's: `.greenline.json`, under the old
+ * project folder (J-250), or a file its lock lists.
  * @param root the repository root
  * @returns the test
  */
 export function installedTest(root: string): (path: string) => boolean {
-  const text = readInstalledFile(root, createNodeFileIo(), ".greenline/lock.json");
-  const lock = text._tag === "ok" ? parseLock(text.value, ".greenline/lock.json") : undefined;
-  const files = lock?._tag === "ok" ? new Set(lock.value.files.keys()) : new Set<string>();
-  return (path) => path.startsWith(".greenline/") || files.has(path);
+  const files = new Set(storedLock(root)?.files.keys() ?? []);
+  return (path) =>
+    path === STORE.settings || path.startsWith(`${PROJECT_FOLDER}/`) || files.has(path);
 }
 
 /** No files: the answer for no commits, or for commits git cannot read. */

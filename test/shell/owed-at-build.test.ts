@@ -1,17 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  HOOKS_ON,
-  MANIFEST_SCHEMA_VERSION,
-  NO_PROCEED,
-  type Manifest,
-} from "../../src/core/manifest.ts";
+import { HOOKS_ON, SETTINGS_FORMAT, NO_PROCEED, type Manifest } from "../../src/core/manifest.ts";
 import { owedSkills } from "../../src/core/habits-owed.ts";
 import { owedAtDone, proposalLines } from "../../src/shell/habits-owed.ts";
 import { compileInstallation } from "../../src/shell/installation.ts";
+import { gitWorkspace, recordsAt, at } from "../helpers/records.ts";
 
 /**
  * The owed habits at a regular build (J-200 S1, the run j196c-roster-use,
@@ -28,7 +22,7 @@ if (compiled._tag !== "ok") throw new Error("the corpus does not compile");
 const installation = compiled.value;
 
 const MANIFEST: Manifest = {
-  schemaVersion: MANIFEST_SCHEMA_VERSION,
+  format: SETTINGS_FORMAT,
   targets: ["claude-code"],
   skills: { exclude: [], include: [] },
   connectors: {},
@@ -82,15 +76,14 @@ const RUN_PLAN = [
 ];
 
 function workspace(record: string, touched: readonly string[] = []): string {
-  const root = mkdtempSync(join(tmpdir(), "greenline-owed-build-"));
+  const root = gitWorkspace("greenline-owed-build-");
   roots.push(root);
-  mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
-  writeFileSync(join(root, ".greenline", "ledger", `${ID}.md`), record);
+  mkdirSync(recordsAt(root, "ledger"), { recursive: true });
+  writeFileSync(recordsAt(root, "ledger", `${ID}.md`), record);
   if (touched.length > 0) {
-    execFileSync("git", ["-c", "init.defaultBranch=main", "init", "--quiet"], { cwd: root });
     for (const path of touched) {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), "touched\n");
+      writeFileSync(at(root, path), "touched\n");
     }
   }
   return root;

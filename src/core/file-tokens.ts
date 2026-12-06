@@ -48,7 +48,6 @@ const STANDARD_EXEMPTIONS: readonly { readonly glob: string; readonly kind: stri
     "build/**",
     "out/**",
     "coverage/**",
-    ".greenline/**",
     ".claude/skills/**",
     ".agents/skills/**",
     "AGENTS.md",

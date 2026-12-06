@@ -1,7 +1,7 @@
 # garden's operations through greenline
 
 Every consultation runs through one command, `greenline connectors call
-garden <operation>`, which starts the garden command the manifest names with
+garden <operation>`, which starts the garden command the owner's settings name with
 literal arguments, checks its reply and records a receipt before it prints
 anything. The six operations:
 
@@ -66,16 +66,16 @@ runs.
 | `budget`             | the read asked for more than the request's budget allows                              |
 | `excluded`           | the read would deliver a unit the repository excludes                                 |
 | `invalid-request`    | garden or greenline refused the call's arguments                                      |
-| `missing-executable` | the garden command the manifest names is not installed or cannot run                  |
+| `missing-executable` | the garden command the owner's settings name is not installed or cannot run           |
 | `process`            | the command ended without a reply, or could not start                                 |
 | `output-cap`         | the command printed more than 2 MiB                                                   |
 | `protocol`           | the reply was not one valid garden result for the call made                           |
 | `configuration`      | garden is disabled, the change is not open or stopped, or the policy or endpoint changed            |
 | `evidence`           | the receipt could not be written or confirmed, so the call is not recorded            |
 
-The receipts are generated under `.greenline/ledger/receipts/`, one
-collection per request. Never edit one by hand; `.greenline/ledger/README.md`
+The receipts are generated under `ledger/receipts/`, one
+collection per request. Never edit one by hand; `LEDGER.md` beside the skills
 says what they hold and where a change's sections name what a consultation
 changed.
 
-The decisions book, whose root statements the facets of a `list` derive from, is `.greenline/DECISIONS.md`; the ledger guide, `.greenline/ledger/README.md`, says how a change's sections name what a consultation changed.
+The decisions book, whose root statements the facets of a `list` derive from, is `DECISIONS.md` in the records folder; the ledger guide, `LEDGER.md` beside the skills, says how a change's sections name what a consultation changed.

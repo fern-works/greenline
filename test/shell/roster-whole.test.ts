@@ -145,7 +145,7 @@ describe("S18b the kept habits, the trial habits and the extras", () => {
 
   it("S18b pr-writing links the change record and opens a PR only on the owner's word", () => {
     const body = prose("pr-writing");
-    expect(body).toContain("Change record: `.greenline/ledger/<id>.md`");
+    expect(body).toContain("Change record: `ledger/<id>.md`");
     expect(body).toContain("The body is a projection of the change record");
     // J-73 S3: the push and the PR are the close step's landing; the habit offers only the forge edit.
     expect(body).toContain(

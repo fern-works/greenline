@@ -1,6 +1,6 @@
 /** The close's record and commits (J-84 S1): the sentences the block, the ledger and work guides and the close and verify skills give an agent, read from the corpus as it ships. */
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { corpusPage } from "./skill-text.ts";
 import { z } from "zod";
@@ -41,7 +41,7 @@ describe("J-84 S1 done only on green checks, probes apart", () => {
   it("the close sets done only when every check's latest run is green, and a merged result's red keeps the change open", () => {
     // J-93 S2: the record's marks stand once on close's references page.
     expect(block).toContain(
-      "Set `done` only when the latest run of every check under `.greenline/ledger/<id>/checks/` is green, as `greenline status --change <id>` shows;",
+      "Set `done` only when the latest run of every check under `ledger/<id>/checks/` is green, as `greenline status --change <id>` shows;",
     );
     expect(close).toContain(
       'The state is done only when the latest run of every check of the change is green: run a red check again on the final code once its cause is fixed, and while one stays red, the merged result\'s included, the change stays open, the "next" line names that check, and the owner hears why.',
@@ -79,13 +79,15 @@ describe("J-84 S1 done only on green checks, probes apart", () => {
 });
 
 describe("J-84 S1 the trailer written right and never moved", () => {
-  it("the block and the ledger guide put the trailer in the message's last paragraph beside the harness's line, when the commit is made", () => {
+  it("the block and the ledger guide put the trailers in the message's last paragraph beside the harness's line, the record's just above the change's, when the commit is made", () => {
     expect(block).toContain(
-      "Every commit carries the trailer `Greenline-Change: <id>` from the moment it is made, as the last line of the message's last paragraph, one block with any trailer the harness adds there, such as `Co-Authored-By`;",
+      "Every commit, but on a personal install, carries the trailer `Greenline-Change: <id>` from the moment it is made, as the last line of the message's last paragraph, one block with any trailer the harness adds there, such as `Co-Authored-By`;",
     );
     expect(ledger).toContain(
-      "Every commit of a change carries the trailer `Greenline-Change: <id>`, written when the commit is made, in the message's last paragraph, where Git reads trailers: a line the harness adds there, such as `Co-Authored-By`, shares that paragraph, with no blank line between them, and the change's trailer is its last line.",
+      "Every commit of a change, but on a personal install, carries three trailers, written when the commit is made, in the message's last paragraph, where Git reads trailers: a line the harness adds there, such as `Co-Authored-By`, shares that paragraph, with no blank line between them, and the change's trailer, `Greenline-Change: <id>`, is its last line. Just above it stands `Greenline-Record: <commit>`, the record's commit the code commit was bound with,",
     );
+    // A typed change line ties nothing; the binding does (J-252, ruling 14).
+    expect(ledger).toContain("never a `Greenline-Change` line typed by hand");
   });
 
   it("no commit, an unpushed one included, is reset, amended, rebuilt or rewritten to move it", () => {
@@ -126,28 +128,26 @@ describe("J-84 S1 a stopped record opened before an edit, and the stop's commit 
       "A stopped change is set `open` before any edit of its record or its code, as the first write of the session that resumes it.",
     );
     expect(close).toContain(
-      "working edits the owner asks to commit are a commit of their own, apart from the stop's.",
+      "working edits the owner asks to commit are a commit of the code of their own.",
     );
   });
 
-  it("the stop's commit carries the record and its folder and nothing else, apart from the owner's commit of the working edits", () => {
+  it("J-250 S1 the stop's save carries the record and its folder and nothing of the code, apart from the owner's commit of the working edits", () => {
     expect(block).toContain(
-      'A stop is the owner\'s words that end the work for now, such as "stop there for today": set the state `stopped`, quote those words whole, one message of theirs, in its `stopped` line, rewrite the "next" line and commit the record and its folder, the check facts under it, and nothing else; working edits the owner asks to commit are a commit of their own, apart from the stop\'s.',
+      'A stop is the owner\'s words that end the work for now, such as "stop there for today": set the state `stopped`, quote those words whole, one message of theirs, in its `stopped` line, rewrite the "next" line and run `greenline save`, which saves the record and its folder and nothing of the code; working edits the owner asks to commit are a commit of the code of their own.',
     );
     expect(ledger).toContain(
-      "Every stop commits the record and its folder, the check facts under it, and nothing else, with the change's trailer, as AGENTS.md says; working edits the owner asks to commit are a commit of their own, apart from the stop's.",
+      "Every stop is saved with `greenline save`, which commits the record and its folder, the check facts under it, on this checkout's twin and nothing of the code; working edits the owner asks to commit are a commit of the code of their own.",
     );
     expect(work).toContain(
-      'at every stop, the state `stopped` and the "next" line, and the record and its folder committed with the change\'s trailer;',
+      'at every stop, the state `stopped` and the "next" line, and the record and its folder saved with `greenline save`;',
     );
     expect(work).toContain(
-      "A stop commits the record and its folder, the check facts under it, and nothing else:",
+      "A stop saves the record and its folder, the check facts under it, and nothing of the code:",
     );
-    expect(work).toContain(
-      "edits the owner asks to commit are a commit of their own, apart from the stop's.",
-    );
+    expect(work).toContain("edits the owner asks to commit are a commit of the code of their own.");
     expect(close).toContain(
-      "The stop's commit carries the change's trailer, and the working files stay for the close that finishes the change",
+      "The stop's save carries the record and its folder, and the working files stay for the close that finishes the change",
     );
     expect(work).not.toContain("A stop commits only the record");
   });
@@ -160,7 +160,7 @@ describe("J-84 S1 the merged result and the close's count", () => {
       "Make the merge in the order close's references give, then record the change's checks on the merge commit, so their facts name the merge they checked;",
     );
     expect(close).toContain(
-      "Check out the base and merge with its commit, `git merge --no-ff -F .greenline/tmp/<id>/merge-message.txt <branch>`; never `--no-commit` or `--squash`",
+      "Check out the base and merge with its commit, `git merge --no-ff -F <file> <branch>`, `<file>` that message's whole path; never `--no-commit` or `--squash`",
     );
     expect(close).toContain(
       "After a local merge, the change's checks run on the merged result through `greenline check`.",
@@ -169,7 +169,7 @@ describe("J-84 S1 the merged result and the close's count", () => {
 
   it("the close's audit counts the commits as they stand at its end", () => {
     expect(close).toContain(
-      "Count the commits and checks as they stand at the close's end: a number the close section states is read from the change's status when the section is written, after the landing, with the commit that carries the section counted; a statement of what holds of every commit, such as each carrying the trailer, needs no number.",
+      "Count the commits and checks as they stand at the close's end: a number the close section states is read from the change's status when the section is written, after the landing, and the save that carries the section adds no commit of the code; a statement of what holds of every commit, such as each carrying the trailer, needs no number.",
     );
   });
 });
@@ -191,23 +191,20 @@ describe("J-130 S1 the landing on a remote that is no forge", () => {
     expect(block).toContain("the `remote` line's offer");
   });
 
-  it("writes the local merge's order the hooks hold: the record on the branch first, the merge commit checked, its facts the one commit after it", () => {
-    expect(close).toContain("commit the record and its folder there, before the merge.");
+  it("J-250 S1 writes the local merge's order: the record saved on the branch first, the merge commit checked, its facts saved after it", () => {
+    expect(close).toContain("save the record with `greenline save` there, before the merge.");
     expect(close).toContain(
       "Run each check of the change on the merge commit through `greenline check --change <id> --step close -- <command>`, so its facts name the merge; it is the change's last check.",
     );
     expect(close).toContain(
-      "Commit those facts on the base, the record and its folder alone: git's hooks take the commit after the landing's merge as the change's and refuse its `done` while the latest run of a check, the merge's among them, is red.",
+      "Save those facts with `greenline save`: the save refuses the record's `done` while the latest run of a check, the merge's among them, is red.",
     );
-    expect(close).toContain("Commit nothing else on the base:");
+    expect(close).toContain("Make no other commit on the base:");
     expect(close).toContain(
       "A merge that fails, on a conflict or a command's error, is reported as it stands with git's words and left for the owner, never checked by another runner:",
     );
     expect(close).toContain(
       'Once the owner has concluded or aborted it, the record goes back to `open` on the change\'s branch, its "next" line naming the merge, and its close section says the merge failed.',
-    );
-    expect(ledger).toContain(
-      "On any branch, with a remote or none, so is the commit after a local landing's merge, the merge carrying the change's trailer, that stages only the change's record and folder:",
     );
   });
 
@@ -224,33 +221,31 @@ describe("J-130 S1 the landing on a remote that is no forge", () => {
     expect(close).toContain(reported);
     expect(build).toContain(reported);
     const flat = ledger.replace(/\s+/g, " ");
-    expect(flat).toContain(
-      "On any branch, with a remote or none, the commit that finishes or stops a change is that change's, trailer included, whatever state HEAD holds its record in",
-    );
-    expect(flat).toContain(
-      "The hooks read each record as the commit carries it, the staged version, never the working copy apart from it.",
-    );
+    // J-250 S1: the record is saved, never staged, and the writer reads it as the save carries it.
+    expect(flat).toContain("The writer reads each record as the save carries it.");
     expect(flat).not.toContain("A record HEAD holds `done` is closed");
-    expect(flat).toContain(
-      "The refusal leaves alone a merge commit, a conflicted merge concluded with `git commit` among them, and the commit after a local landing's merge",
-    );
     // J-144 S3: the refusal reaches the owner by its first sentence, in their terms.
     expect(flat).toContain(
       "a refusal you believe wrong is reported to the owner by its first sentence, in their terms, and never worked around",
     );
   });
 
-  it("J-139 S1 commits the owner's landing words after done with the record and its folder alone, and states the rule in the ledger guide", () => {
+  it("J-250 S1 and J-271 S1 saves the owner's landing words after done with the landing's answer, and states the rule in the ledger guide", () => {
     expect(close.replace(/\s+/g, " ")).toContain(
-      "Where the close committed the record `done` before the owner's words came, write them after it and commit the record and its folder alone the same way: git's hooks take that commit as the change's in every state, and a `done` record never goes with code beside it.",
+      "Where the close saved the record `done` before the owner's words came, write them after it and save it the same way: a saved `done` record changes only in its landing lines, with its `outcome` line and the close section's sentence on the landing in the save that writes the `landing` line; to mend anything else, set it `open`, mend it and set it `done` again.",
+    );
+    // J-271 S1, ruling 6: the owner's words are matched after the landing line's base.
+    expect(close.replace(/\s+/g, " ")).toContain(
+      'The save matches the owner\'s words after the base, so "Merge it." saves as `landing: "merge into main: Merge it."`.',
     );
     const flat = ledger.replace(/\s+/g, " ");
+    // J-250 S1 and J-271 S1, rulings 4 and 5: a saved done record changes in its landing lines with their answer, or goes back to open to be mended.
     expect(flat).toContain(
-      "and so is a commit of the record, its folder or both alone in every state, `done` included, the owner's words written after the close and a done change's check fact under its folder among them, on the default branch of a repository with a remote too, where only a record the index holds `open` is no change's, since no change opens there.",
+      "A record saved `done` or `dropped` changes only in its landing lines, with its `outcome` line and the close section's sentence on the landing in the save that writes the `landing` line, or goes back to open to be mended: set `state: open`, save it, mend it and set it done again, and every done door reads it again;",
     );
-    // J-144 S4: on every branch, the change's own included.
+    // J-271 S1, ruling 2: the save refuses done on each error the status would raise.
     expect(flat).toContain(
-      "A record HEAD holds `done` or `dropped` changes only in a commit of the record and its folder alone, the owner's words for the landing among them, and never with code beside it, on every branch, the change's own included: pre-commit refuses such a commit, naming the commit of the record alone",
+      "`greenline save` refuses `done` on each error `greenline status` would raise on the record, in the status's words.",
     );
   });
 
@@ -269,7 +264,7 @@ describe("J-168 S1 the close writes the outcome line", () => {
     expect(close).toContain(
       'the `outcome` line, `outcome: "<what landed>"`, one sentence in your own words under 200 characters saying what landed, never the why repeated',
     );
-    expect(close).toContain("git's hooks refuse `done` without it or over the length");
+    expect(close).toContain("`greenline save` refuses `done` without it or over the length");
     // The front names it in words and the handoff by the line it writes.
     expect(page("skills/close/SKILL.md")).toContain(
       'set the record\'s state, its "next" line, its cost and its outcome line',
@@ -281,7 +276,7 @@ describe("J-168 S1 the close writes the outcome line", () => {
     );
   });
 
-  it("names the outcome line's keeper: the record-form hold, its words read by the pictures' home and view scenario", () => {
+  it("names the outcome line's keeper: the writer's record-form fact, its words read by the pictures' home and view scenario", () => {
     const recipe = z
       .object({
         keepers: z.array(
@@ -292,10 +287,159 @@ describe("J-168 S1 the close writes the outcome line", () => {
       .parse(JSON.parse(readFileSync(join(repository, "corpus", "recipes", "close.json"), "utf8")));
     const kept = recipe.keepers.find((keeper) => keeper.promise.includes("outcome line"));
     expect(kept).toMatchObject({
-      kind: "hold",
-      where: "record-form",
+      kind: "fact",
+      where: "record-form, greenline's writer",
       cost: "free",
       oracle: "The pictures, the home and the view",
     });
+  });
+});
+
+describe("J-272 S1 a plan's push and merge after the landing line are the planning change's", () => {
+  const build = page("skills/build/references/greenline.md");
+
+  it("names the planning record's landing line as the one that lifts a plan's push, never a ticket's (ruling 2)", () => {
+    expect(close).toContain(
+      "A planning change's branch, its tickets' commits on it, is the planning change's: the planning record's saved `landing` line lifts its push, never a ticket's.",
+    );
+    expect(build).toContain(
+      "on a planning change's branch the push is the planning change's, its tickets' commits on it, and its record's `landing` line lifts it, never a ticket's.",
+    );
+    expect(ledger).toContain(
+      "its push waits for the planning record's `landing` line, never a ticket's",
+    );
+  });
+
+  it("names the planning change's id as the one a plan's merge carries, its message file written before the merge (ruling 3)", () => {
+    expect(close).toContain(
+      "then `Greenline-Change: <id>`, a plan's landing taking the planning change's id in both, never a ticket's, since the harness hook reads the change the merge lands from that line;",
+    );
+    expect(close).toContain(
+      "Write the file in a step of its own before the merge: the hook reads it before the merge runs.",
+    );
+    expect(ledger).toContain(
+      "A merge's change is read from its `-m` message or the file its `-F` names",
+    );
+  });
+});
+
+describe("J-273 S1 each page that orders a trailer names the personal install's exception where it orders it", () => {
+  it("the block, the build, review, plan and pr-writing pages and the ledger guide name it beside the order", () => {
+    const at = (text: string, order: string, exception: string): void => {
+      const from = text.indexOf(order);
+      expect(from, order).toBeGreaterThan(-1);
+      expect(text.slice(from, from + order.length + exception.length + 4)).toContain(exception);
+    };
+    at(block, "Every change's commit", "but a personal install's carries `Greenline-Change: <id>`");
+    at(
+      block,
+      "Every commit,",
+      "but on a personal install, carries the trailer `Greenline-Change: <id>`",
+    );
+    at(
+      block,
+      "`filter-branch` to move it.",
+      "On a personal install, which the status names in its `install: personal` line, no commit carries any of the three: type none into a message, and the commit hook takes out one typed there and says so in one line.",
+    );
+    at(
+      block,
+      "Commit each fix with the change's trailer, `Greenline-Change: <id>`, on the last line of its message,",
+      "none on a personal install",
+    );
+    at(
+      block,
+      "each ticket's commits go there carrying its own trailer,",
+      "none on a personal install",
+    );
+    const build = page("skills/build/SKILL.md");
+    expect(build).toContain(
+      "each carrying the trailer Greenline-Change: <id> but on a personal install;",
+    );
+    expect(build).not.toContain("committed with the change's trailer");
+    expect(page("skills/review/SKILL.md")).toContain(
+      "each fix as a commit carrying the trailer but on a personal install;",
+    );
+    expect(page("skills/pr-writing/references/greenline.md")).toContain(
+      "the record's `agent` line, above that, but on a personal install, whose commits carry none of the three;",
+    );
+    expect(page("skills/pr-writing/method.md")).toContain(
+      "are the practice's three trailers, but on a personal install,",
+    );
+    expect(page("skills/build/references/commits.md")).toContain(
+      "The practice's own trailers stand last in every message but a personal install's,",
+    );
+    expect(ledger).toContain(
+      "Every commit of a change, but on a personal install, carries three trailers,",
+    );
+    expect(ledger).toContain(
+      "and both hooks take out each `Greenline-` line a message carries, a typed one and a merge's among them, and say so in one line, so type none there.",
+    );
+    expect(ledger).toContain(
+      "every commit but a personal install's carries it as `Greenline-Agent`",
+    );
+    expect(work).toContain("and on a personal install take out each `Greenline-` line typed;");
+  });
+
+  it("the close page types no trailer into a personal install's merge message, the hook reading the change from the branch merged (J-283, ruling 6)", () => {
+    expect(close).toContain(
+      "On a personal install, which the status names in its `install: personal` line, the message is its subject alone: type no trailer into it, since that install's commits carry none; the harness hook reads the change the merge lands from its branch, `greenline/<id>` by its name and a branch of another name by the change its commits are bound to.",
+    );
+  });
+
+  it("J-283 S1 the close page and the ledger guide say a merge's two trailers, as the hook writes them (ruling 5)", () => {
+    expect(close).toContain(
+      "the merge carries those two and no `Greenline-Record`, since the hook binds no merge and the change's binding is its own commits.",
+    );
+    expect(ledger).toContain(
+      "A local landing's merge into the base, but on a personal install, carries two of them, `Greenline-Agent` and `Greenline-Change`, typed into its message as the close page gives it, and no `Greenline-Record`: the hook binds no merge, since the change's binding is its own commits.",
+    );
+  });
+
+  it("J-300 S1 the close page and the ledger guide say the install is committed with the change's last code commit, before the landing, and done waits for it (rulings 2 and 3)", () => {
+    expect(page("skills/close/method.md")).toContain(
+      "On a team install that last code commit carries the files the install wrote that git still lists, which the change's status names, so the checks' last run and the landing take them with the change's work. No write to the code follows that run but the landing's merge, whose checks run on the merged result, and, where the code landed before the install was committed, the install's own commit after the landing, the one commit after it, which the done save follows.",
+    );
+    expect(close).toContain(
+      "On a team install, set `done` only once the installed files GL0115 names are committed: `greenline save` refuses `done` while git lists one of them as differing from HEAD, naming their count and their places, `install-commit`, and never on a personal install.",
+    );
+    expect(ledger).toContain(
+      "On a team install the change's last code commit carries them, before its checks' last run and its landing: `greenline status --change <id>` names them in GL0115 as the plain status does, and `greenline save` refuses to set the change `done` while git lists one of them as differing from HEAD, naming their count and their places, `install-commit`.",
+    );
+  });
+
+  it("J-298 S1 the close, frame and ledger pages say a yes answers the wait the turn before offered (rulings 2, 3 and 5)", () => {
+    expect(close).toContain(
+      "and there a yes answers it with a resume after it, such as \"Yes, I have read it; go on.\", while a card's answer answers its card, so only the review's words there answer the wait; the owner's words of the turn in which you wrote a wait, a card's answer among them, neither answer it nor resume the work, and the status line says `no reply offered this wait before the owner's words this turn`",
+    );
+    expect(page("skills/frame/references/greenline.md")).toContain(
+      "The owner's yes answers the proposal alone: a wait you write in the record's \"next\" line after it, such as the ticket list's approval, goes on your reply's `Waiting on:` line and waits for their next words,",
+    );
+    expect(ledger).toContain(
+      "a wait written in a turn is neither answered nor resumed by that turn's words, a card's answer among them,",
+    );
+  });
+
+  it("J-290 S1 the close page and the ledger guide say which offer a yes answers and what a decline holds (rulings 2 and 3)", () => {
+    expect(close).toContain(
+      "and a bare yes answers it only right after such a reply; after any other reply, and before the offer, only words that name the merge, the push or the landing answer it, so a yes to a proposal or a review is no merge.",
+    );
+    expect(close).toContain(
+      'A deferral such as "Your call.", a bare yes or an act\'s words decline nothing, and the save refuses them in that line, so ask the owner again;',
+    );
+    expect(ledger).toContain(
+      'which lifts nothing, its words ones that decline, since the save refuses a deferral such as "Your call." or a bare yes there;',
+    );
+  });
+
+  it("J-283 S1 the close page says how the owner's landing words are read (rulings 2 to 4)", () => {
+    expect(close).toContain(
+      'Words that refuse one act and ask another, such as "Merge it locally; no push.", ask that other act, and words that refuse the only act they name, such as "Don\'t merge it.", decline it.',
+    );
+    expect(close).toContain(
+      "The offer is noted at the end of each turn whose reply offers it, in the session that closed the change,",
+    );
+    expect(close).toContain(
+      'the save reads each sentence of the close section whole, to its full stop, and one that holds a word of the landing, "unmerged" among them, may change with the answer.',
+    );
   });
 });

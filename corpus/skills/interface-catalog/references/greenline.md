@@ -10,4 +10,4 @@ This page holds where the catalog's data stands and its commands. Read it with `
 ## Commands
 
 - `greenline deal --register <site or app> --job <the page's job> --tone <words> --material <what is in hand>` deals three directions and prints the seed it drew under; the same ask deals the same three, `--reroll` draws once again on the owner's word alone, and the harness hook refuses a `--seed` the owner's words did not name and a `--reroll` they did not ask for, or a second one, and `--json` prints the entries' ids alone.
-- `greenline inspect` shows the three side by side in its deal view, whose pick button writes `.greenline/ledger/<id>/design-pick.json`, and the catalog's entries as specimens in the Atlas's catalog.
+- `greenline inspect` shows the three side by side in its deal view, whose pick button writes `ledger/<id>/design-pick.json`, and the catalog's entries as specimens in the Atlas's catalog.

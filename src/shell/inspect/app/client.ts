@@ -1,3 +1,4 @@
+import { isStatic } from "./location.ts";
 import type {
   DocumentKind,
   DocumentOf,
@@ -13,7 +14,7 @@ import type {
  */
 
 /** The contract version this build of the app reads, typed by the contract's own so the two cannot part. */
-const READS: InspectSchema = "greenline.inspect/v2";
+const READS: InspectSchema = "greenline.inspect/v3";
 
 /** A refusal from the server, with its status, such as 409 for a stale revision. */
 export class Refused extends Error {
@@ -51,7 +52,9 @@ export async function readDocument<K extends DocumentKind>(
   address: string,
   kind: K,
 ): Promise<DocumentOf<K>> {
-  const body = await bodyOf(await fetch(address, { cache: "no-store" }));
+  const body = isStatic()
+    ? exported(address)
+    : await bodyOf(await fetch(address, { cache: "no-store" }));
   if (body.schema !== READS)
     throw new Refused(
       200,
@@ -72,11 +75,35 @@ export async function readDocument<K extends DocumentKind>(
  * @returns whether it answered
  */
 export async function answering(): Promise<boolean> {
+  // A static export answers from its own page, always (J-256, ruling 9).
+  if (isStatic()) return true;
   try {
     return (await fetch("/api/contract", { cache: "no-store" })).ok;
   } catch {
     return false;
   }
+}
+
+/** The documents a static export carries, by their address, read once from the page. */
+let carried: ReadonlyMap<string, Opening> | undefined;
+
+/**
+ * One document a static export carries (J-256, ruling 9): read from the
+ * page, never from a server; an address it does not carry is refused, so
+ * the page shows what is not in the export.
+ * @param address the document's address, its query left out where the export carries it without
+ * @returns the document's opening, checked by the caller
+ */
+function exported(address: string): Opening {
+  if (carried === undefined) {
+    const text = document.getElementById("greenline-export")?.textContent ?? "{}";
+    // SAFETY: the export wrote this block from documents of the contract, as one object by address.
+    carried = new Map(Object.entries(JSON.parse(text) as Record<string, Opening>));
+  }
+  const found = carried.get(address) ?? carried.get(address.replace(/\?.*$/, ""));
+  if (found === undefined)
+    throw new Refused(404, "This static export does not hold that page: it is the viewer's alone.");
+  return found;
 }
 
 /** What a save sends: a prose file's text, or the installation's choices, each with the revision read; a sync sends nothing. */
@@ -91,7 +118,18 @@ export type SavePayload =
     }
   | { readonly sync: true };
 
-/** What a save or a sync answers: the command's outcome and the settings read again. */
+/** What a save of the records folder came to on this checkout's twin (J-256, ruling 15): the lines the page shows beside it. */
+export interface TwinSaved {
+  readonly saved: boolean;
+  readonly lines: readonly string[];
+}
+
+/** The lines a save to the twin left, none where no save to the twin ran. */
+export function twinLines(twin: TwinSaved | undefined): string {
+  return twin === undefined ? "" : twin.lines.map((line) => ` ${line}`).join("");
+}
+
+/** What a save or a sync answers: the command's outcome and the settings read again, and the save to the twin where one ran. */
 export interface SaveAnswer {
   readonly outcome: {
     readonly ok: boolean;
@@ -99,6 +137,7 @@ export interface SaveAnswer {
     readonly effects: readonly unknown[];
     readonly diagnostics: readonly { readonly message: string }[];
   };
+  readonly twin?: TwinSaved;
 }
 
 /**
@@ -107,13 +146,17 @@ export interface SaveAnswer {
  * @param id the visual's id
  * @param expectedRevision the revision the page read
  */
-export async function deleteVisual(id: string, expectedRevision: string): Promise<void> {
+export async function deleteVisual(
+  id: string,
+  expectedRevision: string,
+): Promise<TwinSaved | undefined> {
   const response = await fetch("/api/pictures/delete", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ id, expectedRevision }),
   });
-  await bodyOf(response);
+  // SAFETY: a delete answers what it removed, the pictures and the save to the twin.
+  return ((await bodyOf(response)) as { readonly twin?: TwinSaved }).twin;
 }
 
 /**
@@ -148,13 +191,17 @@ export interface PickPayload {
  * @param change the change's id
  * @param payload the pick and the revision read
  */
-export async function postPick(change: string, payload: PickPayload): Promise<void> {
+export async function postPick(
+  change: string,
+  payload: PickPayload,
+): Promise<TwinSaved | undefined> {
   const response = await fetch(`/api/changes/${encodeURIComponent(change)}/deal/pick`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
-  await bodyOf(response);
+  // SAFETY: a pick answers the pick written and the save to the twin.
+  return ((await bodyOf(response)) as { readonly twin?: TwinSaved }).twin;
 }
 
 /** What the capture view's mark sends: the capture, the width, one element or one stroke, the note, the intent and the marks' revision. */
@@ -178,6 +225,7 @@ interface ClosePayload {
 export interface MarksAnswer {
   readonly mark: { readonly id: string };
   readonly notes: NotesReading;
+  readonly twin?: TwinSaved;
 }
 
 /** Post a mark's write and read the marks it answers with. */
@@ -194,8 +242,11 @@ async function postMarks(
   const answer = (await bodyOf(response)) as {
     readonly mark: { readonly id: string };
     readonly interface: DocumentOf<"interface">;
+    readonly twin?: TwinSaved;
   };
-  return { mark: answer.mark, notes: answer.interface.notes };
+  return answer.twin === undefined
+    ? { mark: answer.mark, notes: answer.interface.notes }
+    : { mark: answer.mark, notes: answer.interface.notes, twin: answer.twin };
 }
 
 /**
@@ -218,10 +269,8 @@ export function postClose(
   id: string,
   as: "addressed" | "declined",
   revision: string,
-): Promise<NotesReading> {
-  return postMarks(`/api/marks/${encodeURIComponent(id)}/close`, { as, revision }).then(
-    (answer) => answer.notes,
-  );
+): Promise<MarksAnswer> {
+  return postMarks(`/api/marks/${encodeURIComponent(id)}/close`, { as, revision });
 }
 
 /** What capture now answers: the capture kept, or the limit that kept none. */

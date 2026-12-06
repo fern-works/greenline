@@ -1,6 +1,6 @@
 # Architecture survey: the method
 
-The survey is a report and edits no code, so it needs no mode: its report lives in the working files, the id a date and a slug as a change's is, and a change that takes a finding up holds the report under its own id. When `architecture-map` has written the map's snapshot, read it before walking the codebase; once a deepening lands, the map's refresh folds it back in. The owner decides what is taken up, and a finding taken up becomes a change under the mode the owner approves.
+The survey is a report and edits no code, so it needs no mode: its report lives in the working files under an id named as a change's is, its date, a slug and the status's four characters, and a change that takes a finding up holds the report under its own id. When `architecture-map` has written the map's snapshot, read it before walking the codebase; once a deepening lands, the map's refresh folds it back in. The owner decides what is taken up, and a finding taken up becomes a change under the mode the owner approves.
 
 Before the survey ends, hand its report over in the reply, its path and the viewer's address, and write what it found into the knowledge homes the workspace's work guide names under a quick record opened first; the report is never tidied away before the owner has had it.
 

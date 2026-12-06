@@ -1,9 +1,11 @@
-import { VIEWS } from "./addresses.ts";
+import { INNER_VIEWS, VIEWS } from "./addresses.ts";
+import { linkHeld } from "./location.ts";
 
 /*
  * The keys: every action a click takes has a key. The palette opens on
  * `/` or the platform's command key with K; `g` then a place's letter goes
- * to that place (d, c, i, k, p); `j` and `k` move over the group heads and
+ * to that place (d, c, i, k, p), and a view inside a place has a letter of
+ * its own, `b` Bindings and `w` People (J-256, ruling 13); `j` and `k` move over the group heads and
  * the rows and Enter opens a row's page; `o` or Space toggles the group or
  * the fold in focus, `l` and `h` open and close it, `[` and `]` close and
  * open every one on the page, and `v` turns the fold's view between Read,
@@ -75,14 +77,17 @@ export function commandFor(
   if (key === "Escape") return { kind: "back" };
   if (inField || held.meta || held.ctrl || held.alt) return undefined;
   if (afterG) {
-    const view = VIEWS.find((entry) => entry.key === key);
-    return view === undefined ? undefined : { kind: "go", path: view.path };
+    const view = [...VIEWS, ...INNER_VIEWS].find((entry) => entry.key === key);
+    // A static export's keys reach the pages it holds alone (J-256, ruling 9).
+    return view === undefined || linkHeld(view.path) === null
+      ? undefined
+      : { kind: "go", path: view.path };
   }
   return SINGLE.get(key);
 }
 
 /** The keys as the help shows them. */
-export const KEYS: readonly { readonly keys: string; readonly does: string }[] = [
+const KEYS: readonly { readonly keys: string; readonly does: string }[] = [
   {
     keys: "/ or ⌘K",
     does: "open the palette: changes, discussions, plans, skills, pages and actions",
@@ -90,6 +95,10 @@ export const KEYS: readonly { readonly keys: string; readonly does: string }[] =
   {
     keys: `g then ${VIEWS.map((view) => view.key).join(" ")}`,
     does: `go to ${VIEWS.map((view) => view.label).join(", ")}`,
+  },
+  {
+    keys: `g then ${INNER_VIEWS.map((view) => view.key).join(" ")}`,
+    does: `go to ${INNER_VIEWS.map((view) => view.label).join(", ")}`,
   },
   { keys: "j k", does: "move over the group heads and the rows; Enter opens a row's page" },
   { keys: "o or Space", does: "open or close the group or the fold in focus" },
@@ -102,3 +111,29 @@ export const KEYS: readonly { readonly keys: string; readonly does: string }[] =
   { keys: "c", does: "copy this page's address" },
   { keys: "?", does: "show the keys" },
 ];
+
+/**
+ * The keys as the help shows them where the page stands: in a static export
+ * the places and views it holds alone (J-256, ruling 9).
+ * @returns the keys
+ */
+export function keysShown(): readonly { readonly keys: string; readonly does: string }[] {
+  const places = VIEWS.filter((view) => linkHeld(view.path) !== null);
+  const inner = INNER_VIEWS.filter((view) => linkHeld(view.path) !== null);
+  return [
+    ...KEYS.slice(0, 1),
+    {
+      keys: `g then ${places.map((view) => view.key).join(" ")}`,
+      does: `go to ${places.map((view) => view.label).join(", ")}`,
+    },
+    ...(inner.length === 0
+      ? []
+      : [
+          {
+            keys: `g then ${inner.map((view) => view.key).join(" ")}`,
+            does: `go to ${inner.map((view) => view.label).join(", ")}`,
+          },
+        ]),
+    ...KEYS.slice(3),
+  ];
+}

@@ -1,3 +1,4 @@
+import { bindLate } from "../binder.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { constants } from "node:os";
@@ -17,12 +18,25 @@ import {
   type CheckOutcome,
 } from "../../core/facts.ts";
 import type { Installation } from "../../core/installation.ts";
-import { currentStep, parseRecordForm, type ChangeRecord } from "../../core/change.ts";
+import { readyRecords } from "../save.ts";
+import { workspaceSettings } from "../settings.ts";
+import {
+  currentStep,
+  parseChangeRecord,
+  parseRecordForm,
+  type ChangeRecord,
+} from "../../core/change.ts";
 import { depthOf, freshAgents, type StepName } from "../../core/modes.ts";
-import { listChangeRecords, scratchFolder } from "../changes.ts";
-import { headCommit, workingTreeId } from "../code-tree.ts";
+import { listChangeRecords, resolveChange, scratchFolder } from "../changes.ts";
+import { headCommit, recordedWorkingTree, usePracticePayload } from "../code-tree.ts";
 import { atomicWriteFile } from "../fs/io.ts";
-import { findGitRoot } from "../git.ts";
+import {
+  findGitRoot,
+  storePath,
+  recordsPath,
+  recordsRoot,
+  placeOf as practicePlace,
+} from "../store.ts";
 import { resolveCheckExecutable, runCheckProcess } from "../process.ts";
 import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE, type CliWriter } from "./output.ts";
 import { isRepositoryPath } from "../../commons/repository-path.ts";
@@ -37,10 +51,11 @@ import { serializeManifest } from "../../core/manifest.ts";
 import { createNodeFileIo } from "../fs/io.ts";
 import { withWorkspaceWrite } from "../fs/workspace-write.ts";
 import { readRepositoryManifest } from "../repository-state.ts";
-import { declaredChecks, workspaceManifest } from "../hooks.ts";
+import { declaredChecks, savedOnMain, workspaceManifest } from "../hooks.ts";
 import { runCheckFiles } from "../file-tokens.ts";
 import { runCheckInterface } from "../interface-check.ts";
 import { checksOfChange } from "../../core/interface-check.ts";
+import { STORE, RECORDS } from "../../core/store.ts";
 
 /**
  * `greenline check [--change <id>] [--step <step> [--round <n>]] -- <command>`
@@ -54,7 +69,7 @@ import { checksOfChange } from "../../core/interface-check.ts";
  * `status` reads it, so `greenline check -- <command>` records what the long
  * form does. `--round <n>`, given with `--step`, names a fresh agent by the
  * number its brief gives it: the command runs with `TMPDIR`, `TMP` and
- * `TEMP` set to that agent's scratch folder, `.greenline/tmp/<id>/<step>-<n>/`,
+ * `TEMP` set to that agent's scratch folder, `<step>-<n>/` in the change's working folder,
  * which it makes, so no working file of the agent's lands in the host's
  * temporary directory. The exit code is the
  * command's own when it ran; a refusal runs nothing, writes nothing and exits
@@ -89,8 +104,8 @@ const USAGE = [
   "       greenline check interface --survey",
   "",
   "Run one repository command for a change and record its facts under",
-  ".greenline/ledger/<id>/checks/: the arguments, the outcome, the duration,",
-  "the commit, the tree id of the code outside .greenline/ and the installation's",
+  `${RECORDS.ledger}/<id>/checks/: the arguments, the outcome, the duration,`,
+  "the commit, the tree id of the code outside greenline's own files and the installation's",
   "revision. The command runs with no shell at the repository root, or in the",
   "directory of the declared check it matches; its output is shown as it runs",
   "and is never stored. The arguments are stored as given,",
@@ -111,7 +126,7 @@ const USAGE = [
   "                  names, else its first required section not yet written)",
   "  --round <n>     a fresh agent's number, given with the --step its brief",
   "                  names: the command runs with TMPDIR, TMP and TEMP set to",
-  "                  the agent's scratch folder, .greenline/tmp/<id>/<step>-<n>/",
+  "                  the agent's scratch folder, <step>-<n>/ in the change's working folder",
   "  --probe <fact>  run nothing: mark a recorded fact, by its file name or its",
   "                  path from the repository root, as a probe, a run whose",
   "                  green the change never claims; status leaves it out of the",
@@ -277,7 +292,7 @@ function declareCheck(
       return undefined;
     }
     const saved = atomicWriteFile(
-      join(root, ".greenline", "manifest.json"),
+      storePath(root, "settings"),
       serializeManifest({ ...manifest.value, checks: declared.checks }),
     );
     if (saved._tag === "err") return `the manifest cannot be written: ${saved.error.message}`;
@@ -337,29 +352,42 @@ function markedWhileRunning(path: string): boolean {
 }
 
 /**
+ * A path as check names it (J-249): from the records folder for a fact in
+ * it, `ledger/<id>/checks/<file>`, else from the repository's root.
+ * @param root the repository root
+ * @param path the whole path
+ * @returns the path shown, `/`-separated
+ */
+function shownOf(root: string, path: string): string {
+  const folder = recordsRoot(root);
+  const from = path.startsWith(folder + sep) ? folder : root;
+  return relative(from, path).split(sep).join("/");
+}
+
+/**
  * Mark one recorded fact of a change as a probe, its other fields as they
  * are; a fact already marked is left alone.
- * @param root the repository root, which a fact's path is read from, as check prints it
+ * @param root the repository root, whose records folder a fact's path is read from, as check prints it
  * @param change the change whose folder holds the fact
  * @param given the fact as named: its file name, or its path
  * @param writer greenline's own streams
  * @returns the exit code
  */
 function markProbe(root: string, change: string, given: string, writer: CliWriter): number {
-  const folder = join(".greenline", "ledger", change, "checks");
+  const folder = join(RECORDS.ledger, change, "checks");
   const named =
     given.includes("/") || given.includes(sep)
-      ? relative(root, resolve(root, given))
+      ? relative(recordsRoot(root), resolve(recordsRoot(root), given))
       : join(folder, given);
   const name = basename(named);
-  const path = join(root, named);
+  const path = practicePlace(root, named);
   if (named !== join(folder, name) || !isFactsFileName(name) || !existsSync(path)) {
     writer.stderr.write(
       `greenline check: no facts file '${given}' among the checks of '${change}'\n`,
     );
     return EXIT_USAGE;
   }
-  const shown = [".greenline", "ledger", change, "checks", name].join("/");
+  const shown = [RECORDS.ledger, change, "checks", name].join("/");
   const parsed = parseFacts(readFileSync(path, "utf8"), shown);
   if (parsed._tag === "err") {
     const issues = parsed.error.issues
@@ -392,9 +420,7 @@ function ticketsFileOf(root: string, record: ChangeRecord): "present" | "absent"
   const plan = record.belongs?.plan;
   if (plan === undefined) return "absent";
   try {
-    return statSync(join(root, ".greenline", "plans", plan, "tickets.md")).isFile()
-      ? "present"
-      : "absent";
+    return statSync(recordsPath(root, "plans", plan, "tickets.md")).isFile() ? "present" : "absent";
   } catch {
     return "absent";
   }
@@ -418,6 +444,11 @@ export async function runCheckCli(
   writer: CliWriter,
   env: CheckEnvironment,
 ): Promise<number> {
+  // The practice's files a tree leaves out are rendered from this command's payload (J-250, ruling 20).
+  usePracticePayload(() => {
+    const read = env.installation();
+    return read._tag === "ok" ? read.value : undefined;
+  });
   const refuse = (message: string): number => {
     writer.stderr.write(`greenline check: ${message}\n`);
     return EXIT_USAGE;
@@ -449,6 +480,8 @@ export async function runCheckCli(
   const root = findGitRoot(env.cwd);
   if (root === undefined) return refuse("check runs inside a Git repository");
   if (parsed.kind === "declare") return declareCheck(root, parsed, writer);
+  // A commit the hooks left unbound is bound late at a command (J-252, ruling 16).
+  bindLate(root);
   const installation = env.installation();
   if (installation._tag === "err")
     return failed(
@@ -457,15 +490,30 @@ export async function runCheckCli(
         .join("; ")}`,
     );
   const definition = installation.value.modes;
+  // The check is a command: the records folder follows the code and the twins follow its merges, a landing found and merged into the artifacts' main among them, before the record is read (J-253, rulings 9, 11 and 16).
+  followBeforeCheck(root, installation.value);
 
   const listed = listChangeRecords(root, definition);
   if (listed._tag === "err") return failed(listed.error.issues[0]?.message ?? "unreadable ledger");
   let change: string;
   let record: ChangeRecord;
   if (parsed.change !== undefined) {
-    const entry = listed.value.find((candidate) => candidate.id === parsed.change);
-    if (entry === undefined)
-      return refuse(`no change record '${parsed.change}' in .greenline/ledger/`);
+    // A unique prefix of a change's id names it (J-250, ruling 18).
+    const typed = resolveChange(root, parsed.change);
+    if (typed.kind === "refused") return refuse(typed.message);
+    const wanted = typed.id;
+    // A landed change's record is read on the artifacts' main, where the landing's merge put it (J-253, ruling 16).
+    const saved = savedOnMain(root, wanted);
+    const entry =
+      listed.value.find((candidate) => candidate.id === wanted) ??
+      (saved === undefined
+        ? undefined
+        : {
+            id: wanted,
+            text: saved,
+            record: parseChangeRecord(definition, `${wanted}.md`, saved),
+          });
+    if (entry === undefined) return refuse(`no change record '${wanted}' in ${RECORDS.ledger}/`);
     if (entry.record._tag === "err")
       return refuse(
         `the change record '${entry.id}' does not parse: ${entry.record.error.issues
@@ -558,7 +606,7 @@ export async function runCheckCli(
     declared === undefined || declared.dir === ROOT_DIR ? root : join(root, declared.dir);
   if (declared !== undefined && !isDirectory(runIn))
     return refuse(
-      `the declared check '${declared.name}' runs in ${declared.dir}, which is no directory of the repository; correct the declaration in .greenline/manifest.json`,
+      `the declared check '${declared.name}' runs in ${declared.dir}, which is no directory of the repository; correct the declaration in ${STORE.settings}`,
     );
   const [command, ...args] = parsed.command;
   const file =
@@ -570,7 +618,8 @@ export async function runCheckCli(
 
   // The facts exist before the command starts, so no run can end without them.
   const commit = headCommit(root);
-  const tree = workingTreeId(root);
+  // The tree with the key of the practice files it left out, which the status rebuilds it under (J-292, ruling 3).
+  const code = recordedWorkingTree(root);
   // The git reads block the event loop, and a signal is read only when the loop
   // polls for I/O. Two chained immediates guarantee one poll between them
   // wherever this runs, so an interrupt that came during the reads is seen and
@@ -582,14 +631,14 @@ export async function runCheckCli(
     return 128 + constants.signals.SIGINT;
   }
   const startedAt = new Date().toISOString();
-  const folder = join(root, ".greenline", "ledger", change, "checks");
+  const folder = recordsPath(root, "ledger", change, "checks");
   const name =
     env.factsFile?.(startedAt) ?? factsFileName(startedAt, randomBytes(3).toString("hex"));
   const path = join(folder, name);
   // A recorded fact is never written over: a rerun always gets a new file.
   if (existsSync(path))
     return failed(
-      `the facts file ${relative(root, path)} already stands, and a recorded fact is never written over, so nothing ran; run the check again`,
+      `the facts file ${shownOf(root, path)} already stands, and a recorded fact is never written over, so nothing ran; run the check again`,
     );
   const previous = newestFact(folder);
   const started: CheckFacts = startedFacts({
@@ -597,7 +646,8 @@ export async function runCheckCli(
     step,
     startedAt,
     commit: commit.kind === "commit" ? commit.id : null,
-    tree: tree.kind === "tree" ? tree.id : null,
+    tree: code.tree.kind === "tree" ? code.tree.id : null,
+    practice: code.tree.kind === "tree" ? code.practice : undefined,
     installation: installation.value.revision,
     previous,
     check: declared?.name,
@@ -627,7 +677,7 @@ export async function runCheckCli(
     terminate: env.terminate,
   });
   const durationMs = Math.max(0, Math.round(performance.now() - begin));
-  const facts = relative(root, path);
+  const facts = shownOf(root, path);
   // The step read from the record is named beside the facts, so a wrong one is seen as it is written.
   const shown = `${facts}${inferred ? `; step ${step}, read from the record` : ""}${declared === undefined ? "" : `; the declared check '${declared.name}'${runIn === root ? "" : `, run in ${declared.dir}`}`}`;
   const finished = finishedFacts(started, ended, durationMs);
@@ -648,5 +698,30 @@ export async function runCheckCli(
       return signalExitCode(ended.signal);
     case "unstarted":
       return failed(`the command could not start: ${ended.message}; facts in ${shown}`);
+  }
+}
+
+/**
+ * Follow the code before a check (J-253, rulings 9, 11 and 16): the records
+ * folder built where it is missing and following the code's branch, the
+ * twins following its merges and a landing merged into the artifacts'
+ * `main`, so a landed change's record is read where the merge put it. A
+ * workspace with no settings, or a folder that cannot be built, leaves the
+ * check to run as it would.
+ * @param root the repository root
+ * @param installation the installation
+ */
+function followBeforeCheck(root: string, installation: Installation): void {
+  try {
+    const manifest = workspaceSettings(root);
+    if (manifest === undefined) return;
+    readyRecords({
+      root,
+      manifest,
+      line: () => installation.modes,
+      installation: () => installation,
+    });
+  } catch {
+    // The check runs on the folder as it stands.
   }
 }

@@ -1,4 +1,5 @@
 import { h, type ComponentChild } from "preact";
+import { hereSearch, moveTo } from "./location.ts";
 import { useState } from "preact/hooks";
 import type { ChangeListEntry } from "../../../core/inspector/documents.ts";
 import { pathOf } from "./addresses.ts";
@@ -286,10 +287,10 @@ export function ChangesList(props: {
 export function ChangesListView(props: {
   readonly changes: readonly ChangeListEntry[];
 }): ComponentChild {
-  const [view, setView] = useState(() => listView(location.search));
+  const [view, setView] = useState(() => listView(hereSearch()));
   const move = (filter: Filter, group: Grouping): void => {
     setView({ filter, group });
-    history.replaceState(null, "", listAddress(filter, group));
+    moveTo(listAddress(filter, group), true);
   };
   return h(ChangesList, {
     changes: props.changes,

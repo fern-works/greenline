@@ -1,5 +1,5 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { sha256Hex } from "../commons/hash.ts";
 import { isChangeId } from "../core/change.ts";
 import {
@@ -30,6 +30,8 @@ import { MANIFEST_SUFFIX, tierOf, type VisualManifest } from "../core/visuals.ts
 import { withWorkspaceWrite } from "./fs/workspace-write.ts";
 import { workingRecord, workspaceManifest } from "./hooks.ts";
 import { driftFacts, readVisualsHome } from "./visuals.ts";
+import { RECORDS } from "../core/store.ts";
+import { recordsPath, placeOf } from "./store.ts";
 
 /**
  * The marks on disk (J-124 S2; `src/core/marks.ts`): every marks file the
@@ -54,7 +56,7 @@ export interface MarksFile {
 /** A file's text, or undefined. */
 function textAt(root: string, path: string): string | undefined {
   try {
-    return readFileSync(join(root, path), "utf8");
+    return readFileSync(placeOf(root, path), "utf8");
   } catch {
     return undefined;
   }
@@ -69,15 +71,13 @@ function textAt(root: string, path: string): string | undefined {
 export function readMarksFiles(root: string): readonly MarksFile[] {
   let folders: readonly string[];
   try {
-    folders = readdirSync(join(root, ".greenline", "ledger"))
-      .filter(isChangeId)
-      .sort();
+    folders = readdirSync(recordsPath(root, "ledger")).filter(isChangeId).sort();
   } catch {
     folders = [];
   }
   const paths: { path: string; change: string | undefined }[] = [
     { path: INTERFACE_MARKS, change: undefined },
-    ...folders.map((change) => ({ path: `.greenline/ledger/${change}/${MARKS_FILE}`, change })),
+    ...folders.map((change) => ({ path: `${RECORDS.ledger}/${change}/${MARKS_FILE}`, change })),
   ];
   return paths.flatMap(({ path, change }): MarksFile[] => {
     const text = textAt(root, path);
@@ -263,8 +263,8 @@ function appendLine(root: string, path: string, mark: Mark): MarkWritten {
     return refused(
       `The mark does not read: ${checked.error.issues.map((issue) => `${issue.path.join(".") || "mark"}: ${issue.message}`).join("; ")}.`,
     );
-  mkdirSync(dirname(join(root, path)), { recursive: true });
-  appendFileSync(join(root, path), `${JSON.stringify(mark)}\n`);
+  mkdirSync(dirname(placeOf(root, path)), { recursive: true });
+  appendFileSync(placeOf(root, path), `${JSON.stringify(mark)}\n`);
   return { kind: "written", mark, file: path };
 }
 

@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -11,11 +10,18 @@ import {
   utimesSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { err, ok, type Result } from "../commons/result.ts";
 import type { FilesReading } from "../core/change-history.ts";
-import { parseLock } from "../core/lock.ts";
+import { HARNESSES, PRESENCE_MARKERS, type Harness } from "../core/adapters.ts";
+import type { Installation } from "../core/installation.ts";
+import { projectionHere } from "./personal.ts";
+import { storedLock, workspaceSettings } from "./settings.ts";
+import { gitAt, localPath, recordsFolderOf, recordsGitAt } from "./store.ts";
+import { atomicWriteFile } from "./fs/io.ts";
+import { parseJson } from "../core/contract.ts";
+import { PROJECT_FOLDER, STORE } from "../core/store.ts";
 
 /**
  * The code a check ran on, named the way git names it: the tree id of the
@@ -34,69 +40,170 @@ import { parseLock } from "../core/lock.ts";
  * The rule for files: every file git tracks, as it stands in the working
  * tree, even where an ignore rule matches it; every untracked file git would
  * add, and no ignored one; none of the practice's own files, which are
- * `.greenline/` and every file `.greenline/lock.json` names, its orphans
- * among them (J-229 S1). The lock is read at each reading, the working
- * tree's, never a commit's own, so a commit's tree is read by the files the
- * lock names now; where the lock cannot be read, `.greenline/` alone is left
- * out. A file the lock names that holds a managed region, such as AGENTS.md,
+ * `.greenline.json` and every file the installed version's payload renders
+ * for the settings `.greenline.json` holds (J-229 S1, J-250, ruling 20).
+ * They are computed from those two at each reading, never from the lock's
+ * body in the artifacts, so a clone with no artifacts computes the same
+ * tree, and a commit's tree is read by the files they render now; where the
+ * settings or the payload cannot be read, `.greenline.json` alone is left
+ * out. A check records the key of the set its tree left out, and the set is
+ * kept by that key in the store's local folder, so the status rebuilds a
+ * check's tree under the set it recorded after the layout changed, a
+ * personal install made the team's among them (J-292, ruling 3). A file the
+ * payload renders that holds a managed region, such as AGENTS.md,
  * leaves the tree whole, the owner's part of it with greenline's. A
  * directory that is not a git repository, or a git that cannot run, is
  * reported as unknown rather than thrown.
  */
 
 /**
- * The practice's own files beyond `.greenline/`: the paths the lock names
- * outside it, sorted, and a key that names the set, for answers kept by it.
+ * The practice's own files beyond `.greenline.json`: the paths the payload
+ * renders, sorted, and a key that names the set, for answers kept by it.
  */
 export interface PracticeFiles {
   readonly paths: readonly string[];
   readonly key: string;
 }
 
-const LOCK = ".greenline/lock.json";
-
 /**
- * The paths greenline installed, as the lock records them, those under
- * `.greenline/` among them; none when the lock cannot be read, which the
- * installation's diagnosis reports.
+ * The paths greenline installed, as the lock the artifacts hold records
+ * them; none when the lock cannot be read, which the installation's
+ * diagnosis reports.
  * @param root the repository root
  * @returns the paths
  */
 export function installedPaths(root: string): ReadonlySet<string> {
-  let text: string;
-  try {
-    text = readFileSync(join(root, LOCK), "utf8");
-  } catch {
-    return new Set();
-  }
-  const lock = parseLock(text, LOCK);
-  return new Set(lock._tag === "ok" ? lock.value.files.keys() : []);
+  return new Set(storedLock(root)?.files.keys() ?? []);
 }
 
+/** The installed version's payload the practice's files are rendered from, as the running command reads it. */
+let payload: () => Installation | undefined = () => undefined;
+
 /**
- * The practice's own files the code's tree leaves out beside `.greenline/`,
- * read from the lock as it stands now.
- * @param root the repository root
- * @returns the paths and their key; none where the lock cannot be read
+ * Name the installed version's payload the practice's files are rendered
+ * from (J-250, ruling 20): the command that runs names its own once, read
+ * only where a tree is asked for.
+ * @param read the payload's reader, undefined where it cannot be read
  */
-export function practiceFiles(root: string): PracticeFiles {
-  const paths = [...installedPaths(root)].filter((path) => !underWorkspace(path)).sort();
-  return {
-    paths,
-    key:
-      paths.length === 0
-        ? ""
-        : createHash("sha256").update(paths.join("\0")).digest("hex").slice(0, 16),
+export function usePracticePayload(read: () => Installation | undefined): void {
+  let known: { readonly value: Installation | undefined } | undefined;
+  payload = () => {
+    known ??= { value: read() };
+    return known.value;
   };
 }
 
+/** The harnesses a root shows by the files their configuration keeps there, as the install reads them. */
+function shownHarnesses(root: string): ReadonlySet<Harness> {
+  return new Set(
+    HARNESSES.filter((harness) =>
+      PRESENCE_MARKERS[harness].some((marker) => existsSync(join(root, marker))),
+    ),
+  );
+}
+
+/**
+ * The practice's own files the code's tree leaves out beside
+ * `.greenline.json` (J-250, ruling 20): every path the installed version's
+ * payload renders for the settings `.greenline.json` holds, never the lock's.
+ * On a personal install that is what the install writes in this clone, each
+ * file untracked, so a file the team tracks, its `AGENTS.md`, its
+ * `CLAUDE.md` or a harness's settings file, stays in the code's tree
+ * (J-251, ruling 12); where git cannot say which files it tracks, only
+ * `.greenline.json` is left out, and an excluded file git would not add
+ * stays out all the same.
+ * @param root the repository root
+ * @returns the paths and their key; none where the settings or the payload cannot be read
+ */
+export function practiceFiles(root: string): PracticeFiles {
+  const settings = workspaceSettings(root);
+  const installation = settings === undefined ? undefined : payload();
+  const projection =
+    settings === undefined || installation === undefined
+      ? undefined
+      : projectionHere(root, settings, installation, shownHarnesses(root));
+  const paths =
+    projection === undefined
+      ? []
+      : [
+          ...new Set(
+            projection.files.map((file) => file.path).filter((path) => !underWorkspace(path)),
+          ),
+        ].sort();
+  return { paths, key: practiceKey(paths) };
+}
+
+/** The key that names a set of practice files: the empty string for none. */
+function practiceKey(paths: readonly string[]): string {
+  return paths.length === 0
+    ? ""
+    : createHash("sha256").update(paths.join("\0")).digest("hex").slice(0, 16);
+}
+
+/** The tree id of the working tree as a check records it, and the key of the practice files it left out. */
+export interface RecordedTree {
+  readonly tree: TreeReading;
+  readonly practice: string;
+}
+
+/** A kept practice set's file: the paths, sorted. */
+const KEPT_PRACTICE = z.object({ paths: z.array(z.string()) });
+
+/**
+ * The tree id of the working tree as a check records it (J-292, ruling 3):
+ * the id, and the key of the practice files it left out, whose paths are
+ * kept by that key in the store's local folder so a later reading rebuilds
+ * a tree under the same set; a set greenline cannot keep leaves the key
+ * recorded and the reading under the set as it stands.
+ * @param root the repository root
+ * @returns the tree id or why there is none, and the set's key
+ */
+export function recordedWorkingTree(root: string): RecordedTree {
+  const practice = practiceFiles(root);
+  if (practice.key !== "")
+    try {
+      const path = localPath(root, "practices", `${practice.key}.json`);
+      if (!existsSync(path)) {
+        mkdirSync(dirname(path), { recursive: true });
+        atomicWriteFile(path, `${JSON.stringify({ paths: practice.paths }, null, 2)}\n`);
+      }
+    } catch {
+      // A set greenline cannot keep is read as the set that stands then.
+    }
+  return { tree: workingTreeId(root, practice), practice: practice.key };
+}
+
+/**
+ * The practice files a check recorded by their key (J-292, ruling 3), read
+ * from the store's local folder where the check's tree kept them.
+ * @param root the repository root
+ * @param key the key the check's facts recorded
+ * @returns the set, or undefined where none is kept under the key or the file does not read as it
+ */
+export function recordedPracticeFiles(root: string, key: string): PracticeFiles | undefined {
+  if (key === "") return { paths: [], key };
+  try {
+    const read = KEPT_PRACTICE.safeParse(
+      parseJson(readFileSync(localPath(root, "practices", `${key}.json`), "utf8")),
+    );
+    return read.success && practiceKey(read.data.paths) === key
+      ? { paths: read.data.paths, key }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The settings file, or a path under the project's greenline folder of before 0.3.0, which no change's code holds (J-250). */
 function underWorkspace(path: string): boolean {
-  return path === ".greenline" || path.startsWith(".greenline/");
+  return (
+    path === STORE.settings || path === PROJECT_FOLDER || path.startsWith(`${PROJECT_FOLDER}/`)
+  );
 }
 
 /**
  * Whether a path is one of the practice's own files, out of the code's
- * tree: under `.greenline/`, or a path the lock names.
+ * tree: `.greenline.json`, the old project folder, or a path the payload renders.
  * @param practice the lock's paths
  * @param path a path from the root, `/`-separated
  * @returns true for a practice file
@@ -163,16 +270,14 @@ function git(root: string, args: readonly string[], scratch?: Scratch, input?: s
   ).trim();
 }
 
-/** The one place this module starts git: at the root, stdin closed unless given, stderr dropped, output returned whole. */
+/** The one place this module runs git, through the store's handle: at the root, stdin closed unless given, stderr dropped, output returned whole. */
 function execGit(
   root: string,
   args: readonly string[],
   environment: NodeJS.ProcessEnv,
   input?: string,
 ): string {
-  return execFileSync("git", [...args], {
-    cwd: root,
-    encoding: "utf8",
+  return gitAt(root).text(args, {
     ...(input === undefined
       ? { stdio: ["ignore", "pipe", "ignore"] }
       : { input, stdio: ["pipe", "pipe", "ignore"] }),
@@ -207,6 +312,36 @@ export function readGit(root: string, args: readonly string[]): Result<string, G
   const answer = askGit(root, args);
   reading.reads.set(question, answer);
   return answer;
+}
+
+/**
+ * Run a read-only git command in this checkout's records folder (J-249,
+ * ruling 20), where `HEAD` is the twin as last saved, the working tree the
+ * folder's files and every path one in the folder, as `readGit` runs one at
+ * the root; refused where no folder stands.
+ * @param root the code checkout's root
+ * @param args the git arguments
+ * @returns git's standard output, or why git gave none
+ */
+export function readRecordsGit(
+  root: string,
+  args: readonly string[],
+): Result<string, GitUnanswered> {
+  const folder = recordsFolderOf(root);
+  if (folder === undefined || !existsSync(join(folder, ".git")))
+    return err(new GitUnanswered("refused", "this checkout has no records folder"));
+  try {
+    return ok(
+      recordsGitAt(folder).text(["--no-optional-locks", ...args], {
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: 1024 * 1024 * 1024,
+      }),
+    );
+  } catch (error) {
+    return err(
+      new GitUnanswered("refused", error instanceof Error ? error.message : String(error)),
+    );
+  }
 }
 
 function askGit(root: string, args: readonly string[]): Result<string, GitUnanswered> {
@@ -254,7 +389,7 @@ function askExit(root: string, args: readonly string[]): number | undefined {
 /** A git that ran and exited, as `execFileSync` reports its non-zero exit. */
 const EXITED = z.object({ status: z.number().int() });
 
-/** Every `.greenline` entry out of the temporary index, whatever its state. */
+/** The settings file out of the temporary index, whatever its state. */
 const DROP_LEDGER = [
   "rm",
   "-r",
@@ -263,7 +398,8 @@ const DROP_LEDGER = [
   "--quiet",
   "--ignore-unmatch",
   "--",
-  ".greenline",
+  STORE.settings,
+  PROJECT_FOLDER,
 ];
 
 /** A git step in the temporary index: its arguments, and what it reads on stdin where it reads anything. */
@@ -271,7 +407,7 @@ type Step = readonly string[] | { readonly args: readonly string[]; readonly inp
 
 /**
  * The steps that take the practice's own files out of the temporary index:
- * `.greenline` whole, then each path the lock names, given on stdin by its
+ * `.greenline.json`, then each path the payload renders, given on stdin by its
  * exact name, so no pathspec reads it and a long list needs no long command.
  */
 function dropPractice(practice: PracticeFiles): readonly Step[] {
@@ -338,22 +474,166 @@ function inTemporaryIndex(
   }
 }
 
+/** One staging step replayed in the index a commit would be made from: git's arguments and the directory it runs in. */
+export interface IndexStep {
+  readonly dir: string;
+  readonly args: readonly string[];
+}
+
+/** The environment keys a reading in the commit's index runs under. */
+const SCRATCH_KEYS = ["GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"];
+
+/**
+ * Run a reading against the index a commit would be made from (J-247 S2):
+ * a copy of the owner's index, with the staging steps given replayed in it
+ * and the objects they write kept in a scratch store beside the owner's,
+ * which is only read. Every git command run through this module while
+ * `read` runs sees that index; the owner's index, their object store and
+ * their working tree are never written. A step git refuses is passed over,
+ * as the command it stands for would fail before the commit, and where the
+ * copy cannot be made the reading runs over the owner's index as it stands.
+ * @param root the repository root
+ * @param steps the staging steps, in the order the command runs them
+ * @param read the reading
+ * @returns what the reading returns
+ */
+export function inCommitIndex<T>(root: string, steps: readonly IndexStep[], read: () => T): T {
+  let directory: string | undefined;
+  let scratch: Scratch;
+  try {
+    git(root, ["rev-parse", "--git-dir"]);
+    directory = mkdtempSync(join(tmpdir(), "greenline-commit-"));
+    scratch = {
+      index: join(directory, "index"),
+      objects: join(directory, "objects"),
+      alternates: [
+        alternateEntry(resolve(root, git(root, ["rev-parse", "--git-path", "objects"]))),
+        process.env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] ?? "",
+      ]
+        .filter((entry) => entry !== "")
+        .join(delimiter),
+    };
+    mkdirSync(scratch.objects);
+    const owners = resolve(root, git(root, ["rev-parse", "--git-path", "index"]));
+    if (existsSync(owners)) {
+      copyFileSync(owners, scratch.index);
+      // The copy keeps the owner's second, as the working tree's reading does (J-232 S1).
+      const second = Math.floor(statSync(owners).mtimeMs / 1000);
+      utimesSync(scratch.index, second, second);
+    }
+  } catch {
+    if (directory !== undefined) rmSync(directory, { recursive: true, force: true });
+    return read();
+  }
+  const environment: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_INDEX_FILE: scratch.index,
+    GIT_OBJECT_DIRECTORY: scratch.objects,
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: scratch.alternates,
+  };
+  const saved = SCRATCH_KEYS.map((key) => [key, process.env[key]] as const);
+  try {
+    for (const step of steps)
+      try {
+        gitAt(step.dir).text(["-c", "core.splitIndex=false", ...step.args], {
+          stdio: ["ignore", "pipe", "ignore"],
+          env: environment,
+        });
+      } catch {
+        // The step fails as the command it stands for would.
+      }
+    for (const key of SCRATCH_KEYS) process.env[key] = environment[key];
+    return read();
+  } finally {
+    for (const [key, value] of saved)
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 /**
  * The tree id of the working tree as it stands, the practice's own files left out.
  * @param root the repository root
+ * @param practice the practice files left out, those the settings render now by default
  * @returns the tree id, or unknown with git's reason
  */
-export function workingTreeId(root: string): TreeReading {
+export function workingTreeId(
+  root: string,
+  practice: PracticeFiles = practiceFiles(root),
+): TreeReading {
   // Seeded from the owner's index, so a tracked file stays tracked even where an
   // ignore rule matches it, and a sparse checkout keeps the files it does not check out.
-  // The add never reads .greenline, so a ledger file being written or removed at
-  // that moment cannot fail it; the drop takes out what the owner's index tracks there.
-  return treeOf(inTemporaryIndex(root, "owner", workingTree(practiceFiles(root)), ["write-tree"]));
+  return treeOf(inTemporaryIndex(root, "owner", workingTree(practice), ["write-tree"]));
 }
 
-/** The steps that make the temporary index the working tree, by the rule above. */
+/**
+ * The tree id of a change's code under the practice set a check recorded
+ * (J-292, ruling 3): the working tree, or a commit's tree, with the files
+ * the set that stands leaves out and the recorded one does not, such as the
+ * team's AGENTS.md once `init --team` wrote its block there, taken as the
+ * commit the run started on held them, and the recorded set left out, so
+ * the tree is the one the run would have recorded had no file of the code
+ * changed. Those files are practice files now, no code of the change's, and
+ * where the run recorded no commit they are left as they stand.
+ * @param root the repository root
+ * @param target the change's code: the working tree, or a commit
+ * @param recorded the practice files the run's tree left out
+ * @param standing the practice files the settings render now
+ * @param from the commit the run started on, null where it recorded none
+ * @returns the tree id, or unknown with git's reason
+ */
+export function rebuiltTreeId(
+  root: string,
+  target: { readonly kind: "working-tree" } | { readonly kind: "commit"; readonly hash: string },
+  recorded: PracticeFiles,
+  standing: PracticeFiles,
+  from: string | null,
+): TreeReading {
+  const left = new Set(recorded.paths);
+  const claimed = standing.paths.filter((path) => !left.has(path) && !underWorkspace(path));
+  const steps: Step[] =
+    target.kind === "commit"
+      ? [["read-tree", `${target.hash}^{tree}`]]
+      : [["add", "--all", "--", ".", `:(exclude)${PROJECT_FOLDER}`]];
+  if (from !== null && claimed.length > 0) {
+    // The claimed files as the run's commit held them, read by exact name, none where it held none.
+    const held = readGit(root, [
+      "--literal-pathspecs",
+      "ls-tree",
+      "-r",
+      "-z",
+      "--full-tree",
+      from,
+      "--",
+      ...claimed,
+    ]);
+    if (held._tag === "err") return { kind: "unknown", reason: held.error.message };
+    steps.push({
+      args: ["update-index", "--force-remove", "-z", "--stdin"],
+      input: claimed.map((path) => `${path}\0`).join(""),
+    });
+    if (held.value !== "")
+      steps.push({ args: ["update-index", "-z", "--index-info"], input: held.value });
+  }
+  return treeOf(
+    inTemporaryIndex(
+      root,
+      target.kind === "commit" ? "empty" : "owner",
+      [...steps, ...dropPractice(recorded)],
+      ["write-tree"],
+    ),
+  );
+}
+
+/**
+ * The steps that make the temporary index the working tree, by the rule
+ * above. The settings file is taken out after the add, never named to it:
+ * git refuses an add whose pathspec names an ignored file, as a personal
+ * install's `.greenline.json` is (J-251).
+ */
 function workingTree(practice: PracticeFiles): readonly Step[] {
-  return [["add", "--all", "--", ".", ":(exclude).greenline"], ...dropPractice(practice)];
+  return [["add", "--all", "--", ".", `:(exclude)${PROJECT_FOLDER}`], ...dropPractice(practice)];
 }
 
 function treeOf(written: Result<string, GitUnanswered>): TreeReading {
@@ -382,7 +662,8 @@ export function workingTreeChanges(root: string, commit: string): FilesReading {
     commit,
     "--",
     ".",
-    ":(exclude).greenline",
+    `:(exclude)${PROJECT_FOLDER}`,
+    `:(exclude)${STORE.settings}`,
   ]);
   return listed._tag === "ok"
     ? {
@@ -395,7 +676,7 @@ export function workingTreeChanges(root: string, commit: string): FilesReading {
     : { kind: "unknown", reason: listed.error.message };
 }
 
-/** The installed files that differ from HEAD, those under `.greenline/` apart from the rest, or why git cannot say. */
+/** The installed files that differ from HEAD, the settings file apart from the rest, or why git cannot say. */
 export type UncommittedInstallation =
   | {
       readonly kind: "files";
@@ -412,10 +693,10 @@ export type UncommittedInstallation =
  * installed file counts; a file git ignores is never named, the owner's
  * ignore rule being their word on it. Sync and status warn from it.
  * @param root the repository root
- * @returns the paths, sorted, under `.greenline/` and outside it, or unknown with git's reason
+ * @returns the paths, sorted, the settings file apart from the rest, or unknown with git's reason
  */
 export function uncommittedInstallation(root: string): UncommittedInstallation {
-  const installed = new Set([...installedPaths(root), LOCK, ".greenline/manifest.json"]);
+  const installed = new Set([...installedPaths(root), STORE.settings]);
   // The whole tree's status, read by a short command whatever the lock names, then kept to the installed files.
   const listed = readGit(root, [
     "--no-optional-locks",
@@ -575,10 +856,14 @@ function pinnedReading(root: string): PinnedReading | undefined {
  * process's life.
  * @param root the repository root
  * @param commit the commit
+ * @param practice the practice files left out, those the settings render now by default
  * @returns the tree id, or unknown with git's reason
  */
-export function commitTreeId(root: string, commit: string): TreeReading {
-  const practice = practiceFiles(root);
+export function commitTreeId(
+  root: string,
+  commit: string,
+  practice: PracticeFiles = practiceFiles(root),
+): TreeReading {
   const read = (): TreeReading => {
     const id = treesWithout(root, [commit], practice).get(commit);
     return id === undefined ? commitTreeByIndex(root, commit, practice) : { kind: "tree", id };
@@ -626,18 +911,18 @@ export function commitTreeIds(
       );
   }
   for (const commit of commits)
-    if (!answers.has(commit)) answers.set(commit, commitTreeId(root, commit));
+    if (!answers.has(commit)) answers.set(commit, commitTreeId(root, commit, practice));
   return answers;
 }
 
 /** The paths the rule drops below a tree, by name: a name that ends a path, or one that leads to more. */
 interface DropNode {
-  /** The entry leaves whole: `.greenline` at the top, or a path the lock names, where it is no tree. */
+  /** The entry leaves whole: `.greenline.json` at the top, or a path the payload renders, where it is no tree. */
   readonly whole: boolean;
   readonly below: Map<string, DropNode>;
 }
 
-/** The rule's paths as a tree of names: `.greenline` at the top, and each path the lock names. */
+/** The rule's paths as a tree of names: `.greenline.json` at the top, and each path the payload renders. */
 function dropTree(practice: PracticeFiles): DropNode {
   const top: DropNode = { whole: false, below: new Map() };
   const at = (node: DropNode, name: string, whole: boolean): DropNode => {
@@ -649,7 +934,9 @@ function dropTree(practice: PracticeFiles): DropNode {
     node.below.set(name, next);
     return next;
   };
-  at(top, ".greenline", true);
+  // The settings file at the root leaves whole, and the project's old greenline folder.
+  at(top, STORE.settings, true);
+  at(top, PROJECT_FOLDER, true);
   for (const path of practice.paths) {
     const names = path.split("/");
     let node = top;
@@ -703,8 +990,7 @@ function readObjects(root: string, names: readonly string[]): Map<string, ReadOb
   if (names.length === 0) return found;
   let out: Buffer;
   try {
-    out = execFileSync("git", ["cat-file", "--batch"], {
-      cwd: root,
+    out = gitAt(root).bytes(["cat-file", "--batch"], {
       input: names.map((name) => `${name}\n`).join(""),
       stdio: ["pipe", "pipe", "ignore"],
       env: process.env,

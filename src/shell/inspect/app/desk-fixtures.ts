@@ -10,7 +10,9 @@ import type {
   StripStep,
   WaitingOn,
 } from "../../../core/inspector/documents.ts";
+import { CHANGE_ORIGIN } from "./origin-fixtures.ts";
 import { pathOf } from "./addresses.ts";
+import { RECORDS } from "../../../core/store.ts";
 
 /*
  * The desk's fixtures (J-155 S1): a change in progress waiting on the
@@ -61,7 +63,7 @@ function entry(
   return {
     id,
     ref: changeRef(id),
-    path: `.greenline/ledger/${id}.md`,
+    path: `${RECORDS.ledger}/${id}.md`,
     state,
     waitingOn,
     mode: "regular",
@@ -78,6 +80,7 @@ function entry(
     lastAt: null,
     size: null,
     commits: null,
+    origin: CHANGE_ORIGIN,
   };
 }
 
@@ -276,7 +279,7 @@ export function deskSpecimen(
   const inProgress = NOW_CARDS.map((card) => card.change);
   const closes = CLOSES.map((close) => close.close);
   return {
-    schema: "greenline.inspect/v2",
+    schema: "greenline.inspect/v3",
     kind: "desk",
     read: { at: DESK_AT.toISOString(), revision: "specimen" },
     summary: {

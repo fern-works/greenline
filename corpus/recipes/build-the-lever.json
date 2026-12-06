@@ -17,6 +17,13 @@
       "path": "SKILL.md",
       "passages": [
         {
+          "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
           "passage": "taken",
           "source": "pstack",
           "file": "principle-build-the-lever/SKILL.md",
@@ -123,7 +130,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe check that proves the lever runs through `greenline check -- <command>`. A lever that should not stay in the code is copied into the change's folder, `.greenline/ledger/<id>/`.",
+          "text": "## Where its work lands\n\nThe check that proves the lever runs through `greenline check -- <command>`. A lever that should not stay in the code is copied into the change's folder, `ledger/<id>/`.",
           "kind": "home",
           "reason": "build-the-lever's mechanics: the lever's check recorded through greenline check and its copy in the change's folder, held apart since J-93 S2.",
           "gist": "The lever's recorded check and its copy"
@@ -209,7 +216,7 @@
       "promise": "It proves the lever against one unit done by hand, and the check that proved it is recorded through greenline check -- <command>.",
       "page": "method.md",
       "kind": "record",
-      "where": ".greenline/ledger/<id>/checks/",
+      "where": "ledger/<id>/checks/",
       "cost": "free"
     },
     {
@@ -220,7 +227,7 @@
       "reason": "No lint reads a section for the lever's name. No cited run observed it."
     },
     {
-      "promise": "The lever is committed with the change, or copied into .greenline/ledger/<id>/ where it should not stay in the code.",
+      "promise": "The lever is committed with the change, or copied into ledger/<id>/ where it should not stay in the code.",
       "page": "SKILL.md",
       "kind": "gap",
       "warrants": "prose",

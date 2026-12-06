@@ -8,7 +8,6 @@
  * refused by the tab's own list of forms. Read through the real
  * seam: the inspector serves the pictures document and the tab draws it.
  */
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -18,6 +17,7 @@ import { isJsonObject, parseJson } from "../../../src/core/contract.ts";
 import { parseInspectorDocument } from "../../../src/core/inspector/contract.ts";
 import type { VisualView } from "../../../src/core/inspector/documents.ts";
 import { runCli } from "../../../src/shell/cli/runner.ts";
+import { stampPages } from "../../../src/shell/pages.ts";
 import { MapsList } from "../../../src/shell/inspect/app/atlas.ts";
 import {
   listedOnMaps,
@@ -29,6 +29,7 @@ import { startInspector, type InspectorHandle } from "../../../src/shell/inspect
 import { fixtureInstallation } from "../../fixtures/corpus.ts";
 import { RecordingWriter } from "../../helpers/writer.ts";
 import { count, draw } from "./draw.ts";
+import { execGit, at } from "../../helpers/records.ts";
 
 const VERSION = "0.1.0";
 const LENDING = "2026-11-09-lending-on-map";
@@ -53,7 +54,7 @@ let handle: InspectorHandle | undefined;
 function plant(): Planted {
   const root = mkdtempSync(join(tmpdir(), "greenline-maps-tab-"));
   const git = (...args: string[]): string =>
-    execFileSync(
+    execGit(
       "git",
       [
         "-C",
@@ -69,8 +70,8 @@ function plant(): Planted {
       { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     ).trim();
   const write = (path: string, text: string): void => {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
+    mkdirSync(dirname(at(root, path)), { recursive: true });
+    writeFileSync(at(root, path), text);
   };
   mkdirSync(join(root, ".git"));
   const writer = new RecordingWriter();
@@ -84,7 +85,7 @@ function plant(): Planted {
   git("add", "--all");
   git("commit", "--quiet", "-m", "the shelf");
   const made = git("rev-parse", "HEAD");
-  const home = ".greenline/visuals";
+  const home = "visuals";
   const keep = (
     id: string,
     fields: Readonly<{
@@ -199,6 +200,8 @@ function plant(): Planted {
   );
   git("add", "--all");
   git("commit", "--quiet", "-m", "the pictures");
+  // The maps name the content they cover, stamped at HEAD as the next command stamps them (J-253, ruling 13).
+  stampPages(root);
   // A commit touching the shelf: the pictures that cover it drift.
   write("src/shelf.js", "export const shelf = [1];\n");
   git("add", "--all");
@@ -282,7 +285,7 @@ describe("J-221 S1 the Maps tab's cards", () => {
     expect(drawn.text).toContain("Anatomy figures");
   });
 
-  it("gives each card its title, question, change, commit, tier with the commits since, covered files and a link to its full page", async () => {
+  it("gives each card its title, question, change, commit, tier by the content it covers, covered files and a link to its full page", async () => {
     if (space === undefined) throw new Error("no workspace");
     const items = await pictures();
     const map = items.find((visual) => visual.id === "map/architecture");
@@ -295,7 +298,8 @@ describe("J-221 S1 the Maps tab's cards", () => {
     expect(drawn.links).toContain(`/changes/${LENDING}`);
     expect(drawn.text).toContain(space.made.slice(0, 7));
     expect(drawn.text).toContain("drifting");
-    expect(drawn.text).toContain("1 commit since");
+    // A map is read by the content it covers, and no commit is counted (J-253, ruling 13).
+    expect(drawn.text).toContain("by the content it covers");
     for (const file of ["src/shelf.js", "test/shelf.test.js", "README.md"])
       expect(drawn.text).toContain(file);
     expect(drawn.links).toContain("/pictures/map/architecture");

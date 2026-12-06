@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { at } from "../../helpers/records.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runCli } from "../../../src/shell/cli/runner.ts";
+import { stampPages } from "../../../src/shell/pages.ts";
 import { writeChangeLinks } from "../../../src/shell/visuals.ts";
 import { fixtureInstallation } from "../../fixtures/corpus.ts";
 import { RecordingWriter } from "../../helpers/writer.ts";
@@ -12,9 +14,9 @@ import { RecordingWriter } from "../../helpers/writer.ts";
  * (J-110 S2 and S7): the map, fresh; a subsystem's journey, fresh; a
  * change's SVG drawing, drifting after a commit touched its file; a
  * change's Markdown state chart, stale since its commit is unknown; and the
- * atlas's index with two subsystems and one page, `http` drifting; the
- * map's first offer and a refresh in the index, and the documents index
- * listing the owner's README over the cache, drifting (J-147 S5).
+ * atlas's files, two subsystems and one page, `cache` drifting by its
+ * content; a refresh, and the owner's README over the cache, drifting
+ * (J-147 S5; J-253, ruling 13).
  */
 
 export const VERSION = "0.1.0";
@@ -75,8 +77,8 @@ export function visualsWorkspace(): VisualsWorkspace {
       { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     ).trim();
   const write = (path: string, text: string): void => {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
+    mkdirSync(dirname(at(root, path)), { recursive: true });
+    writeFileSync(at(root, path), text);
   };
   mkdirSync(join(root, ".git"));
   const writer = new RecordingWriter();
@@ -89,7 +91,7 @@ export function visualsWorkspace(): VisualsWorkspace {
   git("add", "--all");
   git("commit", "--quiet", "-m", "the code");
   const made = git("rev-parse", "HEAD");
-  const home = ".greenline/visuals";
+  const home = "visuals";
   write(
     `${home}/map/architecture.visual.json`,
     manifest(
@@ -124,59 +126,66 @@ export function visualsWorkspace(): VisualsWorkspace {
     ),
   );
   write(`${home}/${OLDER}/login-states.md`, "# Login states\n\n`open` to `limited`.\n");
+  // The atlas, one file for each page, the layers and each refresh (J-253, ruling 13).
   write(
-    `${home}/atlas.json`,
+    `${home}/atlas/layers.json`,
+    `${JSON.stringify({ schema: "greenline.atlas-layers/v1", layers: ["entry", "core"] })}\n`,
+  );
+  const page = (fields: {
+    readonly title: string;
+    readonly layer: string;
+    readonly summary: string;
+    readonly files: readonly string[];
+    readonly calls: readonly string[];
+  }): string =>
+    `${JSON.stringify({ schema: "greenline.atlas-page/v1", read: "2026-10-24", ...fields })}\n`;
+  write(
+    `${home}/atlas/pages/http.json`,
+    page({
+      title: "The HTTP layer",
+      layer: "entry",
+      summary: "Hands each request to its handler.",
+      files: ["src/http/"],
+      calls: ["cache"],
+    }),
+  );
+  write(
+    `${home}/atlas/pages/cache.json`,
+    page({
+      title: "The cache",
+      layer: "core",
+      summary: "Keeps the answers.",
+      files: ["src/cache.ts"],
+      calls: [],
+    }),
+  );
+  write(
+    `${home}/atlas/refreshes/${CHANGE}.json`,
     `${JSON.stringify({
-      schema: "greenline.atlas/v1",
-      layers: ["entry", "core"],
-      subsystems: [
-        {
-          name: "http",
-          title: "The HTTP layer",
-          layer: "entry",
-          summary: "Hands each request to its handler.",
-          files: ["src/http/"],
-          commit: made,
-          read: "2026-10-24",
-          calls: ["cache"],
-        },
-        {
-          name: "cache",
-          title: "The cache",
-          layer: "core",
-          summary: "Keeps the answers.",
-          files: ["src/cache.ts"],
-          commit: made,
-          read: "2026-10-24",
-          calls: [],
-        },
-      ],
-      refreshes: [
-        {
-          change: CHANGE,
-          commit: made,
-          whole: false,
-          pages: ["http"],
-          greenline: "0.2.0",
-          cost: "one agent, four minutes",
-        },
-      ],
+      schema: "greenline.atlas-refresh/v1",
+      change: CHANGE,
+      whole: false,
+      pages: ["http"],
+      greenline: "0.2.0",
+      cost: "one agent, four minutes",
     })}\n`,
   );
   write(`${home}/subsystems/http.md`, "# The HTTP layer\n\n## Overview\n\nIt serves.\n");
   write("README.md", "# cache\n\nThe cache keeps the answers.\n");
   write(
-    `${home}/documents.json`,
+    `${home}/documents/README.md.json`,
     `${JSON.stringify({
-      schema: "greenline.documents/v1",
-      documents: [
-        { path: "README.md", author: "owner", files: ["src/cache.ts"], commit: made, change: null },
-      ],
+      schema: "greenline.document/v1",
+      author: "owner",
+      files: ["src/cache.ts"],
+      change: null,
     })}\n`,
   );
   writeChangeLinks(root, CHANGE, "greenline event");
   git("add", "--all");
   git("commit", "--quiet", "-m", "the visuals");
+  // The pages name the content they cover at HEAD, as the next command stamps them (J-253, ruling 13).
+  stampPages(root);
   write("src/cache.ts", "export const ttl = 2;\n");
   git("add", "--all");
   git("commit", "--quiet", "-m", "a longer cache");

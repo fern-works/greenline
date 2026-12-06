@@ -291,3 +291,47 @@ export function readyFrontier(
     )
     .map((ticket) => ticket.id);
 }
+
+/** A ticket of the ready frontier with the mode its entry gives, the one the owner approved with the list. */
+export interface ReadyTicket {
+  readonly ticket: TicketId;
+  readonly mode: ModeName;
+}
+
+/**
+ * The tickets that open with no further wait (J-285, ruling 2): each of the
+ * ready frontier with its entry's mode, while the planning change stands
+ * unfinished, its record open or stopped, and none while the list is a
+ * draft, since marking it complete records the owner's approval of every
+ * entry's mode, and a ticket ready then waits on nothing more. A plan whose
+ * planning record is done or dropped, or stands nowhere, opens no ticket.
+ * @param file the tickets file
+ * @param records the change records of the file's plan that name a ticket
+ * @param planning the states of the plan's planning records, those that name the plan and no ticket
+ * @returns the ready tickets with their modes, in file order
+ */
+export function readyTickets(
+  file: TicketsFile,
+  records: readonly TicketRecord[],
+  planning: readonly string[],
+): readonly ReadyTicket[] {
+  if (!planning.some((state) => state === "open" || state === "stopped")) return [];
+  const ready = new Set<string>(readyFrontier(file, records));
+  return file.tickets
+    .filter((ticket) => ready.has(ticket.id))
+    .map((ticket) => ({ ticket: ticket.id, mode: ticket.mode }));
+}
+
+/**
+ * The line that names a ready ticket's open (J-285, ruling 2), which
+ * `greenline status` prints under its plan and the turn's opening prints
+ * with the plan named: it opens under its approved mode with no wait, the
+ * owner's approval of the list being its yes.
+ * @param ready the ticket and its mode
+ * @param plan the plan's name, where the line stands outside the plan's own lines
+ * @returns the line, unindented
+ */
+export function readyTicketLine(ready: ReadyTicket, plan?: string): string {
+  const named = plan === undefined ? ready.ticket : `${ready.ticket} of plan ${plan}`;
+  return `ready: ${named} opens under its approved mode, ${ready.mode}, with no further wait: the owner's approval of the list is its yes`;
+}

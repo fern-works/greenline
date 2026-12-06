@@ -32,6 +32,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# State machines",
           "kind": "name",
           "reason": "The skill's title, its name.",
@@ -65,7 +72,7 @@
         },
         {
           "passage": "written",
-          "text": "## Handoff\n\nConsumes: the request, and the code it names or the whole application\nProduces: the map of the machines found, in the reply with no change open, and inside a change as .greenline/ledger/<id>/state-machines.md, which the record's start section cites\nNext: frame, under the mode the owner approves, for a fix the map names; otherwise none, the map staying in the reply",
+          "text": "## Handoff\n\nConsumes: the request, and the code it names or the whole application\nProduces: the map of the machines found, in the reply with no change open, and inside a change as ledger/<id>/state-machines.md, which the record's start section cites\nNext: frame, under the mode the owner approves, for a fix the map names; otherwise none, the map staying in the reply",
           "kind": "method",
           "reason": "The start's handoff: what it consumes, what it produces and where the work goes next.",
           "ruling": "the operator's words of 2026-11-07 on the phrasebook, \"we should lift phrases as they are with minimal changes\" and \"my idea with the phrases is that we implement them in a way into greenline that do get loaded as primitive context\": a phrase that demands an artefact enters as a start, its trigger the owner's phrase and its product the artefact",

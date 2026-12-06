@@ -1,12 +1,12 @@
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderSituationText } from "../../src/core/situation.ts";
 import { listFilesRecursive } from "../../src/shell/fs/walk.ts";
 import { readRemote, readSituation } from "../../src/shell/situation.ts";
+import { execGit, quietWorkspace, recordsAt, at } from "../helpers/records.ts";
 
 /**
  * The situation line `greenline status` prints above the changes (J-73 S4):
@@ -32,7 +32,7 @@ function repository(): Repository {
   const root = mkdtempSync(join(tmpdir(), "situation-"));
   roots.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
@@ -40,7 +40,7 @@ function repository(): Repository {
   const write = (files: Readonly<Record<string, string>>): void => {
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     }
   };
   const commit = (message: string, files: Readonly<Record<string, string>>): void => {
@@ -116,7 +116,7 @@ describe("J-73 S4 the situation line", () => {
       "CONTRIBUTING.md": "# Contributing\n",
       "docs/adr/2026-10-01-storage.md": "# Storage\n",
       "GLOSSARY.md": "# Glossary\n",
-      ".greenline/DECISIONS.md": "# Decisions\n",
+      "DECISIONS.md": "# Decisions\n",
       ".claude/skills/frame/SKILL.md": "installed\n",
     });
     repo.write({ "tools/lint.rs": "fn main() {}\n" });
@@ -130,7 +130,7 @@ describe("J-73 S4 the situation line", () => {
         "situation",
         "  commits: 2 on main",
         "  change records: 2",
-        "  knowledge homes: .greenline/DECISIONS.md, docs/adr/, GLOSSARY.md, CONTRIBUTING.md",
+        "  knowledge homes: DECISIONS.md, docs/adr/, GLOSSARY.md, CONTRIBUTING.md",
         "  languages: javascript (src/), python (scripts/), rust (tools/), typescript (., src/)",
         "  orientation: none (a change record exists)",
         "  stopped on other branches: none",
@@ -141,7 +141,7 @@ describe("J-73 S4 the situation line", () => {
       ].join("\n"),
     );
     expect(situation.homes).toEqual([
-      { kind: "decisions", path: ".greenline/DECISIONS.md" },
+      { kind: "decisions", path: "DECISIONS.md" },
       { kind: "adr", path: "docs/adr/" },
       { kind: "glossary", path: "GLOSSARY.md" },
       { kind: "contributing", path: "CONTRIBUTING.md" },
@@ -185,9 +185,11 @@ describe("J-73 S4 the situation line", () => {
 
   it("J-129 S1 a record committed on another branch, local or remote-tracking, any state, means no orientation", () => {
     const repo = repository();
+    // A quiet workspace whose settings no commit carries, so every branch reads them (J-249).
+    quietWorkspace(repo.root);
     repo.commit("the plans", { "README.md": "# Driftwood\n" });
     repo.git("checkout", "--quiet", "-b", "greenline/2026-10-01-open");
-    repo.commit("open", { ".greenline/ledger/2026-10-01-open.md": record("open") });
+    repo.commit("open", { "ledger/2026-10-01-open.md": record("open") });
     repo.git("checkout", "--quiet", "main");
     const none = (root: string): string =>
       renderSituationText(
@@ -199,10 +201,10 @@ describe("J-73 S4 the situation line", () => {
     repo.git("update-ref", "refs/remotes/origin/greenline/2026-10-01-open", tip);
     repo.git("branch", "--quiet", "-D", "greenline/2026-10-01-open");
     expect(none(repo.root)).toContain("  orientation: none (a change record exists)\n");
-    // The ledger's own guide is no change record.
+    // The ledger's own guide, beside the skills since J-250, is no change record.
     const guide = repository();
-    guide.commit("install", { ".greenline/ledger/README.md": "# Change records\n" });
-    expect(none(guide.root)).toContain("  orientation: survey\n");
+    guide.commit("install", { ".claude/skills/LEDGER.md": "# Change records\n" });
+    expect(none(guide.root)).toMatch(/^ {2}orientation: survey\b/m);
   });
 
   it("J-73 S4 a contributing guide in .github or docs and a glossary map are knowledge homes; a differently cased name is not", () => {
@@ -222,6 +224,8 @@ describe("J-73 S4 the situation line", () => {
 
   it("J-73 S4 a change stopped on a second branch is named by its id; a finished one, one on a branch that is not greenline's, the current branch's and one on disk are not", () => {
     const repo = repository();
+    // A quiet workspace whose settings no commit carries, so every branch reads them (J-249).
+    quietWorkspace(repo.root);
     repo.commit("start", { "a.txt": "a\n" });
     const branch = (name: string, files: Readonly<Record<string, string>>): void => {
       repo.git("checkout", "--quiet", "-b", name, "main");
@@ -229,28 +233,28 @@ describe("J-73 S4 the situation line", () => {
       repo.git("checkout", "--quiet", "main");
     };
     branch("greenline/2026-10-14-login", {
-      ".greenline/ledger/2026-10-14-login.md": record("stopped", ['next: "build: the form"']),
+      "ledger/2026-10-14-login.md": record("stopped", ['next: "build: the form"']),
     });
     branch("greenline/2026-10-14-plan", {
-      ".greenline/ledger/2026-10-14-plan.md": record("open", ["plan: 001-login"]),
-      ".greenline/ledger/2026-10-14-t1.md": record("stopped", [
+      "ledger/2026-10-14-plan.md": record("open", ["plan: 2026-10-01-login"]),
+      "ledger/2026-10-14-t1.md": record("stopped", [
         'next: "review: rerun it"',
-        "plan: 001-login",
+        "plan: 2026-10-01-login",
         "ticket: T1",
       ]),
-      ".greenline/ledger/2026-10-14-t1/review-1.md": "# Review\n",
+      "ledger/2026-10-14-t1/review-1.md": "# Review\n",
     });
     branch("greenline/2026-10-14-done", {
-      ".greenline/ledger/2026-10-14-done.md": record("done"),
+      "ledger/2026-10-14-done.md": record("done"),
     });
     branch("greenline/2026-10-14-broken", {
-      ".greenline/ledger/2026-10-14-broken.md": "no front matter\n",
+      "ledger/2026-10-14-broken.md": "no front matter\n",
     });
     branch("feature/elsewhere", {
-      ".greenline/ledger/2026-10-14-feature.md": record("stopped", ['next: "build: x"']),
+      "ledger/2026-10-14-feature.md": record("stopped", ['next: "build: x"']),
     });
     branch("greenline/2026-10-14-here", {
-      ".greenline/ledger/2026-10-14-here.md": record("stopped", ['next: "build: x"']),
+      "ledger/2026-10-14-here.md": record("stopped", ['next: "build: x"']),
     });
     const before = snapshot(repo.root);
     const fromMain = readSituation(repo.root, {
@@ -284,6 +288,8 @@ describe("J-73 S4 the situation line", () => {
 
   it("J-114 S1 a change stopped in a worktree is named from the main checkout with the worktree's path, through its branch", () => {
     const repo = repository();
+    // A quiet workspace whose settings no commit carries, so every branch reads them (J-249).
+    quietWorkspace(repo.root);
     repo.commit("start", { "a.txt": "a\n", ".gitignore": "" });
     repo.git(
       "worktree",
@@ -294,19 +300,19 @@ describe("J-73 S4 the situation line", () => {
       ".worktrees/2026-10-25-wt",
     );
     const worktree = join(repo.root, ".worktrees", "2026-10-25-wt");
-    mkdirSync(join(worktree, ".greenline", "ledger"), { recursive: true });
+    mkdirSync(recordsAt(worktree, "ledger"), { recursive: true });
     writeFileSync(
-      join(worktree, ".greenline", "ledger", "2026-10-25-wt.md"),
+      recordsAt(worktree, "ledger", "2026-10-25-wt.md"),
       record("stopped", [
         'next: "build: the form"',
         'ground: "worktree: .worktrees/2026-10-25-wt"',
         "agent: codex/gpt-6.1-sol",
       ]),
     );
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", "add", "--all"], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", "add", "--all"], {
       cwd: worktree,
     });
-    execFileSync(
+    execGit(
       "git",
       ["-c", "user.name=F", "-c", "user.email=f@example.com", "commit", "--quiet", "-m", "stop"],
       { cwd: worktree },
@@ -360,7 +366,7 @@ describe("J-73 S4 the situation line", () => {
     expect(remoteLine()).toBe("  remote: none");
     const bare = mkdtempSync(join(tmpdir(), "situation-origin-"));
     roots.push(bare);
-    execFileSync("git", ["init", "--quiet", "--bare", bare]);
+    execGit("git", ["init", "--quiet", "--bare", bare]);
     repo.git("remote", "add", "origin", bare);
     expect(readRemote(repo.root)).toEqual({
       kind: "not-forge",
@@ -416,7 +422,7 @@ describe("J-73 S4 the situation line", () => {
 });
 
 describe("J-213 S1 the branches cut before the install, named from the default branch (j196t-wait-proceed-1c)", () => {
-  const MANIFEST = { ".greenline/manifest.json": '{"schemaVersion":6}\n' };
+  const MANIFEST = { ".greenline.json": '{"format":1}\n' };
 
   /** The run's case: `feature/overdue` cut from main before the install, the manifest committed on main after it. */
   function cutBeforeTheInstall(): Repository {
@@ -444,7 +450,7 @@ describe("J-213 S1 the branches cut before the install, named from the default b
       proceed: "regular",
     });
     expect(renderSituationText(situation)).toContain(
-      "  stopped on other branches: none\n  branches before the practice: feature/overdue; a request for their files under proceed regular proposes the merge of main into the branch as the one yes, asks no direction first, and once it is done the owner starts a new session there\n  remote: none\n",
+      "  stopped on other branches: none\n  branches before the practice: feature/overdue; a request for their files under proceed regular proposes the merge of main into the branch as the one yes, asks no direction first, and once it is done opens the record with that yes, a record being no edit of the code, and the owner starts a new session there, which carries on from it\n  remote: none\n",
     );
     // Under proceed none the branch is named and no words follow.
     expect(renderSituationText(read(repo.root, "none"))).toContain(

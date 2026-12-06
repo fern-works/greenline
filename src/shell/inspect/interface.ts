@@ -1,5 +1,6 @@
 import { captureLimitText } from "../../core/interface-check.ts";
 import { existsSync, readFileSync } from "node:fs";
+import { recordsRoot, placeOf } from "../store.ts";
 import { join } from "node:path";
 import { z } from "zod";
 import { sha256Hex } from "../../commons/hash.ts";
@@ -22,7 +23,7 @@ import {
   type Platform,
   type Register,
 } from "../../core/interface-facets.ts";
-import { parsePaths, PATHS_FILE } from "../../core/interface-home.ts";
+import { pathEntries } from "../interface-home.ts";
 import { INSPECT_SCHEMA } from "../../core/inspector/contract.ts";
 import type {
   CatalogDocument,
@@ -49,6 +50,7 @@ import {
 } from "../interface.ts";
 import { latestInterfaceFact } from "../interface-check.ts";
 import { driftFacts, readVisualsHome } from "../visuals.ts";
+import { RECORDS } from "../../core/store.ts";
 
 /**
  * The inspector's interface documents (J-123 S7;
@@ -65,7 +67,7 @@ import { driftFacts, readVisualsHome } from "../visuals.ts";
 /** A file's text, or undefined. */
 function textAt(root: string, path: string): string | undefined {
   try {
-    return readFileSync(join(root, path), "utf8");
+    return readFileSync(placeOf(root, path), "utf8");
   } catch {
     return undefined;
   }
@@ -109,7 +111,7 @@ interface PickStanding {
 
 /** The pick a change's folder holds, and its revision. */
 function pickOf(root: string, id: string): PickStanding {
-  const text = textAt(root, `.greenline/ledger/${id}/${DESIGN_PICK_FILE}`);
+  const text = textAt(root, `${RECORDS.ledger}/${id}/${DESIGN_PICK_FILE}`);
   return {
     pick: text === undefined ? null : (parseDesignPick(text) ?? null),
     revision: text === undefined ? "none" : sha256Hex(text),
@@ -207,7 +209,7 @@ export function dealDocument(
   id: string,
   asked: DealAsk,
 ): Unread<DealDocument> | undefined {
-  if (!isChangeId(id) || !existsSync(join(root, recordPath(id)))) return undefined;
+  if (!isChangeId(id) || !existsSync(join(recordsRoot(root), recordPath(id)))) return undefined;
   const { pick, revision } = pickOf(root, id);
   // An address that asks nothing shows the deal the change dealt, else the one its pick was made from, else none (J-149 S4).
   const kept = asksNothing(asked) ? keptDealAsk(root, id) : undefined;
@@ -318,7 +320,7 @@ export function savePick(
   const parsed = pickRequestSchema.safeParse(parseJson(body));
   if (!parsed.success)
     return { kind: "refused", conflict: false, error: "The pick does not read." };
-  if (!isChangeId(id) || !existsSync(join(root, recordPath(id))))
+  if (!isChangeId(id) || !existsSync(join(recordsRoot(root), recordPath(id))))
     return { kind: "refused", conflict: false, error: "No such change record." };
   const ask: DealAsk = {
     ...dealAskOf(new URLSearchParams(parsed.data.ask)),
@@ -352,7 +354,7 @@ export function savePick(
       at: now.toISOString(),
     };
     const saved = atomicWriteFile(
-      join(root, `.greenline/ledger/${id}/${DESIGN_PICK_FILE}`),
+      join(recordsRoot(root), `${RECORDS.ledger}/${id}/${DESIGN_PICK_FILE}`),
       `${JSON.stringify(pick, null, 2)}\n`,
     );
     return saved._tag === "ok"
@@ -419,7 +421,7 @@ export function pickFromWords(
     // A pick the viewer wrote since this deal was read stands.
     if (pickOf(root, id).revision !== dealt.revision) return false;
     const saved = atomicWriteFile(
-      join(root, `.greenline/ledger/${id}/${DESIGN_PICK_FILE}`),
+      join(recordsRoot(root), `${RECORDS.ledger}/${id}/${DESIGN_PICK_FILE}`),
       `${JSON.stringify(pick, null, 2)}\n`,
     );
     return saved._tag === "ok";
@@ -507,54 +509,48 @@ export function interfaceDocument(root: string, notes: NotesReading): Unread<Int
       ? (designDriftLine(workspaceDrift(root, setting, files, homes)) ?? null)
       : null;
   const captures = capturesOf(root);
-  const pathsText = textAt(root, PATHS_FILE);
-  const index = pathsText === undefined ? undefined : parsePaths(pathsText);
-  if (index?._tag === "err")
-    notices.push(
-      `${PATHS_FILE} does not read: ${index.error.issues.map((issue) => issue.message).join("; ")}`,
-    );
-  const addresses: InterfaceRouteView[] = (index?._tag === "ok" ? index.value.paths : []).map(
-    (entry) => {
-      const history = captures.get(entry.address) ?? [];
-      const last = history.at(-1);
-      const tier =
-        last === undefined ? null : tierOf(driftFacts(root, last.commit, last.files)).tier;
-      if (tier === "stale" || tier === "drifting")
-        notices.push(
-          `The capture of ${entry.address} is ${tier}: a covered file changed since it was taken.`,
-        );
-      return {
-        address: entry.address,
-        register: entry.register ?? null,
-        capture:
-          entry.capture === undefined
-            ? null
-            : {
-                visual: entry.capture.visual,
-                widths: entry.capture.widths,
-                commit: entry.capture.commit,
-                at: entry.capture.at,
-              },
-        scores: entry.scores ?? null,
-        fidelity: entry.fidelity ?? null,
-        history: history.map((capture) => ({
-          visual: capture.id,
-          made: capture.made,
-          ...capture.scores,
-        })),
-        tier,
-        limit:
-          entry.limit === undefined
-            ? null
-            : {
-                cause: entry.limit.cause,
-                origin: entry.limit.origin,
-                at: entry.limit.at,
-                words: captureLimitText(entry.limit),
-              },
-      };
-    },
-  );
+  const index = pathEntries(root);
+  for (const unread of index.unread)
+    notices.push(`${unread.path} does not read: ${unread.message}`);
+  const addresses: InterfaceRouteView[] = index.entries.map((entry) => {
+    const history = captures.get(entry.address) ?? [];
+    const last = history.at(-1);
+    const tier = last === undefined ? null : tierOf(driftFacts(root, last.commit, last.files)).tier;
+    if (tier === "stale" || tier === "drifting")
+      notices.push(
+        `The capture of ${entry.address} is ${tier}: a covered file changed since it was taken.`,
+      );
+    return {
+      address: entry.address,
+      register: entry.register ?? null,
+      capture:
+        entry.capture === undefined
+          ? null
+          : {
+              visual: entry.capture.visual,
+              widths: entry.capture.widths,
+              commit: entry.capture.commit,
+              at: entry.capture.at,
+            },
+      scores: entry.scores ?? null,
+      fidelity: entry.fidelity ?? null,
+      history: history.map((capture) => ({
+        visual: capture.id,
+        made: capture.made,
+        ...capture.scores,
+      })),
+      tier,
+      limit:
+        entry.limit === undefined
+          ? null
+          : {
+              cause: entry.limit.cause,
+              origin: entry.limit.origin,
+              at: entry.limit.at,
+              words: captureLimitText(entry.limit),
+            },
+    };
+  });
   const page =
     design === undefined
       ? null

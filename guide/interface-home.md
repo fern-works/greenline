@@ -37,8 +37,8 @@ rules point at the file and the line.
 ## The interface rulings
 
 Your taste, the decisions DESIGN.md has no place for, goes under
-`## Interface` in the decisions book, `.greenline/DECISIONS.md`, one line
-each:
+`## Interface` in the decisions book, `DECISIONS.md` in the records folder,
+one line each:
 
 | Line                                        | What it says                                                          |
 | ------------------------------------------- | --------------------------------------------------------------------- |
@@ -70,28 +70,27 @@ register of each folder, the platform, the faces and the colours that are
 the system and the ones that are accidents. Then it writes DESIGN.md and
 the rulings. `greenline check interface --survey` measures the colours,
 faces, sizes, spacing and radii in use and writes them as rows of the
-survey's sheet, `.greenline/ledger/interface/survey.json`; each row names
-its one source, a command at a commit, a file the agent read, or your
-confirmation.
+survey's sheet, one file for each row under the records folder's
+`ledger/interface/survey/`; each row names its one source, a command at a
+commit, a file the agent read, or your confirmation.
 
 ## The path index
 
-Each page of the interface the check rendered has an entry in
-`.greenline/ledger/interface/paths.json`: its register, its last capture,
+Each page of the interface the check rendered has an entry of its own
+under the records folder's `ledger/interface/paths/`: its register, its last capture,
 its scores by tier and how much of it uses the colours DESIGN.md names, and,
 where its latest capture could not be taken, why, the address tried and
 when, until a later capture clears it. The inspector's Interface place
 shows it on its **Pages** tab, with each page's history. The path index and
-the survey's sheet are your workspace's record, never ignored: they go in
-the commit of the change's record or its folder, at the close or after it,
-and greenline's git hooks admit them there and refuse them beside code once
-the record is done; the check's `path index:` line says so.
+the survey's sheet are your workspace's record, saved with the records
+like the change's folder, never in a code commit; two branches that each
+wrote an entry keep both when their records merge.
 
 ## A redesign
 
 To change how a working interface looks without breaking what it does, ask
 for a redesign, the start `redesign`. It captures the before, writes the
 kept list of every link, field, handler and heading the after must keep,
-`.greenline/ledger/<id>/kept.json`, and hands the change on at careful. At
+`ledger/<id>/kept.json`, and hands the change on at careful. At
 verify the same command checks the after against the list: a missing entry
 is red unless the list records why it goes.

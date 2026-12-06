@@ -22,17 +22,18 @@ folder: no code, no change record, no check.
 
 ## Where it is kept
 
-Each discussion is one record, `.greenline/ledger/discussions/<id>.md`,
-with a folder of the same name for the research reports it cites. The
+Each discussion is one record, `ledger/discussions/<id>.md` in the
+records folder ([the records](./records.md)), with a folder of the same
+name for the research reports it cites. The
 record holds the idea in one line, its state, its questions with the
 answers you gave, the research and the questions still open. Its id is a
 date and a short name, such as `2026-10-21-offline-mode`.
 
-The record and its folder are committed in a commit of their own, where you
-sit, with the trailer `Greenline-Discussion: <id>`. The git hooks let that
-commit through even while no change is open, and there refuse one that
-mixes the discussion's files with any other. Nothing of a discussion reaches a branch
-but those commits.
+The record and its folder are saved with `greenline save` on the twin of
+the branch you sit on, like a change's record, even while no change is
+open. No code commit ever carries a discussion, and no trailer names one.
+A discussion's record leaves your machine, when you share your records,
+only once its state is set past `open` on your words.
 
 ## Its states
 
@@ -48,8 +49,9 @@ your words in the record:
 | `promoted` | it became one or more changes, each named in the record |
 | `merged`   | it joined another discussion, which the record names    |
 
-[The agent never moves a state on its own reading.]{claim: A discussion's state moves only on the owner's words} The git hook refuses a
-commit that moves the state without new words of yours in the record.
+[The agent never moves a state on its own reading.]{claim: A discussion's state moves only on the owner's words} `greenline save`
+refuses a save that moves the state without new words of yours in the
+record.
 
 ## From a discussion to changes
 
@@ -86,7 +88,8 @@ to it at the head of its page.
 
 ## Its working files
 
-A research agent's scratch for a discussion goes under
-`.greenline/tmp/<id>/`, which git ignores. Once a discussion is declined,
+A research agent's scratch for a discussion goes under the discussion's
+working folder, `local/work/<id>/` in the store, which is never saved. Once
+a discussion is declined,
 promoted or merged, `greenline tidy --discussion <id>` removes them; the
 reports in its folder stay.

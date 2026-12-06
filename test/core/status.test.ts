@@ -1,11 +1,12 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   assessChanges,
   changesReport,
   codeQuestions,
   diffKey,
+  recordedKey,
   renderChangesText,
   sinceKey,
   type ChangeOnDisk,
@@ -249,7 +250,7 @@ function logged(
   return { hash: id, parents, changes, paths: paths.map(([status, path]) => ({ status, path })) };
 }
 
-const ledger = (id: string): string => `.greenline/ledger/${id}.md`;
+const ledger = (id: string): string => `ledger/${id}.md`;
 const passed = folder([run(["pnpm", "test"])]);
 
 describe("the changes view: what it reads", () => {
@@ -269,21 +270,21 @@ describe("the changes view: what it reads", () => {
     const outcome = derive(
       changesInput([change("2026-10-04-a", quickOpen)], {
         unreadableReceipts: [
-          { path: ".greenline/ledger/receipts/1.json", issues: "request evidence" },
-          { path: ".greenline/ledger/receipts/2.json", issues: "request evidence" },
+          { path: "ledger/receipts/1.json", issues: "request evidence" },
+          { path: "ledger/receipts/2.json", issues: "request evidence" },
         ],
       }),
     );
     expect(outcome.findings.map((note) => [note.kind, note.path])).toEqual([
-      ["unparsed", ".greenline/ledger/receipts/1.json"],
-      ["unparsed", ".greenline/ledger/receipts/2.json"],
+      ["unparsed", "ledger/receipts/1.json"],
+      ["unparsed", "ledger/receipts/2.json"],
     ]);
     expect(outcome.findings[0]?.message).toContain("cannot be read: request evidence");
     expect(outcome.findings[0]?.message).toContain("remove it");
     expect(listed(outcome).current.map((entry) => entry.id)).toEqual(["2026-10-04-a"]);
     const resume = derive(
       changesInput([change("2026-10-04-a", quickOpen)], {
-        unreadableReceipts: [{ path: ".greenline/ledger/receipts/1.json", issues: "x" }],
+        unreadableReceipts: [{ path: "ledger/receipts/1.json", issues: "x" }],
       }),
       { view: "resume", change: "2026-10-04-a" },
     );
@@ -304,7 +305,7 @@ describe("the changes view: what it reads", () => {
       ]),
     );
     expect(findingKinds(outcome)).toEqual(["unparsed"]);
-    expect(outcome.findings[0]).toMatchObject({ path: ".greenline/ledger/2026-10-04-broken.md" });
+    expect(outcome.findings[0]).toMatchObject({ path: "ledger/2026-10-04-broken.md" });
     expect(listed(outcome).current.map((view) => [view.id, view.reading])).toEqual([
       ["2026-10-04-broken", "unparsed"],
       ["2026-10-04-open", "judged"],
@@ -336,7 +337,7 @@ describe("the changes view: what it reads", () => {
         },
       ],
     });
-    const unreadable = contractFailure(".greenline/ledger/2026-10-04-b", [
+    const unreadable = contractFailure("ledger/2026-10-04-b", [
       { path: "", message: "unreadable: EACCES" },
     ]);
     const outcome = derive({
@@ -351,7 +352,7 @@ describe("the changes view: what it reads", () => {
         ],
         plans: [
           {
-            name: "001-a",
+            name: "2026-10-01-a",
             contents: ok({
               tickets: undefined,
               documents: [
@@ -363,8 +364,8 @@ describe("the changes view: what it reads", () => {
             }),
           },
           {
-            name: "002-b",
-            contents: contractFailure(".greenline/plans/002-b", [
+            name: "2026-10-02-b",
+            contents: contractFailure("plans/2026-10-02-b", [
               { path: "", message: "unreadable: EACCES" },
             ]),
           },
@@ -373,10 +374,10 @@ describe("the changes view: what it reads", () => {
       },
     });
     expect(outcome.findings.map((note) => [note.kind, note.path])).toEqual([
-      ["unparsed", ".greenline/ledger/2026-10-04-a/checks/x.json"],
-      ["unparsed", ".greenline/ledger/2026-10-04-b"],
-      ["unparsed", ".greenline/plans/001-a/spec.md"],
-      ["unparsed", ".greenline/plans/002-b"],
+      ["unparsed", "ledger/2026-10-04-a/checks/x.json"],
+      ["unparsed", "ledger/2026-10-04-b"],
+      ["unparsed", "plans/2026-10-01-a/spec.md"],
+      ["unparsed", "plans/2026-10-02-b"],
     ]);
   });
 });
@@ -419,7 +420,7 @@ describe("the changes view: findings", () => {
     const message = (entry: ChangeOnDisk): string => {
       const outcome = derive({
         ...changesInput([entry]),
-        disk: { changes: [entry], plans: [tickets("001-a")], working: [] },
+        disk: { changes: [entry], plans: [tickets("2026-10-01-a")], working: [] },
       });
       expect(findingKinds(outcome)).toEqual(["mismatch"]);
       return outcome.findings[0]?.message ?? "";
@@ -433,14 +434,14 @@ describe("the changes view: findings", () => {
     const ticket = message(
       change(
         "2026-10-04-a",
-        ["mode: quick", ...open, "plan: 001-a", "ticket: T1"],
+        ["mode: quick", ...open, "plan: 2026-10-01-a", "ticket: T1"],
         ["## frame", "x"],
       ),
     );
     expect(ticket).toContain("the step 'frame' belongs to the plan's record");
     expect(ticket).toContain("move the text there and remove the section");
     const planning = message(
-      change("2026-10-04-a", ["mode: careful", ...open, "plan: 001-a"], ["## build", "x"]),
+      change("2026-10-04-a", ["mode: careful", ...open, "plan: 2026-10-01-a"], ["## build", "x"]),
     );
     expect(planning).toContain("the step 'build' belongs to the tickets' records");
     expect(planning).toContain("remove the section");
@@ -719,7 +720,7 @@ describe("the changes view: findings", () => {
     expect(
       unlinked.findings.filter((note) => note.kind === "record-form").map((note) => note.message),
     ).toEqual([
-      "correct the done change '2026-10-04-a''s record, or open a new change where its install moved on: the done record does not link its visuals: its folder's visuals.json lists 1 under .greenline/visuals/2026-10-04-a/; link them once, as [visuals](2026-10-04-a/visuals.json), in the close section",
+      "correct the done change '2026-10-04-a''s record, or open a new change where its install moved on: the done record does not link its visuals: its folder's visuals.json lists 1 under visuals/2026-10-04-a/; link them once, as [visuals](2026-10-04-a/visuals.json), in the close section",
       "correct the done change '2026-10-04-a''s record, or open a new change where its install moved on: the done record links 0 of the 1 runs of the interface check under its folder, 2026-10-04-a/interface/20261031T130840811Z-5e65f4.json among them: link the runs from the verify section, each by its path or all at once as [interface check](2026-10-04-a/interface/)",
     ]);
     // The links file is greenline's: its uncited notice names the link alone.
@@ -841,7 +842,7 @@ describe("the changes view: the code a check ran on", () => {
     head: C1,
     commits: [
       logged(C1, [C0], [["M", "src/a.ts"]], ["2026-10-04-a"]),
-      logged(C0, [], [["A", ledger("2026-10-04-a")]]),
+      logged(C0, [], [["A", "src/a.ts"]], ["2026-10-04-a"]),
     ],
   };
   const done = (runs: readonly CheckFacts[]) =>
@@ -963,6 +964,102 @@ describe("the changes view: the code a check ran on", () => {
   });
 });
 
+describe("J-292 ruling 3 a check's tree rebuilt under the practice set it recorded", () => {
+  const C0 = hash("0");
+  const C1 = hash("1");
+  const history: GitHistory = {
+    kind: "read",
+    head: C1,
+    commits: [
+      logged(C1, [C0], [["M", "src/a.ts"]], ["2026-10-04-a"]),
+      logged(C0, [], [["A", "src/a.ts"]], ["2026-10-04-a"]),
+    ],
+  };
+  const KEY = "0123456789abcdef";
+  const RAN = "a".repeat(40);
+  const target = { kind: "commit", hash: C1 } as const;
+  /** A done change whose one check recorded the practice key given. */
+  const done = (practice: string | undefined, commit = C0) =>
+    changesInput(
+      [
+        change(
+          "2026-10-04-a",
+          quickDone,
+          QUICK_BODY,
+          folder([{ ...run(["t"], { commit, tree: RAN }), practice }]),
+        ),
+      ],
+      { history },
+    );
+  /** git's answers with the trees rebuilt under the recorded set as given. */
+  const rebuilt =
+    (trees: { readonly target: string; readonly commit: string }) =>
+    (questions: CodeQuestions): CodeAnswers => ({
+      ...gitAnswers({ [C1]: "f".repeat(40), [C0]: "d".repeat(40) }, undefined, {
+        [diffKey(C0, target)]: ["src/a.ts"],
+      })(questions),
+      recorded: new Map(
+        questions.recorded.map((question) => [
+          recordedKey(question),
+          {
+            target: { kind: "tree", id: trees.target },
+            commit: { kind: "tree", id: trees.commit },
+          },
+        ]),
+      ),
+    });
+  const code = (outcome: ChangesOutcome) => listed(outcome).finished[0]?.checks[0]?.code;
+
+  it("asks for the change's code and the run's commit under the set a run recorded, and for none where it recorded no key", () => {
+    expect(codeQuestions(assessChanges(done(KEY), LIST)).recorded).toEqual([
+      { practice: KEY, commit: C0, target },
+    ]);
+    expect(codeQuestions(assessChanges(done(undefined), LIST)).recorded).toEqual([]);
+  });
+
+  it("reads the check on the final code where the change's code rebuilds under its set to the run's tree", () => {
+    const outcome = derive(done(KEY), LIST, rebuilt({ target: RAN, commit: "b".repeat(40) }));
+    expect(code(outcome)).toEqual({ kind: "final" });
+    expect(outcome.notices).toEqual([]);
+  });
+
+  it("reads the check as a run on its commit's code where that commit rebuilds under its set to the run's tree", () => {
+    // The commit the run started on holds the code the change ended on, under the set that stands.
+    const same = derive(done(KEY, C0), LIST, (questions) => ({
+      ...rebuilt({ target: "b".repeat(40), commit: RAN })(questions),
+      commitTrees: new Map([
+        [C0, { kind: "tree", id: "f".repeat(40) }],
+        [C1, { kind: "tree", id: "f".repeat(40) }],
+      ]),
+    }));
+    expect(code(same)).toEqual({ kind: "final" });
+    // A file of the code changed since that commit still moves it, named, and counted from no commit.
+    const moved = derive(done(KEY, C0), LIST, rebuilt({ target: "b".repeat(40), commit: RAN }));
+    expect(code(moved)).toEqual({
+      kind: "moved",
+      files: { kind: "files", files: ["src/a.ts"] },
+      relativeTo: null,
+    });
+  });
+
+  it("keeps the run's tree where neither rebuilds to it, or where git's answers hold no rebuild", () => {
+    const neither = derive(
+      done(KEY),
+      LIST,
+      rebuilt({ target: "b".repeat(40), commit: "c".repeat(40) }),
+    );
+    expect(code(neither)).toMatchObject({ kind: "moved", relativeTo: C0 });
+    const none = derive(
+      done(KEY),
+      LIST,
+      gitAnswers({ [C1]: "f".repeat(40), [C0]: "d".repeat(40) }, undefined, {
+        [diffKey(C0, target)]: ["src/a.ts"],
+      }),
+    );
+    expect(code(none)).toMatchObject({ kind: "moved", relativeTo: C0 });
+  });
+});
+
 describe("the changes view: notices", () => {
   const C0 = hash("0");
   const C1 = hash("1");
@@ -975,7 +1072,7 @@ describe("the changes view: notices", () => {
       commits: [
         logged(C2, [C1], paths),
         logged(C1, [C0], [["M", "src/b.ts"]], ["2026-10-04-a"]),
-        logged(C0, [], [["A", ledger("2026-10-04-a")]]),
+        logged(C0, [], [["A", "src/a.ts"]], ["2026-10-04-a"]),
       ],
     });
     const input = (paths: readonly (readonly [PathStatus, string])[]) =>
@@ -1011,7 +1108,7 @@ describe("the changes view: notices", () => {
           logged(id, [commits[index + 1] ?? C1], [["M", `src/${index}.ts`]]),
         ),
         logged(C1, [C0], [["M", "src/b.ts"]], ["2026-10-04-a"]),
-        logged(C0, [], [["A", ledger("2026-10-04-a")]]),
+        logged(C0, [], [["A", "src/a.ts"]], ["2026-10-04-a"]),
       ],
     };
     const one: GitHistory = { ...history, head: hash("9") };
@@ -1027,7 +1124,7 @@ describe("the changes view: notices", () => {
         .split("\n")
         .find((line) => line.startsWith("  history:"));
     expect(derived(one)).toBe(
-      "  history: 1 commit since the first change record, on the first parent and not merges, touches code and belongs to no change: 9999999. A change's commits carry the trailer 'Greenline-Change: <id>' in the message's last paragraph, beside any other trailer there such as 'Co-Authored-By'; write it so in the next commit, and leave the commits already made as they are",
+      "  history: 1 commit since the first change record, on the first parent and not merges, touches code and belongs to no change: 9999999. A change's commits are bound to its record at each commit by greenline's git hooks, and a typed 'Greenline-Change' line binds nothing; bind a commit made with no hook with 'greenline bind <commit> --change <id>', and leave the commits already made as they are",
     );
     expect(derived(history)).toMatch(
       /^ {2}history: 7 commits .* belong to no change: 3333333, 4444444, 5555555, 6666666, 7777777 and 2 more\. /,
@@ -1035,8 +1132,8 @@ describe("the changes view: notices", () => {
     expect(derived(history)).not.toMatch(/rebase|amend|filter-branch|reset|rewrite/);
   });
 
-  it("S6 a record history shows as deleted is a notice while it is absent on disk", () => {
-    const history: GitHistory = {
+  it("S6 a record the twin's history shows as deleted is a notice while it is absent from the records folder (J-249, ruling 20)", () => {
+    const recordsHistory: GitHistory = {
       kind: "read",
       head: C1,
       commits: [
@@ -1051,12 +1148,12 @@ describe("the changes view: notices", () => {
         ),
       ],
     };
-    const absent = derive(changesInput([change("2026-10-04-a", quickOpen)], { history }));
+    const absent = derive(changesInput([change("2026-10-04-a", quickOpen)], { recordsHistory }));
     expect(noticeKinds(absent)).toEqual(["deleted"]);
     expect(absent.notices[0]?.path).toBe(ledger("2026-10-04-gone"));
     const back = derive(
       changesInput([change("2026-10-04-a", quickOpen), change("2026-10-04-gone", quickOpen)], {
-        history,
+        recordsHistory,
       }),
     );
     expect(noticeKinds(back)).toEqual([]);
@@ -1065,7 +1162,7 @@ describe("the changes view: notices", () => {
   it("S6 and J-93 S3 a done planning record the decisions book does not name is a nudge beside it, with no code", () => {
     const plans: PlanOnDisk[] = [
       {
-        name: "001-login",
+        name: "2026-10-01-login",
         contents: ok({
           tickets: {
             file: "tickets.md",
@@ -1083,7 +1180,7 @@ describe("the changes view: notices", () => {
         'why: "w"',
         "state: done",
         'outcome: "The change landed."',
-        "plan: 001-login",
+        "plan: 2026-10-01-login",
       ],
       [],
       folder([run(["t"], { installation: MOVED_ON })]),
@@ -1097,7 +1194,7 @@ describe("the changes view: notices", () => {
       return listed(outcome).finished.flatMap((view) => view.nudges);
     };
     expect(notes(undefined)).toEqual([
-      "the planning change is done and .greenline/DECISIONS.md does not name it: record its lasting choices there with references to their sources, or record that none remain",
+      "the planning change is done and DECISIONS.md does not name it: record its lasting choices there with references to their sources, or record that none remain",
     ]);
     expect(notes("- 2026-10-04-plan: the session lasts a day")).toEqual([]);
     const ticket = change(
@@ -1108,7 +1205,7 @@ describe("the changes view: notices", () => {
         'why: "w"',
         "state: done",
         'outcome: "The change landed."',
-        "plan: 001-login",
+        "plan: 2026-10-01-login",
         "ticket: T1",
       ],
       QUICK_BODY,
@@ -1150,7 +1247,7 @@ describe("the changes view: the files a record cites", () => {
       ]),
     );
     expect(missing.findings.map((note) => [note.kind, note.path])).toEqual([
-      ["cited-missing", ".greenline/ledger/2026-10-04-a/notes/round-2.md"],
+      ["cited-missing", "ledger/2026-10-04-a/notes/round-2.md"],
     ]);
     const noFolder = derive(
       changesInput([change("2026-10-04-a", quickOpen, ["## build", "[r](2026-10-04-a/r.md)"])]),
@@ -1177,6 +1274,46 @@ describe("the changes view: the files a record cites", () => {
     expect(outcome.notices).toEqual([]);
   });
 
+  it("J-291 a step folder's file a report links is cited, and an unlinked one names the step's report as the place to link it", () => {
+    const body = withLinks(["[the verify](2026-10-04-a/verify-1.md)"]);
+    const reports = [
+      "verify-1.md",
+      "review-1.md",
+      "verify/shelf/results.txt",
+      "verify/shelf/shelf.test.js",
+      "verify/shelf/notes.txt",
+    ];
+    // The report's links read from its own place in the folder; one in a code span cites nothing.
+    const report =
+      "# verify 1\n\n[results](verify/shelf/results.txt), [the test](./verify/shelf/shelf.test.js) and `verify/shelf/notes.txt`; [itself](verify-1.md) and [the review](review-1.md).\n";
+    const onDisk = ok({
+      reports,
+      reportTexts: [{ file: "verify-1.md", text: report }],
+      briefs: [],
+      hookRuns: [],
+      loads: [],
+      checks: [{ file: "checks/0.json", parsed: ok(run(["t"])) }],
+    });
+    const done = derive(changesInput([change("2026-10-04-a", quickDone, body, onDisk)]));
+    expect(
+      done.notices
+        .filter((note) => note.kind === "uncited")
+        .map((note) => [note.path, note.message]),
+    ).toEqual([
+      // A report another report links is still the record's to cite.
+      [
+        "ledger/2026-10-04-a/review-1.md",
+        "link 'review-1.md' from the record of '2026-10-04-a', or remove it: the change is finished and its record links to the file nowhere",
+      ],
+      [
+        "ledger/2026-10-04-a/verify/shelf/notes.txt",
+        "link 'verify/shelf/notes.txt' from the verify step's report, verify-<n>.md, or remove it: the change is finished, and neither its record nor a report in its folder links to the file",
+      ],
+    ]);
+    // A report's link to a missing file is no finding of the record's.
+    expect(done.findings).toEqual([]);
+  });
+
   it("S6 links that point outside the record's folder are not checked", () => {
     const body = withLinks([
       "See [the code](../../src/a.ts), [another change](2026-10-03-b/review.md), [a climb out](2026-10-04-a/../2026-10-03-b/x.md), [the web](https://example.com/x.md) and [a heading](#review); an absolute path is read from the root: [not the folder](/2026-10-04-a/missing.md), [a web folder](https://host/2026-10-04-a/missing.md).",
@@ -1191,12 +1328,12 @@ describe("the changes view: the files a record cites", () => {
   it("S6 a file in a finished change's folder that no link of its record cites is a notice; check facts are exempt", () => {
     const body = withLinks(["[the review](2026-10-04-a/review-1.md)"]);
     const reports = ["notes.md", "review-1.md", "root.md"];
-    const rooted = [...body, "[from the root](/.greenline/ledger/2026-10-04-a/root.md)"];
+    const rooted = [...body, "[from the root](/ledger/2026-10-04-a/root.md)"];
     const done = derive(
       changesInput([change("2026-10-04-a", quickDone, rooted, folder([run(["t"])], reports))]),
     );
     expect(done.notices.map((note) => [note.kind, note.path])).toEqual([
-      ["uncited", ".greenline/ledger/2026-10-04-a/notes.md"],
+      ["uncited", "ledger/2026-10-04-a/notes.md"],
     ]);
     const dropped = [...quickDone.slice(0, 3), "state: dropped"];
     expect(
@@ -1559,7 +1696,7 @@ describe("the changes view: what it shows", () => {
   it("S6 each plan shows each ticket as not started, in progress or done, and its ready frontier", () => {
     const plans: PlanOnDisk[] = [
       {
-        name: "001-login",
+        name: "2026-10-01-login",
         contents: ok({
           tickets: {
             file: "tickets.md",
@@ -1577,7 +1714,7 @@ describe("the changes view: what it shows", () => {
         'why: "w"',
         "state: done",
         'outcome: "The change landed."',
-        "plan: 001-login",
+        "plan: 2026-10-01-login",
         "ticket: T1",
       ],
       QUICK_BODY,
@@ -1588,7 +1725,7 @@ describe("the changes view: what it shows", () => {
       "choice: accepted",
       'why: "w"',
       "state: open",
-      "plan: 001-login",
+      "plan: 2026-10-01-login",
       "ticket: T2",
     ]);
     const outcome = derive({
@@ -1597,7 +1734,7 @@ describe("the changes view: what it shows", () => {
     });
     expect(listed(outcome).plans).toEqual([
       {
-        name: "001-login",
+        name: "2026-10-01-login",
         readable: true,
         tickets: "complete",
         progress: [
@@ -1606,6 +1743,7 @@ describe("the changes view: what it shows", () => {
           { ticket: "T3", progress: "not started" },
         ],
         frontier: [],
+        opens: [],
       },
     ]);
   });
@@ -1646,7 +1784,7 @@ describe("the changes view: what it shows", () => {
     expect(outcome.findings).toEqual([]);
     expect(outcome.notices).toEqual([]);
     const text = renderChangesText(outcome.report);
-    expect(text).toContain("change 2026-10-04-a (.greenline/ledger/2026-10-04-a.md)");
+    expect(text).toContain("change 2026-10-04-a (ledger/2026-10-04-a.md)");
     expect(text).toContain("  next: review: rerun the reviewer");
     expect(text).toContain("  step reached: review");
     expect(text).toContain("  checks: none");
@@ -1688,7 +1826,7 @@ describe("the changes view: what it shows", () => {
 
 describe("J-73 S4 four prose rules read by status", () => {
   const ticketsWith = (mode: string): PlanOnDisk => ({
-    name: "001-login",
+    name: "2026-10-01-login",
     contents: ok({
       tickets: {
         file: "tickets.md",
@@ -1706,7 +1844,13 @@ describe("J-73 S4 four prose rules read by status", () => {
     disk: { changes: entries, plans: [plan], working: [] },
   });
   const ticket = (front: readonly string[]): ChangeOnDisk =>
-    change("2026-10-14-t1", [...front, 'why: "w"', "state: open", "plan: 001-login", "ticket: T1"]);
+    change("2026-10-14-t1", [
+      ...front,
+      'why: "w"',
+      "state: open",
+      "plan: 2026-10-01-login",
+      "ticket: T1",
+    ]);
 
   it("J-73 S4 a ticket's record that opened under a mode its tickets.md entry does not give is a finding; one that opened under it, then raised, is not", () => {
     const mismatched = derive(
@@ -1714,7 +1858,7 @@ describe("J-73 S4 four prose rules read by status", () => {
     );
     expect(findingKinds(mismatched)).toEqual(["ticket-mode"]);
     expect(mismatched.findings[0]?.message).toContain(
-      "the ticket 'T1' of the plan '001-login' opened under 'regular', and its entry in .greenline/plans/001-login/tickets.md gives 'quick'",
+      "the ticket 'T1' of the plan '2026-10-01-login' opened under 'regular', and its entry in plans/2026-10-01-login/tickets.md gives 'quick'",
     );
     expect(mismatched.findings[0]?.path).toBe(ledger("2026-10-14-t1"));
     expect(
@@ -1741,7 +1885,7 @@ describe("J-73 S4 four prose rules read by status", () => {
     expect(findingKinds(override)).toEqual(["ticket-mode"]);
     const message = override.findings[0]?.message ?? "";
     expect(message).toContain(
-      "the ticket 'T1' of the plan '001-login' opened under 'quick', the mode the owner named as it opened (choice: owner), and its entry in .greenline/plans/001-login/tickets.md gives 'careful'",
+      "the ticket 'T1' of the plan '2026-10-01-login' opened under 'quick', the mode the owner named as it opened (choice: owner), and its entry in plans/2026-10-01-login/tickets.md gives 'careful'",
     );
     expect(message).toContain(
       "the owner's override stands: keep the record's mode with proposed naming the entry's mode; a mode the owner named while the ticket list waited belongs in the entry: write it into tickets.md",
@@ -1762,7 +1906,7 @@ describe("J-73 S4 four prose rules read by status", () => {
     );
   });
 
-  it("J-84 S3 a planning change the owner kept below careful is still GL0407, its remedy keeping the owner's choice", () => {
+  it("J-84 S3 and J-271 S1 a planning change the owner kept below careful is a GL0407 notice naming the floor, failing nothing, its remedy keeping the owner's choice", () => {
     const owned = derive(
       withPlan(
         [
@@ -1772,16 +1916,19 @@ describe("J-73 S4 four prose rules read by status", () => {
             "proposed: careful",
             'why: "w"',
             "state: open",
-            "plan: 001-login",
+            "plan: 2026-10-01-login",
           ]),
         ],
         ticketsWith("quick"),
       ),
     );
-    expect(findingKinds(owned)).toEqual(["planning-below-careful"]);
-    const message = owned.findings[0]?.message ?? "";
+    // The owner may choose below a floor (J-271, ruling 3): a notice, and no finding fails status.
+    expect(findingKinds(owned)).toEqual([]);
+    expect(noticeKinds(owned)).toContain("planning-below-careful-owned");
+    const message =
+      owned.notices.find((note) => note.kind === "planning-below-careful-owned")?.message ?? "";
     expect(message).toContain(
-      "the planning change '2026-10-14-plan' runs under 'regular', the mode the owner named (choice: owner), and a planning change runs under careful",
+      "the planning change '2026-10-14-plan' runs under 'regular', the mode the owner named (choice: owner), and a planning change runs under careful, its floor",
     );
     expect(message).toContain(
       "the owner's choice stands: keep the mode, and raise it only on the owner's word",
@@ -1796,7 +1943,7 @@ describe("J-73 S4 four prose rules read by status", () => {
         "choice: accepted",
         'why: "w"',
         "state: open",
-        "plan: 001-login",
+        "plan: 2026-10-01-login",
       ]);
     const below = derive(withPlan([planning("regular")], ticketsWith("quick")));
     expect(findingKinds(below)).toEqual(["planning-below-careful"]);
@@ -1830,10 +1977,10 @@ describe("J-73 S4 four prose rules read by status", () => {
     const left = derive(working([done], ["2026-10-14-a"]));
     expect(noticeKinds(left)).toEqual([]);
     expect(listed(left).finished[0]?.nudges).toEqual([
-      "its working files remain in .greenline/tmp/2026-10-14-a/: distil what is worth keeping into its record, then remove them with 'greenline tidy --change 2026-10-14-a'",
+      "its working files remain in its working folder, which greenline status names: distil what is worth keeping into its record, then remove them with 'greenline tidy --change 2026-10-14-a'",
     ]);
     expect(renderChangesText(left.report)).toContain(
-      "      its working files remain in .greenline/tmp/2026-10-14-a/",
+      "      its working files remain in its working folder, which greenline status names",
     );
     const dropped = change("2026-10-14-a", [
       "mode: quick",
@@ -1950,7 +2097,7 @@ describe("the changes view: recorded facts kept, and a probe marked", () => {
     expect(outcome.notices.map((note) => [note.kind, note.path, note.message])).toEqual([
       [
         "fact-missing",
-        `.greenline/ledger/2026-10-04-a/checks/${B}`,
+        `ledger/2026-10-04-a/checks/${B}`,
         `restore the check facts '${B}' of '2026-10-04-a' from history where they were committed, and say in the record what they held: '${C}' follows them and they are not in the folder, and a recorded fact is never removed or edited`,
       ],
     ]);
@@ -2050,7 +2197,7 @@ describe("the changes view: recorded facts kept, and a probe marked", () => {
       head: C1,
       commits: [
         logged(C1, [C0], [["M", "src/a.ts"]], ["2026-10-04-a"]),
-        logged(C0, [], [["A", ledger("2026-10-04-a")]]),
+        logged(C0, [], [["A", "src/a.ts"]], ["2026-10-04-a"]),
       ],
     };
     const outcome = derive(
@@ -2100,12 +2247,14 @@ describe("J-89 S1 the briefs greenline brief wrote", () => {
         recordText: text,
         tickets: undefined,
         skillPages: [],
-        scratch: `/repo/.greenline/tmp/${ID}/${step}-${String(round)}`,
+        records: "/home/stores/repo/records/repo-a1b2",
+        work: `/home/stores/repo/local/work/${ID}`,
+        scratch: `/home/stores/repo/local/work/${ID}/${step}-${String(round)}`,
         nonce: "0a1b2c3d",
       },
     );
     if (brief._tag === "refused") throw new Error(brief.message);
-    return { file: brief.file.slice(`.greenline/ledger/${ID}/`.length), text: brief.text };
+    return { file: brief.file, text: brief.text };
   };
   const onDisk = (
     briefs: readonly { readonly file: string; readonly text: string | undefined }[],
@@ -2130,7 +2279,7 @@ describe("J-89 S1 the briefs greenline brief wrote", () => {
       { file: "brief-verify-1.md", step: "verify", round: 1 },
     ]);
     expect(renderChangesText(outcome.report)).toContain(
-      "  briefs greenline brief wrote: brief-review-1.md, brief-verify-1.md; the close cites each",
+      "  briefs greenline brief wrote: brief-review-1.md, brief-verify-1.md; the close names each, never by a link, since the tidy removes them",
     );
   });
 
@@ -2153,7 +2302,7 @@ describe("J-89 S1 the briefs greenline brief wrote", () => {
       const outcome = derive(changesInput([change(ID, highOpen, highBody, onDisk([brief]))]));
       expect(findingKinds(outcome)).toEqual(["brief-unwritten"]);
       const [note] = outcome.findings;
-      expect(note?.path).toBe(`.greenline/ledger/${ID}/${brief.file}`);
+      expect(note?.path).toBe(`ledger/${ID}/${brief.file}`);
       expect(note?.message).toContain(`greenline brief --change ${ID}`);
       expect(note?.message).toContain("never opens, copies, diffs or derives");
     }
@@ -2181,7 +2330,7 @@ describe("J-89 S1 the briefs greenline brief wrote", () => {
       changesInput([change(ID, done, QUICK_BODY, folder([run(["t"])], [review.file], [review]))]),
     );
     expect(uncited.notices.map((note) => [note.kind, note.path])).toEqual([
-      ["uncited", `.greenline/ledger/${ID}/brief-review-1.md`],
+      ["uncited", `ledger/${ID}/brief-review-1.md`],
     ]);
     const citing = [...QUICK_BODY.slice(0, -1), `Briefs: [review 1](${ID}/brief-review-1.md).`];
     const cited = derive(
@@ -2496,7 +2645,27 @@ describe("J-93 S3 the declared checks and the harness's events in the changes vi
       { by: "hook", outcome: "unknown", harness: "codex", at: "2026-10-04T13:00:00.000Z" },
     ]);
     expect(renderChangesText(outcome.report)).toContain(
-      "    unit (pnpm run test): ran, its outcome unknown by the codex hook; only a run through greenline check counts for the close",
+      "    unit (pnpm run test): ran, its outcome unknown by the codex hook, a plain run, which proves nothing; greenline check -- pnpm run test records the run, and only such a run counts for the close",
+    );
+    expect(outcome.findings).toEqual([]);
+  });
+
+  it("names a declared check's plain run beside an acting change's row in the status, never as a finding (J-276, ruling 11)", () => {
+    const outcome = derive(
+      changesInput(
+        [
+          change(
+            "2026-10-04-a",
+            quickOpen,
+            [],
+            withRuns([], [{ ...hookRun, outcome: { kind: "ok", code: 0 } }]),
+          ),
+        ],
+        { checks: [unit] },
+      ),
+    );
+    expect(renderChangesText(outcome.report)).toContain(
+      "\n      unit (pnpm run test): ran green by the codex hook, a plain run, which proves nothing; greenline check -- pnpm run test records the run, and only such a run counts for the close\n",
     );
     expect(outcome.findings).toEqual([]);
   });
@@ -2541,20 +2710,20 @@ describe("J-176 S1 planned work's ticket list stands before the wait", () => {
 
   it("names a wait on the ticket list with no plan line, or a plan that holds no tickets.md", () => {
     expect(listNotice(planning([]), [])).toEqual([
-      `write the ticket list before '2026-10-04-plan' waits on it: .greenline/plans/<NNN-name>/tickets.md with each ticket's mode, and the record's plan line naming that directory; the owner approves the list on disk, and the record waits on "wait for the owner to approve the ticket list" with no plan line`,
+      `write the ticket list before '2026-10-04-plan' waits on it: plans/<id>/tickets.md, the directory named by the planning change's id, with each ticket's mode, and the record's plan line naming that id; the owner approves the list on disk, and the record waits on "wait for the owner to approve the ticket list" with no plan line`,
     ]);
     const empty: PlanOnDisk = {
-      name: "001-login",
+      name: "2026-10-01-login",
       contents: ok({ tickets: undefined, documents: [] }),
     };
-    expect(listNotice(planning(["plan: 001-login"]), [empty])[0]).toContain(
-      "while 001-login holds no tickets.md",
+    expect(listNotice(planning(["plan: 2026-10-01-login"]), [empty])[0]).toContain(
+      "while 2026-10-01-login holds no tickets.md",
     );
   });
 
   it("says nothing once the list stands on disk", () => {
     const written: PlanOnDisk = {
-      name: "001-login",
+      name: "2026-10-01-login",
       contents: ok({
         tickets: {
           file: "tickets.md",
@@ -2563,6 +2732,6 @@ describe("J-176 S1 planned work's ticket list stands before the wait", () => {
         documents: [],
       }),
     };
-    expect(listNotice(planning(["plan: 001-login"]), [written])).toEqual([]);
+    expect(listNotice(planning(["plan: 2026-10-01-login"]), [written])).toEqual([]);
   });
 });

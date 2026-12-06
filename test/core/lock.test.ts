@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isOk } from "../../src/commons/result.ts";
 import { LOCK_SCHEMA_VERSION, parseLock } from "../../src/core/lock.ts";
 
-const SOURCE: string = ".greenline/lock.json";
+const SOURCE: string = "locks/0000.json";
 const HASH: string = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 const REVISION: string = "f".repeat(64);
@@ -64,9 +64,7 @@ describe("parseLock", () => {
     expect(result.error.issues[0]?.message).toContain(
       "unsupported lock schema version '4' (expected 5)",
     );
-    expect(result.error.issues[0]?.message).toContain(
-      "delete .greenline/lock.json and run 'greenline sync'",
-    );
+    expect(result.error.issues[0]?.message).toContain("run 'greenline sync', which rebuilds it");
   });
 
   it("parses a valid lock with an empty upstream commit", () => {

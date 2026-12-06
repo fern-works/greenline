@@ -3,12 +3,14 @@ import type { Result } from "../commons/result.ts";
 import {
   connectorChoiceIssues,
   connectorsSchema,
+  type ConnectorEntries,
   type ConnectorsConfiguration,
 } from "./connectors/registry.ts";
 import {
-  checkContractVersion,
+  checkFormat,
   contractFailure,
   contractOk,
+  isJsonObject,
   issuesFrom,
   parseJson,
   type ContractParseFailed,
@@ -17,28 +19,51 @@ import {
 import { kindNamed, type ModesDefinition } from "./modes.ts";
 import { declaredCheckSchema, type DeclaredCheck } from "./checks.ts";
 import { DEFAULT_FILE_TOKENS } from "./file-tokens.ts";
-import { GROUND_SETTINGS, type GroundSetting } from "./ground.ts";
+import type { GroundSetting } from "./ground.ts";
 import { FRAMEWORKS, PLATFORMS, type Framework, type Platform } from "./interface-facets.ts";
+import { GARDEN_COMMAND } from "./connectors/garden.ts";
+import { pairSchema, type Pair } from "./pair.ts";
+import { gardenExecutableOf, type PersonalChoices } from "./personal-settings.ts";
 
-export const MANIFEST_SCHEMA_VERSION = 6 as const;
+/*
+ * The settings a workspace installs under (J-248, ruling 4; N-77, section 3,
+ * statement 2, and section 4). The project's own are `.greenline.json` at
+ * format 1: the pair, the installed version and the lock's digest, the
+ * targets, the skills and the trial skills, the checks, the hooks and the
+ * interface settings, and no personal preference. The person's three
+ * choices, `proceed`, `ground` and the garden executable, live in the
+ * greenline home's settings file (`personal-settings.ts`). A `Manifest` is
+ * the two read together, as every command and hook reads them.
+ */
+
+/** The format number `.greenline.json` carries. */
+export const SETTINGS_FORMAT = 1 as const;
 export type TargetName = "codex" | "claude-code";
 /** The `proceed` setting's value that lets the agent proceed under no mode without waiting. */
 export const NO_PROCEED = "none";
-/** Repository installation choices; engineering policy stays in the decision home. */
+/** Repository installation choices, with the person's own read beside them; engineering policy stays in the decision home. */
 export interface Manifest {
-  readonly schemaVersion: 6;
+  readonly format: typeof SETTINGS_FORMAT;
+  /** The pair `.greenline.json` carries; absent, the install is unpaired (N-77, section 7, statement 6). */
+  readonly pair?: Pair | undefined;
+  /** The version of greenline that last installed or synced the workspace. */
+  readonly version?: string | undefined;
+  /** The digest of the lock's body, which the artifacts hold under it; absent, no lock is known. */
+  readonly lock?: string | undefined;
+  /** The artifacts remote's address, written only where the project's real one differs from the derived one (N-77, section 3, statement 4; J-254, ruling 11). */
+  readonly artifacts?: string | undefined;
   readonly targets: readonly TargetName[];
   readonly skills: { readonly exclude: readonly string[]; readonly include: readonly string[] };
-  /** The enabled connectors; an absent entry, or an absent map, means disabled. */
+  /** The enabled connectors, each with the person's executable; an absent entry, or an absent map, means disabled. */
   readonly connectors: ConnectorsConfiguration;
   /**
-   * The `proceed` setting: `none`, the default, or a mode of the modes
-   * definition. At a mode the agent proceeds without waiting for that mode
-   * and every faster one, and waits for the slower.
+   * The person's `proceed` setting: `none`, the default, or a mode of the
+   * modes definition. At a mode the agent proceeds without waiting for that
+   * mode and every faster one, and waits for the slower.
    */
   readonly proceed: string;
   /**
-   * The `ground` setting, the owner's standing preference for where a
+   * The person's `ground` setting, their standing preference for where a
    * change's work goes: `branch`, a branch of its own in place, or
    * `worktree`, a worktree of its own; the proposal states it instead of
    * asking. Absent, the proposal offers the two each time.
@@ -105,7 +130,17 @@ const identifier = z
   .regex(/^[a-z][a-z0-9-]*$/, "a name is lower case, digits and hyphens");
 const schema = z
   .object({
-    schemaVersion: z.literal(MANIFEST_SCHEMA_VERSION),
+    format: z.literal(SETTINGS_FORMAT),
+    pair: pairSchema.optional(),
+    version: z.string().min(1).optional(),
+    lock: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/, "the lock's digest is 64 hex digits")
+      .optional(),
+    artifacts: z
+      .string()
+      .regex(/^[^-\s]/, "the artifacts remote's address is a git address, never an option")
+      .optional(),
     targets: z.array(z.enum(["codex", "claude-code"])).min(1),
     skills: z
       .object({
@@ -115,14 +150,7 @@ const schema = z
       .strict()
       .default({ exclude: [], include: [] }),
     connectors: connectorsSchema.default({}),
-    // Both settings are checked against the modes definition where the installation loads.
-    proceed: identifier.default(NO_PROCEED),
-    ground: z
-      .string()
-      .refine((value): value is GroundSetting => GROUND_SETTINGS.some((name) => name === value), {
-        message: `ground is ${GROUND_SETTINGS.join(" or ")}, or absent for the offer each time`,
-      })
-      .optional(),
+    // The trials are checked against the installation's trial skills where it loads.
     trials: z.array(identifier).default([]),
     checks: z.array(declaredCheckSchema).default([]),
     hooks: z
@@ -207,23 +235,29 @@ function settingIssues(
 }
 
 /**
- * Parse the installation contract. With the installation loaded, the skill
- * names, `proceed` and `trials` are checked against its skills and modes;
- * without it they are read as written and checked wherever it loads.
- * @param input the manifest's text
+ * Parse the project's settings, `.greenline.json`, and read the person's
+ * choices beside them into the settings a workspace installs under. A
+ * personal preference written into the project's file is refused, since the
+ * file is reviewed like code and shared by everyone who clones it. With the
+ * installation loaded, the skill names, `proceed` and `trials` are checked
+ * against its skills and modes; without it they are read as written and
+ * checked wherever it loads.
+ * @param input the project settings' text
  * @param source where the text came from, for the refusal
  * @param roster the installation's skills and modes, when it is loaded
- * @returns the manifest, or every issue found
+ * @param personal the person's choices for this codebase; none, the defaults
+ * @returns the settings, or every issue found
  */
 export function parseManifest(
   input: string,
   source: string,
   roster?: ManifestRoster,
+  personal: PersonalChoices = {},
 ): Result<Manifest, ContractParseFailed> {
   const raw = parseJson(input);
   if (raw === undefined)
-    return contractFailure(source, [{ path: "", message: "manifest is not valid JSON" }]);
-  const version = checkContractVersion(raw, "manifest", MANIFEST_SCHEMA_VERSION);
+    return contractFailure(source, [{ path: "", message: "the settings file is not valid JSON" }]);
+  const version = checkFormat(raw, "the settings file", SETTINGS_FORMAT);
   if (version !== undefined) return contractFailure(source, [version]);
   const parsed = schema.safeParse(raw);
   if (!parsed.success) return contractFailure(source, issuesFrom(parsed.error.issues));
@@ -245,6 +279,7 @@ export function parseManifest(
     return contractFailure(source, [
       { path: "checks", message: `Duplicate check name: ${checkNames.join(", ")}` },
     ]);
+  const proceed = personal.proceed ?? NO_PROCEED;
   if (roster !== undefined) {
     const known = new Set(roster.skills);
     const issues: InvalidField[] = (["include", "exclude"] as const).flatMap((field) =>
@@ -259,32 +294,113 @@ export function parseManifest(
             ],
       ),
     );
-    issues.push(...settingIssues(parsed.data.proceed, parsed.data.trials, roster));
+    issues.push(...settingIssues(proceed, parsed.data.trials, roster));
     if (issues.length > 0) return contractFailure(source, issues);
   }
-  return contractOk(parsed.data);
+  const { garden, ...entries } = parsed.data.connectors;
+  const connectors: ConnectorsConfiguration =
+    garden === undefined
+      ? entries
+      : { ...entries, garden: { ...garden, executable: gardenExecutableOf(personal) } };
+  return contractOk({ ...parsed.data, connectors, proceed, ground: personal.ground });
 }
-/** Deterministic manifest serialization; the settings always appear but `ground`, `fileTokens` and `interface`, each written only where it is set, and the connectors map only while it holds an entry. */
+
+const documentPart = z
+  .object({
+    proceed: identifier,
+    ground: z.enum(["branch", "worktree"]).optional(),
+    connectors: z
+      .object({ garden: z.object({ endpoint: z.string(), executable: z.string() }).optional() })
+      .optional(),
+  })
+  .loose();
+
+/**
+ * Whether a settings value a document carries reads as settings (the
+ * inspector's contract): the project's part through its own parser, the
+ * person's choices beside it.
+ * @param text the value as JSON
+ * @returns true where it reads
+ */
+export function isManifestValue(text: string): boolean {
+  const raw = parseJson(text);
+  const personal = documentPart.safeParse(raw);
+  if (!personal.success || raw === undefined || !isJsonObject(raw)) return false;
+  const { proceed: _proceed, ground: _ground, connectors: _connectors, ...project } = raw;
+  const garden = personal.data.connectors?.garden;
+  const entries = garden === undefined ? {} : { garden: { endpoint: garden.endpoint } };
+  const choices: PersonalChoices = {
+    proceed: personal.data.proceed,
+    ground: personal.data.ground,
+    garden: garden?.executable,
+  };
+  const read = parseManifest(
+    JSON.stringify({ ...project, connectors: entries }),
+    "settings",
+    undefined,
+    choices,
+  );
+  return read._tag === "ok";
+}
+
+/**
+ * The person's choices a workspace's settings hold: what the greenline
+ * home's settings file keeps for this codebase.
+ * @param manifest the settings
+ * @returns the three choices, each where it is set
+ */
+export function personalChoicesOf(manifest: Manifest): PersonalChoices {
+  const garden = manifest.connectors.garden?.executable;
+  return {
+    proceed: manifest.proceed,
+    ground: manifest.ground,
+    // The bare command is the default, so it is never saved as a choice.
+    garden: garden === GARDEN_COMMAND ? undefined : garden,
+  };
+}
+
+/**
+ * The connectors as the project's file holds them: each entry without the person's executable.
+ * @param connectors the connectors with their executables
+ * @returns the entries
+ */
+function connectorEntries(connectors: ConnectorsConfiguration): ConnectorEntries {
+  const { garden, ...rest } = connectors;
+  return garden === undefined ? rest : { ...rest, garden: { endpoint: garden.endpoint } };
+}
+
+/**
+ * The project's settings file, `.greenline.json`: deterministic, the format
+ * first, then the pair, the version, the lock's digest and the artifacts' address where set, the
+ * settings, `fileTokens` and `interface` only where set, and the connectors
+ * map only while it holds an entry. The person's choices are never written
+ * here.
+ * @param manifest the settings
+ * @returns the file's bytes
+ */
 export function serializeManifest(manifest: Manifest): string {
-  const head = {
-    schemaVersion: manifest.schemaVersion,
+  const head = { format: manifest.format };
+  const paired = manifest.pair === undefined ? head : { ...head, pair: manifest.pair };
+  const versioned =
+    manifest.version === undefined ? paired : { ...paired, version: manifest.version };
+  const locked = manifest.lock === undefined ? versioned : { ...versioned, lock: manifest.lock };
+  const addressed =
+    manifest.artifacts === undefined ? locked : { ...locked, artifacts: manifest.artifacts };
+  const settings = {
+    ...addressed,
     targets: manifest.targets,
     skills: manifest.skills,
-    proceed: manifest.proceed,
+    trials: manifest.trials,
+    checks: manifest.checks,
+    hooks: manifest.hooks,
   };
-  const settings = { trials: manifest.trials, checks: manifest.checks, hooks: manifest.hooks };
   // The file token cap's opt-in follows the hooks only where the workspace takes it.
   const capped =
     manifest.fileTokens === undefined ? settings : { ...settings, fileTokens: manifest.fileTokens };
   // The interface block follows where the workspace has an interface.
   const tail =
     manifest.interface === undefined ? capped : { ...capped, interface: manifest.interface };
-  // The fields in their order, `ground` among them only where it is set.
-  const choices =
-    manifest.ground === undefined
-      ? { ...head, ...tail }
-      : { ...head, ground: manifest.ground, ...tail };
   const enabled = Object.values(manifest.connectors).some((entry) => entry !== undefined);
-  const document = enabled ? { ...choices, connectors: manifest.connectors } : choices;
+  const document = enabled ? { ...tail, connectors: connectorEntries(manifest.connectors) } : tail;
   return JSON.stringify(document, null, 2) + "\n";
 }

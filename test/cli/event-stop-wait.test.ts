@@ -9,10 +9,9 @@
  * wrote it goes on, saying a wait leaves the record open; a fresh session's
  * resume, and the stop's own turn, read no such line.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
@@ -21,14 +20,16 @@ import { runEventCli } from "../../src/shell/cli/event.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
+import { execGit, at } from "../helpers/records.ts";
 
 const ID = "2026-11-08-find-by-year";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const FIRST = "019a5b7e-c3f2-7e41-states-stop-first";
 const FRESH = "019a5b7f-0a12-7c33-states-stop-fresh";
 const WAIT = "Yes, go ahead. Write the tests first and show them to me before you write the code.";
 const STOP = "Stop there for today; I will pick this up tomorrow.";
-const HELD = `${RECORD} reads stopped while this session still holds the change`;
+const HELD = `ledger/${ID}.md reads stopped while this session still holds the change`;
 const cleanup: string[] = [];
 afterEach(() => {
   for (const path of cleanup.splice(0)) rmSync(path, { recursive: true, force: true });
@@ -53,27 +54,27 @@ function workspace(): Space {
   const space: Space = {
     root,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
   space.git("init", "--quiet", "-b", "main");
   space.write(
-    ".greenline/manifest.json",
-    JSON.stringify({
-      schemaVersion: 6,
+    ".greenline.json",
+    withPersonalChoices({
+      format: 1,
       targets: ["claude-code", "codex"],
       checks: [],
       proceed: "none",
       hooks: { adapters: true, git: false },
     }),
   );
-  space.write(".gitignore", ".greenline/tmp/\n");
+  space.write(".gitignore", "work/\n");
   space.write("src/shelf.js", "export class Shelf {}\n");
   space.git("add", ".");
   space.git("commit", "--quiet", "-m", "start");
@@ -132,14 +133,16 @@ function writeRecord(where: Space, harness: string, session: string, text: strin
           session_id: session,
           tool_use_id: "call_w",
           tool_name: "apply_patch",
-          tool_input: { command: `*** Begin Patch\n*** Update File: ${RECORD}\n*** End Patch` },
+          tool_input: {
+            command: `*** Begin Patch\n*** Update File: ${at(where.root, RECORD)}\n*** End Patch`,
+          },
         }
       : {
           hook_event_name: "PreToolUse",
           session_id: session,
           tool_use_id: "w",
           tool_name: "Write",
-          tool_input: { file_path: join(where.root, RECORD), content: text },
+          tool_input: { file_path: at(where.root, RECORD), content: text },
         },
   );
 }

@@ -17,6 +17,13 @@
       "path": "SKILL.md",
       "passages": [
         {
+          "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
           "passage": "taken",
           "source": "addyosmani",
           "file": "idea-refine/SKILL.md",
@@ -900,7 +907,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe change's working files are `.greenline/tmp/<id>/`.",
+          "text": "## Where its work lands\n\nIts working files go under an id named as a change's is, `<id>/` in the folder the status's working files' line names.",
           "kind": "home",
           "reason": "idea-refine's mechanics: the working files the full page may sit in, held apart since J-93 S2.",
           "gist": "The working files that hold the full page"

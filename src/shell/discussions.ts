@@ -12,10 +12,11 @@ import {
   type UnnamedOrigin,
 } from "../core/discussion.ts";
 import { recordIds } from "./changes.ts";
+import { recordsPath, recordsRoot } from "./store.ts";
 
 /**
  * The discussions on disk (J-118 S2): every Markdown file directly under
- * `.greenline/ledger/discussions/` is a discussion record, read and parsed,
+ * `ledger/discussions/` is a discussion record, read and parsed,
  * never judged against the modes, since a discussion has none. Status, the
  * mirror and the inspector read them through this one reader.
  */
@@ -26,7 +27,7 @@ import { recordIds } from "./changes.ts";
  * @returns one entry per record file, sorted by id; none when the folder is absent or cannot be read
  */
 export function listDiscussions(root: string): readonly DiscussionEntry[] {
-  const folder = join(root, DISCUSSIONS_FOLDER);
+  const folder = join(recordsRoot(root), DISCUSSIONS_FOLDER);
   let names: readonly string[];
   try {
     names = readdirSync(folder, { withFileTypes: true })
@@ -62,7 +63,7 @@ function filesIn(folder: string): readonly string[] | undefined {
 function recordsFrom(
   root: string,
 ): readonly { readonly id: string; readonly from: readonly string[]; readonly state: string }[] {
-  const ledger = join(root, ".greenline", "ledger");
+  const ledger = recordsPath(root, "ledger");
   return (recordIds(root) ?? []).flatMap((id) => {
     let text: string;
     try {
@@ -89,8 +90,9 @@ export function readUncopiedResearch(root: string): readonly UncopiedReport[] {
   );
   return uncopiedResearch(
     changes,
-    (discussion) => filesIn(join(root, DISCUSSIONS_FOLDER, discussion)),
-    (change, discussion) => filesIn(join(root, copiedResearchFolder(change, discussion))) ?? [],
+    (discussion) => filesIn(join(recordsRoot(root), DISCUSSIONS_FOLDER, discussion)),
+    (change, discussion) =>
+      filesIn(join(recordsRoot(root), copiedResearchFolder(change, discussion))) ?? [],
   );
 }
 

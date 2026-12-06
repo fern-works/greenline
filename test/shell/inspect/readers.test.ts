@@ -7,6 +7,7 @@
  * sharing it, and a refusal never kept.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { at, gitWorkspace } from "../../helpers/records.ts";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,18 +23,18 @@ afterEach(() => {
 });
 
 function write(root: string, path: string, text: string): void {
-  mkdirSync(dirname(join(root, path)), { recursive: true });
-  writeFileSync(join(root, path), text);
+  mkdirSync(dirname(at(root, path)), { recursive: true });
+  writeFileSync(at(root, path), text);
 }
 
 /** A workspace with two changes and a visual, and a reader whose builds are counted by address. */
 function planted() {
-  const root = mkdtempSync(join(tmpdir(), "greenline-readers-"));
+  const root = gitWorkspace("greenline-readers-");
   roots.push(root);
-  write(root, ".greenline/ledger/2026-10-01-a.md", "---\nmode: quick\n---\n");
-  write(root, ".greenline/ledger/2026-10-01-a/review-1.md", "# Review\n");
-  write(root, ".greenline/ledger/2026-10-02-b.md", "---\nmode: quick\n---\n");
-  write(root, ".greenline/visuals/map/one.visual.json", "{}\n");
+  write(root, "ledger/2026-10-01-a.md", "---\nmode: quick\n---\n");
+  write(root, "ledger/2026-10-01-a/review-1.md", "# Review\n");
+  write(root, "ledger/2026-10-02-b.md", "---\nmode: quick\n---\n");
+  write(root, "visuals/map/one.visual.json", "{}\n");
   write(root, "AGENTS.md", "# Agents\n");
   const built = new Map<string, number>();
   let status = 200;
@@ -42,7 +43,8 @@ function planted() {
   let started = 0;
   const watch: WatchSource = (_root, changed) => {
     started += 1;
-    report = changed;
+    // The working tree's watcher starts first; the records folder's beside it.
+    if (started === 1) report = changed;
     return () => undefined;
   };
   const reader = new DocumentReader(root, {
@@ -91,7 +93,7 @@ describe("J-154 S2 the inspector's cache", () => {
       "/api/changes",
     ])
       await read(address);
-    write(root, ".greenline/ledger/2026-10-01-a/review-2.md", "# Review 2\n");
+    write(root, "ledger/2026-10-01-a/review-2.md", "# Review 2\n");
     const a = await read("/api/changes/2026-10-01-a");
     const b = await read("/api/changes/2026-10-02-b");
     const loads = await read("/api/changes/2026-10-02-b/loads");
@@ -108,9 +110,9 @@ describe("J-154 S2 the inspector's cache", () => {
   it("builds every change's documents again after a write to a record or a home beside the ledger", async () => {
     const { root, read } = planted();
     await read("/api/changes/2026-10-02-b");
-    write(root, ".greenline/ledger/2026-10-01-a.md", "---\nmode: regular\n---\n");
+    write(root, "ledger/2026-10-01-a.md", "---\nmode: regular\n---\n");
     expect((await read("/api/changes/2026-10-02-b")).source).toBe("built");
-    write(root, ".greenline/visuals/map/one.visual.json", '{ "title": "moved" }\n');
+    write(root, "visuals/map/one.visual.json", '{ "title": "moved" }\n');
     expect((await read("/api/changes/2026-10-02-b")).source).toBe("built");
   });
 
@@ -154,17 +156,11 @@ describe("J-154 S2 the inspector's cache", () => {
     expect(built.get("/api/changes/2026-10-01-a/deal")).toBe(2);
   });
 
-  it("counts a write the watcher reports elsewhere in the working tree, and ignores git's objects, the ledger's scratch and the dependencies", async () => {
+  it("J-250 S1 counts a write the watcher reports elsewhere in the working tree, and ignores git's objects and the dependencies, no greenline folder standing in it", async () => {
     const { reader, read, report } = planted();
     reader.startWatching();
     await read("/api/practice");
-    for (const path of [
-      ".git/objects/ab/cdef",
-      ".git/logs/HEAD",
-      ".greenline/tmp/scratch.json",
-      ".greenline/ledger/2026-10-01-a.md",
-      "node_modules/zod/index.js",
-    ])
+    for (const path of [".git/objects/ab/cdef", ".git/logs/HEAD", "node_modules/zod/index.js"])
       report(path);
     expect((await read("/api/practice")).source).toBe("cache");
     report("src/app.ts");
@@ -177,7 +173,8 @@ describe("J-154 S2 the inspector's cache", () => {
     expect(watchersStarted()).toBe(0);
     reader.startWatching();
     reader.startWatching();
-    expect(watchersStarted()).toBe(1);
+    // One over the working tree and one over the records folder (J-249, ruling 20).
+    expect(watchersStarted()).toBe(2);
     const closed = planted();
     closed.reader.close();
     closed.reader.startWatching();
@@ -190,18 +187,18 @@ describe("J-154 S2 the inspector's cache", () => {
     const sources = async () =>
       Promise.all([...pages, "/api/desk"].map(async (address) => (await read(address)).source));
     await sources();
-    write(root, ".greenline/tmp/2026-10-01-a/events.jsonl", '{"event":"agent"}\n');
+    write(root, "work/2026-10-01-a/events.jsonl", '{"event":"agent"}\n');
     expect(await sources()).toEqual(["built", "cache", "built"]);
-    write(root, ".greenline/tmp/inspect.json", '{"port":7433}\n');
+    write(root, "inspect.json", '{"port":7433}\n');
     expect(await sources()).toEqual(["built", "built", "built"]);
-    write(root, ".greenline/tmp/2026-10-01-a/verify/profile/cache.bin", "bytes");
+    write(root, "work/2026-10-01-a/verify/profile/cache.bin", "bytes");
     expect(await sources()).toEqual(["cache", "cache", "cache"]);
   });
 
   it("reads a ledger folder that is not a change's, such as the receipts, as a home every change's page reads", async () => {
     const { root, read } = planted();
     await read("/api/changes/2026-10-02-b");
-    write(root, ".greenline/ledger/receipts/r1.json", "{}\n");
+    write(root, "ledger/receipts/r1.json", "{}\n");
     expect((await read("/api/changes/2026-10-02-b")).source).toBe("built");
   });
 

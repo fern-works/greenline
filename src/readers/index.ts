@@ -76,6 +76,29 @@ export {
   type FrameDecider,
 } from "../core/frame-map.ts";
 
+/**
+ * The binding lines' reader (J-253, ruling 21): a change's `bindings.jsonl`
+ * parsed, the lines read on several twins merged, the line that ties each
+ * code commit, a change's commits and a commit's state, the `landed` kind
+ * among the lines, so a reader outside the product keeps no copy of which
+ * line ties a commit.
+ */
+export {
+  changeCommitIds,
+  commitLines,
+  commitState,
+  landedLine,
+  mergeTables,
+  parseBindingLines,
+  type BindingKind,
+  type BindingLine,
+  type BindingTable,
+  type CodeCommit,
+  type CommitScope,
+  type CommitState,
+  type LandingWay,
+} from "../core/binding.ts";
+
 /** A harness's hook payload normalised into the event the readers read. */
 export {
   normaliseEvent,

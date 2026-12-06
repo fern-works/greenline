@@ -143,9 +143,28 @@ import {
   MarkRow,
   MarksList,
 } from "./marks.ts";
-import { FootBar, LiveDot, PlaceLinks, placesShown } from "./bar.ts";
+import { FootBar, LiveDot, PictureDot, PlaceLinks, placesShown } from "./bar.ts";
+import { BindingsView, BoundCommitRow, ChangeBindings, StatesLegend } from "./bindings.ts";
+import { OriginLine } from "./origin.ts";
 import {
-  ArtefactFold,
+  ALONE_FIELDS,
+  BINDINGS_FIELDS,
+  CHANGE_BINDINGS,
+  CHANGE_ORIGIN,
+  CLAIMS,
+  commitOrigin,
+  HANDLES,
+  HOLDING_TWIN,
+  NO_PICTURE,
+  OTHER_CHANGES,
+  PEOPLE_FIELDS,
+  PICTURE_TAKEN,
+  UNRECORDED_ORIGIN,
+  UNTOLD,
+} from "./origin-fixtures.ts";
+import { ClaimRow, DecisionRow, HandleRow, OtherChangeRow, PeopleView } from "./people.ts";
+import {
+  ArtifactFold,
   Callout,
   CheckBadge,
   ChoiceTiles,
@@ -164,6 +183,7 @@ import {
   NamesContext,
   namesOf,
   NotFound,
+  NotHeld,
   ReadState,
   RecordLink,
   ScoreChips,
@@ -182,7 +202,7 @@ import {
 /*
  * The catalogue: the look first, the house colours in both looks and the
  * type scale, then every component of the library rendered from the
- * fixtures alone, grouped by the artefact kind it draws, each fixture
+ * fixtures alone, grouped by the artifact kind it draws, each fixture
  * named. It reads nothing from the repository; the render check opens it
  * at three widths and counts every specimen.
  */
@@ -193,13 +213,16 @@ interface Specimen {
   readonly fixtures: readonly { readonly name: string; readonly drawn: ComponentChildren }[];
 }
 
-/** One artefact kind with its components. */
+/** One artifact kind with its components. */
 interface Kind {
   readonly kind: string;
   readonly specimens: readonly Specimen[];
 }
 
 const one = (name: string, drawn: ComponentChildren): Specimen["fixtures"] => [{ name, drawn }];
+/** The reading the views' specimens carry, and the time the People view is told against. */
+const SPECIMEN_READ = { at: "2026-11-25T16:00:00.000Z", revision: "catalogue" } as const;
+const PEOPLE_AT = new Date("2026-11-25T16:00:00.000Z");
 const list = (drawn: ComponentChildren): ComponentChild => h("ul", { class: "rows" }, drawn);
 const unsaved = (): void => undefined;
 const [FIRST_PLAN_TICKET] = PLAN_PAGE.tickets;
@@ -539,6 +562,24 @@ const FRAME_AND_SYSTEM: readonly Kind[] = [
           ),
         ],
       },
+      {
+        component: "PictureAge",
+        fixtures: [
+          both("the picture fresh", () =>
+            h(PictureDot, {
+              picture: PICTURE_TAKEN,
+              at: new Date(Date.parse(PICTURE_TAKEN.fetched ?? "") + 120_000),
+            }),
+          ),
+          both("the picture old", () =>
+            h(PictureDot, {
+              picture: PICTURE_TAKEN,
+              at: new Date(Date.parse(PICTURE_TAKEN.fetched ?? "") + 3 * 3_600_000),
+            }),
+          ),
+          both("no picture yet", () => h(PictureDot, { picture: NO_PICTURE, at: READ_AT })),
+        ],
+      },
     ],
   },
   {
@@ -622,16 +663,16 @@ const FRAME_AND_SYSTEM: readonly Kind[] = [
     ],
   },
   {
-    kind: "the fold of one artefact",
+    kind: "the fold of one artifact",
     specimens: [
       {
-        component: "ArtefactFold",
+        component: "ArtifactFold",
         fixtures: [
           both("closed: its facts in the head", () =>
-            h(ArtefactFold, {
+            h(ArtifactFold, {
               id: "catalogue-step",
               kind: "catalogue step",
-              component: "ArtefactFold",
+              component: "ArtifactFold",
               head: [h("span", { class: "title" }, "review"), h(StateWord, { word: "written" })],
               open: false,
               address: null,
@@ -644,10 +685,10 @@ const FRAME_AND_SYSTEM: readonly Kind[] = [
             }),
           ),
           both("open on Read, with Source and JSON a chip away", () =>
-            h(ArtefactFold, {
+            h(ArtifactFold, {
               id: "catalogue-open-step",
               kind: "catalogue step",
-              component: "ArtefactFold",
+              component: "ArtifactFold",
               head: [h("span", { class: "title" }, "review"), h(StateWord, { word: "written" })],
               open: true,
               address: null,
@@ -738,7 +779,7 @@ const FRAME_AND_SYSTEM: readonly Kind[] = [
   },
 ];
 
-/** Every specimen, by artefact kind, in the catalogue's order. */
+/** Every specimen, by artifact kind, in the catalogue's order. */
 export const CATALOGUE: readonly Kind[] = [
   {
     kind: "the look",
@@ -768,7 +809,7 @@ export const CATALOGUE: readonly Kind[] = [
               (
                 [
                   ["change", "2026-10-23-login-rate-limit"],
-                  ["plan", "007-auth"],
+                  ["plan", "2026-10-07-auth"],
                   ["discussion", "2026-10-21-offline-mode"],
                   ["note", "m3f9a2c1"],
                 ] as const
@@ -798,6 +839,15 @@ export const CATALOGUE: readonly Kind[] = [
           {
             name: "an address whose words name nothing",
             drawn: h(NotFound, { path: "/nowhere/at/all" }),
+          },
+        ],
+      },
+      {
+        component: "NotHeld",
+        fixtures: [
+          {
+            name: "an address a static export does not hold (J-256)",
+            drawn: h(NotHeld, { path: "/catalogue" }),
           },
         ],
       },
@@ -1047,7 +1097,12 @@ export const CATALOGUE: readonly Kind[] = [
             name: "a change under a plan",
             drawn: h(LineageStrip, {
               hops: [
-                { kind: "plan", label: "007-auth", path: "/plans/007-auth", here: false },
+                {
+                  kind: "plan",
+                  label: "2026-10-07-auth",
+                  path: "/plans/2026-10-07-auth",
+                  here: false,
+                },
                 { kind: "change", label: "rate limit", path: null, here: true },
               ],
             }),
@@ -1288,8 +1343,116 @@ export const CATALOGUE: readonly Kind[] = [
     ],
   },
   {
+    kind: "person",
+    specimens: [
+      {
+        component: "PeopleView",
+        fixtures: [
+          both(
+            "another person at work: live and stale claims, an open change, a decision not told",
+            () =>
+              h(PeopleView, {
+                document: {
+                  schema: "greenline.inspect/v3",
+                  kind: "people",
+                  read: SPECIMEN_READ,
+                  ...PEOPLE_FIELDS,
+                },
+                at: PEOPLE_AT,
+              }),
+          ),
+          both("this machine alone: no picture yet and no handle claimed", () =>
+            h(PeopleView, {
+              document: {
+                schema: "greenline.inspect/v3",
+                kind: "people",
+                read: SPECIMEN_READ,
+                ...ALONE_FIELDS,
+              },
+              at: PEOPLE_AT,
+            }),
+          ),
+        ],
+      },
+      {
+        component: "ClaimRow",
+        fixtures: CLAIMS.map((claim) => ({
+          name: claim.stale ? "a stale claim" : "a live claim",
+          drawn: list(h(ClaimRow, { claim, at: PEOPLE_AT })),
+        })),
+      },
+      {
+        component: "OtherChangeRow",
+        fixtures: OTHER_CHANGES.map((change) => ({
+          name: "an open change on another's twin, by its fields alone",
+          drawn: list(h(OtherChangeRow, { change, at: PEOPLE_AT })),
+        })),
+      },
+      {
+        component: "HandleRow",
+        fixtures: HANDLES.map((handle) => ({
+          name: handle.yours ? "your handle" : "another's handle",
+          drawn: list(h(HandleRow, { handle, at: PEOPLE_AT })),
+        })),
+      },
+      {
+        component: "DecisionRow",
+        fixtures: UNTOLD.map((decision) => ({
+          name: "a decision not yet told",
+          drawn: list(h(DecisionRow, { decision, at: PEOPLE_AT })),
+        })),
+      },
+    ],
+  },
+  {
     kind: "commit",
     specimens: [
+      {
+        component: "BindingsView",
+        fixtures: [
+          both("five states and a landed change", () =>
+            h(BindingsView, {
+              document: {
+                schema: "greenline.inspect/v3",
+                kind: "bindings",
+                read: SPECIMEN_READ,
+                ...BINDINGS_FIELDS,
+              },
+              focus: null,
+            }),
+          ),
+        ],
+      },
+      {
+        component: "ChangeBindings",
+        fixtures: CHANGE_BINDINGS.map((change) => ({
+          name: change.landed === null ? "a commit in each state" : "a landed change",
+          drawn: h(ListBox, { label: "Bindings" }, h(ChangeBindings, { change, open: true })),
+        })),
+      },
+      {
+        component: "BoundCommitRow",
+        fixtures: (CHANGE_BINDINGS[0]?.commits ?? []).map((commit) => ({
+          name: commit.state,
+          drawn: list(h(BoundCommitRow, { commit })),
+        })),
+      },
+      {
+        component: "StatesLegend",
+        fixtures: one("what each of the five states means", h(StatesLegend, null)),
+      },
+      {
+        component: "OriginLine",
+        fixtures: [
+          both("a change: author, branch, twin and its commits by state, landed", () =>
+            h(OriginLine, { origin: CHANGE_ORIGIN }),
+          ),
+          both("a commit bound late", () => h(OriginLine, { origin: commitOrigin("late", "x") })),
+          both("its author not recorded, on the holding twin", () =>
+            h(OriginLine, { origin: { ...UNRECORDED_ORIGIN, twin: HOLDING_TWIN } }),
+          ),
+        ],
+      },
       {
         component: "CommitRow",
         fixtures: [FIRST_TARGET, SECOND_TARGET].flatMap((target) =>
@@ -2310,7 +2473,7 @@ const slug = (text: string): string => `kind-${text.replace(/[^a-z0-9]+/gi, "-")
 
 /**
  * The catalogue's page: every component rendered from its fixtures, by
- * artefact kind, every reference named from the fixtures' names and never
+ * artifact kind, every reference named from the fixtures' names and never
  * from this repository's.
  */
 export function CatalogueView(): ComponentChild {
@@ -2328,7 +2491,7 @@ function catalogueSection(): ComponentChild {
       h(
         "p",
         { class: "lede" },
-        "The look every component shares, its colours in both looks and its type, then every component of the inspector, rendered from fixtures, by the artefact kind it draws. It reads nothing from this repository.",
+        "The look every component shares, its colours in both looks and its type, then every component of the inspector, rendered from fixtures, by the artifact kind it draws. It reads nothing from this repository.",
       ),
     ),
     h(
@@ -2336,7 +2499,7 @@ function catalogueSection(): ComponentChild {
       { class: "catalogue" },
       h(
         "nav",
-        { "aria-label": "Components by artefact kind" },
+        { "aria-label": "Components by artifact kind" },
         CATALOGUE.map((entry) => h("a", { href: `#${slug(entry.kind)}` }, entry.kind)),
       ),
       h(

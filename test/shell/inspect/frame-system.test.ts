@@ -11,7 +11,7 @@ import {
 import { commandFor } from "../../../src/shell/inspect/app/keys.ts";
 import { placesShown } from "../../../src/shell/inspect/app/bar.ts";
 import {
-  ArtefactFold,
+  ArtifactFold,
   Delta,
   deltaBlocks,
   FileRow,
@@ -66,10 +66,14 @@ describe("J-164 S1 the five places", () => {
 
   it("keeps every address of the merged app answering, each lit under its place", () => {
     for (const [path, view, tab] of [
-      ["/", "desk", undefined],
+      ["/", "desk", "Desk"],
+      // People, a view inside the Desk, and Bindings inside Changes, each its own address (J-256, ruling 13).
+      ["/people", "desk", "People"],
+      ["/bindings", "changes", "Bindings"],
+      ["/bindings/2026-10-08-sessions", "changes", "Bindings"],
       ["/changes", "changes", "Changes"],
       ["/plans", "changes", "Plans"],
-      ["/plans/004-search", "changes", "Plans"],
+      ["/plans/2026-10-04-search", "changes", "Plans"],
       ["/discussions", "changes", "Discussions"],
       ["/discussions/2026-10-21-offline-mode", "changes", "Discussions"],
       ["/changes/2026-10-08-sessions/review", "changes", "Changes"],
@@ -220,7 +224,7 @@ describe("J-164 S1 the group", () => {
   });
 });
 
-describe("J-164 S1 the fold of one artefact", () => {
+describe("J-164 S1 the fold of one artifact", () => {
   it("turns Read, Source and JSON in order, reads a view from its address, and writes it back", () => {
     expect(nextView(["read", "source", "json"], "read")).toBe("source");
     expect(nextView(["read", "source", "json"], "json")).toBe("read");
@@ -234,7 +238,7 @@ describe("J-164 S1 the fold of one artefact", () => {
 
   it("closed, shows its facts and carries its address, its body unread", () => {
     const drawn = draw(
-      h(ArtefactFold<"step">, {
+      h(ArtifactFold<"step">, {
         id: "review",
         kind: "step",
         component: "StepFold",
@@ -258,7 +262,7 @@ describe("J-164 S1 the fold of one artefact", () => {
 
   it("open, reads its document, and draws held content in its Read view at once", () => {
     const reading = draw(
-      h(ArtefactFold<"step">, {
+      h(ArtifactFold<"step">, {
         id: "review",
         kind: "step",
         component: "StepFold",
@@ -277,7 +281,7 @@ describe("J-164 S1 the fold of one artefact", () => {
     );
     expect(reading.text).toContain("Reading this step's words.");
     const held = draw(
-      h(ArtefactFold, {
+      h(ArtifactFold, {
         id: "record",
         kind: "front matter",
         component: "RecordFold",

@@ -1,6 +1,6 @@
 # Plain CSS
 
-Read this page when the manifest's frameworks name the plain style layer, vanilla CSS. It holds interface mechanics only.
+Read this page when the frameworks of `.greenline.json` name the plain style layer, vanilla CSS. It holds interface mechanics only.
 
 - **Support.** Ship what both WebKit and Blink support, gate newer features behind feature queries, and treat a feature one engine lacks as optional.
 - **Native first.** Real HTML elements before roles; gap, inset, aspect ratio, the dynamic viewport height, logical properties, container queries, sticky positioning and scroll snapping.

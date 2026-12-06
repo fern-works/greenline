@@ -1,3 +1,4 @@
+import { readyRecords, saveRecords } from "../save.ts";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Result } from "../../commons/result.ts";
@@ -6,13 +7,16 @@ import type { ContractParseFailed } from "../../core/contract.ts";
 import { recordPath } from "../../core/git-hooks.ts";
 import type { Installation } from "../../core/installation.ts";
 import { joined, owedLines } from "../../core/record-lines.ts";
-import { findGitRoot } from "../git.ts";
+import { findGitRoot } from "../store.ts";
 import { workspaceManifest } from "../hooks.ts";
 import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE, type CliWriter } from "./output.ts";
+import { RECORDS } from "../../core/store.ts";
 
 /**
  * `greenline open --change <id> --mode <mode>` (J-176 S1; `docs/SPEC.md`
- * section 4; the ledger guide, "The record"): write a change's record from
+ * section 4; the ledger guide, "The record"): print the id on a line of its
+ * own and the record's whole path after it (J-250, ruling 24), and write the
+ * change's record in the records folder from
  * its mode's skeleton, every line the mode owes named and a placeholder in
  * each, so the lines are seen rather than remembered. The command writes no
  * line of the agent's: each placeholder is the agent's to replace in its own
@@ -32,7 +36,8 @@ export interface OpenEnvironment {
 const USAGE = [
   "Usage: greenline open --change <id> --mode <mode>",
   "",
-  "Write the change's record, .greenline/ledger/<id>.md, from its mode's",
+  "Print the change's id on a line of its own, then the record's whole path,",
+  `and write the change's record, ${RECORDS.ledger}/<id>.md in the records folder, from its mode's`,
   "skeleton: the front matter with every line the mode owes named and a",
   "placeholder in each, and one section per step of the line. Replace each",
   "placeholder with your own words for its meaning; greenline status names",
@@ -41,7 +46,8 @@ const USAGE = [
   "written over.",
   "",
   "Options:",
-  "  --change <id>   the change's id, a date and a slug, such as 2026-11-06-retry-deadline",
+  "  --change <id>   the change's id: its date, a slug and the four characters",
+  "                  greenline status gives, such as 2026-11-06-retry-deadline-k3x9",
   "  --mode <mode>   the mode the change runs under",
   "  -h, --help      show this help",
   "",
@@ -124,8 +130,22 @@ export function runOpenCli(
     return refuse(
       `'${parsed.mode}' is no mode; the modes are ${definition.modes.map((entry) => entry.name).join(", ")}`,
     );
-  const path = recordPath(parsed.change);
-  if (existsSync(join(root, path)))
+  const context = {
+    root,
+    manifest,
+    line: () => definition,
+    installation: () => installation.value,
+  };
+  // The records folder is built where it is missing, following the code's branch (J-249, ruling 12).
+  const ready = readyRecords(context);
+  if (ready._tag === "err") {
+    writer.stderr.write(`greenline open: ${ready.error.message}\n`);
+    return EXIT_FAILURE;
+  }
+  const folder = ready.value.here.folder;
+  const id = parsed.change;
+  const path = join(folder, recordPath(id));
+  if (existsSync(path))
     return refuse(
       `${path} already stands, and a record is never written over: resume the change from it, or choose another id`,
     );
@@ -135,17 +155,21 @@ export function runOpenCli(
     manifest.interface === undefined ? "none" : "named",
   );
   try {
-    mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
+    mkdirSync(join(folder, RECORDS.ledger), { recursive: true });
     // `wx`: the write fails rather than replace a record that appeared since the check.
-    writeFileSync(join(root, path), text, { encoding: "utf8", flag: "wx" });
+    writeFileSync(path, text, { encoding: "utf8", flag: "wx" });
   } catch (error) {
     writer.stderr.write(`greenline open: ${path} could not be written: ${String(error)}\n`);
     return EXIT_FAILURE;
   }
+  // The skeleton is committed on the folder's twin, but an open record on the artifacts' main in a clone with a
+  // remote, which waits for its change's twin (J-249, ruling 14).
+  saveRecords(context, "snapshot", {}, `greenline: open ${id}`);
   const owed = owedLines(definition, mode, undefined);
-  writer.stdout.write(`${path}\n`);
+  // The id the agent named on a line of its own, then the record's whole path (J-250, rulings 17 and 24).
+  writer.stdout.write(`${id}\n${path}\n`);
   writer.stderr.write(
-    `greenline open: wrote ${path} from the ${mode.name} skeleton; replace each placeholder in your own words: ${joined(owed.open)} now, and the yes where the owner accepted your proposal; ${joined(owed.close)} at the close\n`,
+    `greenline open: wrote ${path} from the ${mode.name} skeleton; replace each placeholder in your own words: ${joined(owed.open)} now, the yes where the owner accepted your proposal, and proposed where the owner chose a mode below a floor you found; ${joined(owed.close)} at the close\n`,
   );
   return EXIT_OK;
 }

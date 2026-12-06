@@ -77,7 +77,7 @@ function introducingChange(): string {
   git(root, "checkout", "--quiet", "-b", "change");
   write(root, {
     "scripts/floor-guard.mjs": GUARD + "\n",
-    ".greenline/DECISIONS.md": "# Decisions\n\n" + BAR + "\n",
+    "DECISIONS.md": "# Decisions\n\n" + BAR + "\n",
   });
   git(root, "add", ".");
   git(root, "commit", "--quiet", "-m", "The bar and its guard");
@@ -119,7 +119,7 @@ describe("the floor guard as constraint-driven-development renders it", () => {
       "src/app.test.ts":
         'it("answers", () => expect(answer).toBe(42));\n' +
         `${SKIPPED}"waits", () => expect(answer).toBe(42));\n`,
-      ".greenline/DECISIONS.md":
+      "DECISIONS.md":
         "# Decisions\n\n" + BAR + `\n\n## Tooling\n\nWe allow ${LINT_OFF} in generated code.\n`,
       "scripts/copy-of-the-patterns.mjs":
         GUARD.split("\n")
@@ -132,7 +132,7 @@ describe("the floor guard as constraint-driven-development renders it", () => {
     expect(run.out).toContain(`[silenced-checker] src/app.ts: // ${TS_IGNORE}`);
     expect(run.out).toContain('[unfinished-work] src/stub.ts: throw new Error("Not implemented");');
     expect(run.out).toContain(`[test-made-easier] src/app.test.ts: ${SKIPPED}"waits"`);
-    expect(run.out).toContain(`[silenced-checker] .greenline/DECISIONS.md: We allow ${LINT_OFF}`);
+    expect(run.out).toContain(`[silenced-checker] DECISIONS.md: We allow ${LINT_OFF}`);
     expect(run.out).toContain(
       "[silenced-checker] scripts/copy-of-the-patterns.mjs: const SUPPRESSIONS",
     );

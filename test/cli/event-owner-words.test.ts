@@ -9,10 +9,9 @@
  * since the reply carries no facts table and no offer; and a web fetch at
  * frame goes on, an inline read the fifth cut allows.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
@@ -20,11 +19,15 @@ import { parseModes, type ModesDefinition } from "../../src/core/modes.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { ownerJournal } from "../../src/shell/owner-words.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, recordsAt, local, at } from "../helpers/records.ts";
+import { localLeaks, on, resumedElsewhere } from "../helpers/remote.ts";
 
 const ID = "2026-10-29-overdue";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const cleanup: string[] = [];
 afterEach(() => {
+  // No file of a store's local folder reaches any remote or bundle the test made (the claim).
+  expect(localLeaks()).toEqual([]);
   for (const path of cleanup.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
@@ -39,33 +42,41 @@ interface Space {
   readonly root: string;
   readonly write: (path: string, text: string) => void;
   readonly git: (...args: string[]) => string;
+  /** The greenline home of the machine the checkout stands on, where it is not the test file's (J-254). */
+  readonly home: string | undefined;
 }
 
 /** A checkout of a repository at the root given, its own files and its own git. */
-function checkoutAt(root: string): Space {
+function checkoutAt(root: string, home?: string): Space {
   return {
     root,
+    home,
     git: (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim(),
     write: (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     },
   };
 }
 
 function fire(where: Space, harness: string, payload: JsonValue) {
   const writer = new RecordingWriter();
-  const code = runEventCli(["--harness", harness], writer.writer, {
-    cwd: where.root,
-    stdin: () => JSON.stringify(payload),
-    now: () => new Date("2026-10-29T12:00:00.000Z"),
-    factsFile: (startedAt) => hookRunFileName(startedAt, "hook01"),
-    line: () => definition,
-  });
+  const run = (): number =>
+    runEventCli(["--harness", harness], writer.writer, {
+      cwd: where.root,
+      stdin: () => JSON.stringify(payload),
+      now: () => new Date("2026-10-29T12:00:00.000Z"),
+      factsFile: (startedAt) => hookRunFileName(startedAt, "hook01"),
+      line: () => definition,
+    });
+  const code =
+    where.home === undefined
+      ? run()
+      : on({ name: "clone", home: where.home, root: where.root }, run);
   return { code, out: writer.out, err: writer.err };
 }
 
@@ -93,8 +104,8 @@ function bare(branch: "change" | "main"): Space {
   const { git, write } = space;
   git("init", "--quiet", "-b", "main");
   write(
-    ".greenline/manifest.json",
-    JSON.stringify({ schemaVersion: 6, targets: ["claude-code", "codex"], checks: [] }),
+    ".greenline.json",
+    JSON.stringify({ format: 1, targets: ["claude-code", "codex"], checks: [] }),
   );
   git("add", ".");
   git("commit", "--quiet", "-m", "start");
@@ -113,9 +124,14 @@ function writeRecord(where: Space, harness: string, session: string, text: strin
     harness === "codex"
       ? {
           tool_name: "apply_patch",
-          tool_input: { command: `*** Begin Patch\n*** Update File: ${RECORD}\n*** End Patch` },
+          tool_input: {
+            command: `*** Begin Patch\n*** Update File: ${at(where.root, RECORD)}\n*** End Patch`,
+          },
         }
-      : { tool_name: "Write", tool_input: { file_path: join(where.root, RECORD), content: text } };
+      : {
+          tool_name: "Write",
+          tool_input: { file_path: at(where.root, RECORD), content: text },
+        };
   fire(where, harness, {
     hook_event_name: "PreToolUse",
     session_id: session,
@@ -155,7 +171,7 @@ describe("J-176 S1 the owner's journal and the yes the record quotes", () => {
       ask(here, harness, "w1", "Yes, go ahead.");
       const written = record(["choice: accepted", "state: open"]);
       writeRecord(here, harness, "w1", written);
-      expect(readFileSync(join(here.root, RECORD), "utf8")).toBe(written);
+      expect(readFileSync(at(here.root, RECORD), "utf8")).toBe(written);
     });
 
   it("lets the work go on once the yes line quotes the owner's journaled yes", () => {
@@ -207,7 +223,7 @@ describe("J-176 S1 the owner's journal and the yes the record quotes", () => {
     const ended = fire(here, "claude-code", stop("h1", drawn.join("\n")));
     expect(ended.code).toBe(0);
     expect(ended.err).toBe("");
-    expect(existsSync(join(here.root, ".greenline", "visuals"))).toBe(false);
+    expect(existsSync(recordsAt(here.root, "visuals"))).toBe(false);
   });
 });
 
@@ -238,10 +254,9 @@ describe("J-186 S1 the owner's yes settled once the record that quotes it is com
 
   it("lets a clone write, its earlier journal absent and a fresh session's holding only the resume (j179c-conduct-runner)", () => {
     const here = committedYes();
-    const root = mkdtempSync(join(tmpdir(), "greenline-clone-"));
-    cleanup.push(root);
-    execFileSync("git", ["clone", "--quiet", "--branch", `greenline/${ID}`, here.root, root]);
-    const clone = checkoutAt(root);
+    // The clone stands on another machine, the change's record fetched from the artifacts remote (J-254).
+    const other = resumedElsewhere(here.root, `greenline/${ID}`, cleanup);
+    const clone = checkoutAt(other.root, other.home);
     ask(clone, "claude-code", "cloned", RESUME);
     const resumed = fire(clone, "claude-code", code("cloned"));
     expect(resumed.err).toBe("");
@@ -351,8 +366,8 @@ describe("J-188 S1 a git act naming a branch a linked worktree holds, judged in 
   const PICTURE = "2026-11-07-author-search-picture";
   const AUTHOR = "2026-11-07-author-case";
   const TREE = `.worktrees/${AUTHOR}`;
-  const AUTHOR_RECORD = `.greenline/ledger/${AUTHOR}.md`;
-  const PICTURE_RECORD = `.greenline/ledger/${PICTURE}.md`;
+  const AUTHOR_RECORD = `ledger/${AUTHOR}.md`;
+  const PICTURE_RECORD = `ledger/${PICTURE}.md`;
   const opened = (more: readonly string[]): string =>
     record(["choice: accepted", 'yes: "Yes, go ahead."', "state: open", ...more]);
 
@@ -365,7 +380,7 @@ describe("J-188 S1 a git act naming a branch a linked worktree holds, judged in 
     const here = bare("main");
     const origin = mkdtempSync(join(tmpdir(), "greenline-origin-"));
     cleanup.push(origin);
-    execFileSync("git", ["init", "--quiet", "--bare", origin]);
+    execGit("git", ["init", "--quiet", "--bare", origin]);
     here.git("remote", "add", "origin", origin);
     for (const said of ["Yes, go ahead.", "Force-push the branch.", "Push the branch."])
       ask(here, "codex", "m1", said);
@@ -416,14 +431,16 @@ describe("J-188 S1 a git act naming a branch a linked worktree holds, judged in 
       shell("m1", `git push --force-with-lease origin greenline/${AUTHOR}`),
     );
     expect(forced.code).toBe(2);
-    expect(forced.err).toContain(`${AUTHOR_RECORD} holds no landing line`);
+    expect(forced.err).toContain(`ledger/${AUTHOR}.md holds no landing line`);
     expect(forced.err).toContain("force-push-words, greenline's harness hook");
     const deleted = fire(here, "codex", shell("m1", `git branch -D greenline/${AUTHOR}`));
     expect(deleted.code).toBe(2);
-    expect(deleted.err).toContain(`${AUTHOR_RECORD} holds no discard or landing lines`);
-    // The change's own plain push needs no line here; git's pre-push hook in the worktree holds it.
+    expect(deleted.err).toContain(`ledger/${AUTHOR}.md holds no discard or landing lines`);
+    // The change's own plain push takes the worktree's landing line, which the harness hook holds (J-247 S2).
     const plain = fire(here, "codex", shell("m1", `git push -u origin greenline/${AUTHOR}`));
-    expect(plain).toMatchObject({ code: 0, err: "" });
+    expect(plain.code).toBe(2);
+    expect(plain.err).toContain(`ledger/${AUTHOR}.md holds no landing line`);
+    expect(plain.err).toContain("landing-words, greenline's harness hook");
     for (const refused of [forced.err, deleted.err]) expect(refused).not.toContain(PICTURE);
     // The owner's words committed in the worktree's record lift the forced push there.
     const tree = checkoutAt(join(here.root, TREE));
@@ -457,7 +474,7 @@ describe("J-188 S1 a git act naming a branch a linked worktree holds, judged in 
     expect(own.err).toContain(`"Force-push the branch.", were spent on`);
     const onto = fire(here, "codex", shell("m1", `git push origin HEAD:greenline/${AUTHOR}`));
     expect(onto.code).toBe(2);
-    expect(onto.err).toContain(`the landing line of ${PICTURE_RECORD}`);
+    expect(onto.err).toContain(`the landing line of ledger/${PICTURE}.md`);
     expect(onto.err).toContain("push-elsewhere-words");
   });
 });
@@ -525,7 +542,9 @@ describe("J-176 S1 every door reads one table: a shell command's written file is
     );
     expect(fire(here, "codex", shell("u1", "sh -c 'echo x | tee src/t.txt'")).code).toBe(2);
     expect(fire(here, "codex", shell("u1", "ls src 2>/dev/null > /tmp/listing.txt")).code).toBe(0);
-    expect(fire(here, "codex", shell("u1", "echo x > .greenline/tmp/scratch.txt")).code).toBe(0);
+    // The working files' folder stands in the store's local folder, outside the project (J-250, ruling 21).
+    const scratch = local(here.root, "work", "scratch.txt");
+    expect(fire(here, "codex", shell("u1", `echo x > '${scratch}'`)).code).toBe(0);
   });
 
   it("holds a redirect before the owner's yes as it holds the write tool", () => {
@@ -541,18 +560,22 @@ describe("J-176 S1 every door reads one table: a shell command's written file is
   it("refuses a write into the visual home, by the write tool or by a copy, naming the one door", () => {
     const here = bare("change");
     here.write(RECORD, record(["state: open"]));
-    const target = `.greenline/visuals/${ID}/states.svg`;
+    const target = `visuals/${ID}/states.svg`;
     const byTool = fire(here, "claude-code", {
       hook_event_name: "PreToolUse",
       session_id: "v1",
       tool_use_id: "v",
       tool_name: "Write",
-      tool_input: { file_path: join(here.root, target), content: "<svg/>" },
+      tool_input: { file_path: at(here.root, target), content: "<svg/>" },
     });
     expect(byTool.code).toBe(2);
     expect(byTool.err).toContain("which greenline picture keep alone writes");
     expect(byTool.err).toContain("visuals-by-hand");
-    const byCopy = fire(here, "codex", shell("v1", `cp .greenline/tmp/${ID}/states.svg ${target}`));
+    const byCopy = fire(
+      here,
+      "codex",
+      shell("v1", `cp work/${ID}/states.svg ${at(here.root, target)}`),
+    );
     expect(byCopy.code).toBe(2);
     expect(byCopy.err).toContain("visuals-by-hand");
   });
@@ -574,7 +597,7 @@ describe("J-176 S1 each helper's start as fresh or forked, a hint beside the age
     const here = bare("change");
     here.write(RECORD, record(["choice: owner", "state: open"]));
     here.write(
-      ".greenline/tmp/rollout.jsonl",
+      "work/rollout.jsonl",
       [
         spawn("call_a", { message: "review", fork_turns: "none" }),
         spawn("call_b", { message: "verify" }),
@@ -585,7 +608,7 @@ describe("J-176 S1 each helper's start as fresh or forked, a hint beside the age
     const end = {
       hook_event_name: "Stop",
       session_id: "r1",
-      transcript_path: join(here.root, ".greenline/tmp/rollout.jsonl"),
+      transcript_path: local(here.root, "work", "rollout.jsonl"),
     };
     expect(fire(here, "codex", end).code).toBe(0);
     // A second turn's end over the same rollout logs no start twice.
@@ -644,7 +667,7 @@ describe("J-193 S1 a worktree the harness's own tool made, on the branch it name
     const here = bare("main");
     const origin = mkdtempSync(join(tmpdir(), "greenline-origin-"));
     cleanup.push(origin);
-    execFileSync("git", ["init", "--quiet", "--bare", origin]);
+    execGit("git", ["init", "--quiet", "--bare", origin]);
     here.git("remote", "add", "origin", origin);
     here.git("push", "--quiet", "origin", "main");
     here.git("remote", "set-head", "origin", "main");
@@ -656,9 +679,17 @@ describe("J-193 S1 a worktree the harness's own tool made, on the branch it name
       [CASE, ['landing: "declined: Leave the branch as it is for now."']],
       [PIN, [`landing: "${LANDING}"`]],
     ] as const) {
-      tree.write(`.greenline/ledger/${id}.md`, closed(ground, more));
-      tree.git("add", "--", `.greenline/ledger/${id}.md`);
-      tree.git("commit", "--quiet", "-m", `close ${id}`, "-m", `Greenline-Change: ${id}`);
+      tree.write(`ledger/${id}.md`, closed(ground, more));
+      // The record is saved; the close's commit carries the change's line, as the run's last commit did (J-249).
+      tree.git(
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        `close ${id}`,
+        "-m",
+        `Greenline-Change: ${id}`,
+      );
     }
     return { here, tree };
   }
@@ -678,7 +709,7 @@ describe("J-193 S1 a worktree the harness's own tool made, on the branch it name
     const push = `git push -u origin ${BRANCH}`;
     for (const where of [tree, here]) {
       const pushed = fire(where, "claude-code", bash(where, push));
-      expect(pushed.err).toBe("");
+      expect(pushed.err, where === tree ? "from the worktree" : "from the main checkout").toBe("");
       expect(pushed.code).toBe(0);
     }
     const lifts = readFileSync(join(here.root, ".git", "greenline", "lifts.jsonl"), "utf8");
@@ -690,7 +721,10 @@ describe("J-193 S1 a worktree the harness's own tool made, on the branch it name
     const { tree } = landed("branch");
     const refused = fire(tree, "claude-code", bash(tree, `git push -u origin ${BRANCH}`));
     expect(refused.code).toBe(2);
-    expect(refused.err).toContain(`no change is open on ${BRANCH}`);
+    // Two changes' commits on the branch are no one change's push, said so since J-272 (ruling 2).
+    expect(refused.err).toContain(
+      `no change was found for it: no one change stands open on ${BRANCH}`,
+    );
     expect(refused.err).toContain("push-elsewhere-words");
   });
 });
@@ -701,6 +735,7 @@ describe("J-193 S1 the hooks on a branch that predates the practice hold nothing
     here.git("checkout", "--quiet", "--orphan", "feature/overdue");
     here.git("rm", "-r", "--quiet", "--cached", ".");
     rmSync(join(here.root, ".greenline"), { recursive: true, force: true });
+    rmSync(join(here.root, ".greenline.json"), { force: true });
     here.write("src/overdue.js", "export {};\n");
     here.git("add", "src/overdue.js");
     here.git("commit", "--quiet", "-m", "the feature before the install");
@@ -708,7 +743,7 @@ describe("J-193 S1 the hooks on a branch that predates the practice hold nothing
       const started = ask(here, harness, "p1", "Refactor the overdue helper.");
       expect(started.code).toBe(0);
       expect(started.out).toContain(
-        "this branch predates the practice: feature/overdue holds no .greenline/manifest.json where main holds one, so greenline's instructions and hooks hold nothing here",
+        "this branch predates the practice: feature/overdue holds no .greenline.json where main holds one, so greenline's instructions and hooks hold nothing here",
       );
       expect(started.out).toContain("switch to main or merge it into feature/overdue");
       // A hook that prints the line runs in the session, so the merge needs no new one there (J-206 S1).
@@ -718,7 +753,7 @@ describe("J-193 S1 the hooks on a branch that predates the practice hold nothing
     expect(fire(here, "claude-code", code("p1"))).toMatchObject({ code: 0, err: "" });
     const plain = mkdtempSync(join(tmpdir(), "greenline-plain-"));
     cleanup.push(plain);
-    execFileSync("git", ["init", "--quiet", "-b", "main"], { cwd: plain });
+    execGit("git", ["init", "--quiet", "-b", "main"], { cwd: plain });
     expect(ask(checkoutAt(plain), "claude-code", "p2", "Hello.")).toMatchObject({
       code: 0,
       out: "",

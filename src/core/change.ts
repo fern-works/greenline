@@ -40,6 +40,7 @@ import {
   type RecordSection,
   type StepName,
 } from "./modes.ts";
+import { LEDGER_GUIDE_NAME, CHANGE_ID } from "./store.ts";
 
 /**
  * The change record (`workshop/components/artifact-system.md`): the one
@@ -62,7 +63,7 @@ import {
  */
 
 /** The workspace's ledger guide, which holds the skeleton of each mode and which every refusal of the skeleton cites. */
-const LEDGER_GUIDE = ".greenline/ledger/README.md";
+const LEDGER_GUIDE = LEDGER_GUIDE_NAME;
 
 /** A change's id: its file name without `.md`, a real date and a slug. */
 export type ChangeId = string & z.$brand<"ChangeId">;
@@ -259,9 +260,6 @@ const DEPTH_NAMES = [
   "independent",
   "looped",
 ] as const satisfies readonly Depth["depth"][];
-/** A change id's pattern: a date and a slug; `changeId` also requires the date to be real. */
-export const CHANGE_ID: RegExp = /^(\d{4})-(\d{2})-(\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const PLAN_NAME = /^\d{3}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const TICKET_ID = /^[A-Za-z][A-Za-z0-9-]*$/;
 /** A roster skill's name, as the `skills` line names it. */
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]*$/;
@@ -280,7 +278,8 @@ const declared = z
     floors: z.union([z.literal(NONE).transform((): string[] => []), z.array(text)]).optional(),
     raises: z.array(z.object({ from: text, reason: text }).strict()).optional(),
     reviewed: z.enum(DEPTH_NAMES).optional(),
-    plan: z.string().regex(PLAN_NAME).optional(),
+    // A plan directory takes its planning change's id (J-250, ruling 19).
+    plan: z.string().regex(CHANGE_ID).optional(),
     ticket: z.string().regex(TICKET_ID).optional(),
     agents: z.number().int().min(1).optional(),
     rounds: z.number().int().min(0).optional(),
@@ -320,6 +319,56 @@ function changeId(fileName: string): ChangeId | undefined {
   // SAFETY: the file name matched the id pattern and names a real date;
   // this is the one place a ChangeId is made.
   return isCalendarDate(year, month, day) ? (id as ChangeId) : undefined;
+}
+
+/** How many characters a change's id ends with after its slug (J-250, ruling 17). */
+const ID_TAIL_LENGTH = 4;
+
+/**
+ * The characters a change's id ends with in a checkout (J-250, ruling 17, as
+ * amended on 2026-11-24): the last four of the checkout's name, which are
+ * random (J-249, ruling 11), so two checkouts' ids never meet. The status
+ * prints them, and the agent names the id with them at the proposal. The
+ * pattern of an id does not change, since a slug already admits such a
+ * tail: the tail is a rule of how an id is made, never of how one is read.
+ * @param checkout the checkout's name
+ * @returns the four characters
+ */
+export function idTailOf(checkout: string): string {
+  return checkout.slice(-ID_TAIL_LENGTH);
+}
+
+/** A change's id resolved from what a person typed, or why it is refused. */
+export type TypedChange =
+  | { readonly kind: "id"; readonly id: string }
+  | { readonly kind: "refused"; readonly message: string };
+
+/**
+ * The change a typed id names (J-250, ruling 18): an id typed whole names
+ * itself, and any other text the one id that begins with it. A text that
+ * begins more than one id is refused with the ids named, so a prefix never
+ * names two changes, and a prefix that begins none is refused too, saying
+ * so; a whole id that names no record is passed on, for the command to
+ * refuse as it refuses an id it does not hold.
+ * @param ids the changes' ids the command can name
+ * @param typed what the person typed
+ * @returns the id, or the refusal naming the matches
+ */
+export function typedChange(ids: readonly string[], typed: string): TypedChange {
+  if (ids.includes(typed)) return { kind: "id", id: typed };
+  const matches = ids.filter((id) => id.startsWith(typed)).sort();
+  const [only] = matches;
+  if (only !== undefined && matches.length === 1) return { kind: "id", id: only };
+  if (matches.length === 0 && isChangeId(typed)) return { kind: "id", id: typed };
+  if (matches.length === 0)
+    return {
+      kind: "refused",
+      message: `'${typed}' begins no change's id in the records folder: type the id greenline open printed, or its start`,
+    };
+  return {
+    kind: "refused",
+    message: `'${typed}' begins ${String(matches.length)} changes' ids, ${matches.join(", ")}: type more of the one you mean`,
+  };
 }
 
 /**
@@ -369,6 +418,79 @@ interface Heading {
   readonly lines: readonly BodyLine[];
 }
 
+/** The lines the parse reads typed, each a list or a number written unquoted (J-284, ruling 3). */
+const TYPED_LINES: ReadonlyMap<string, "list" | "number"> = new Map([
+  ["floors", "list"],
+  ["skills", "list"],
+  ["starts", "list"],
+  ["agents", "number"],
+  ["rounds", "number"],
+]);
+
+/** Each number line's least count, which its example never goes below: one agent, the builder, and no round (J-284, ruling 3). */
+const COUNT_LEAST: ReadonlyMap<string, number> = new Map([
+  ["agents", 1],
+  ["rounds", 0],
+]);
+
+/** An example list for a list line written as the word none, which names no item of its own. */
+const LIST_EXAMPLE: ReadonlyMap<string, string> = new Map([
+  ["skills", "[frame, tdd]"],
+  ["starts", "[review 1]"],
+]);
+
+/**
+ * The parse's refusal of a typed line written as a string, in the form the
+ * parse reads (J-284, ruling 3, the replay's runs whose agents quoted a list
+ * or a number as the skeleton's placeholder shows it): a list is written
+ * unquoted in brackets and a number bare, the line's own text given in that
+ * form, and floors names none as the floors cure says it.
+ * @param field the line's name
+ * @param value the value as the front matter read it
+ * @returns the issue's words, or undefined where the line is no typed line or holds no string
+ */
+function typedLineMessage(field: string, value: FieldData | undefined): string | undefined {
+  const kind = TYPED_LINES.get(field);
+  const stated = z.string().safeParse(value);
+  if (kind === undefined || !stated.success) return undefined;
+  const written = stated.data.trim();
+  if (kind === "number") {
+    const least = COUNT_LEAST.get(field) ?? 0;
+    // A count written as digits is echoed where the line takes it; a word, as none, or a count below the least, gives the least.
+    const count = /^\d+$/.test(written) && Number(written) >= least ? written : String(least);
+    return `the line is a number, written bare with no quotes, as ${field}: ${count}; a quoted value is read as text`;
+  }
+  const list = /^\[.*\]$/.test(written)
+    ? written
+    : written === NONE
+      ? (LIST_EXAMPLE.get(field) ?? `[${written}]`)
+      : `[${written}]`;
+  const none = field === "floors" ? ", or floors: none where you found none" : "";
+  return `the line is a list, written in brackets with no quotes, as ${field}: ${list}${none}; a quoted value is read as one piece of text`;
+}
+
+/**
+ * The parse's issues with each typed line written as a string named in its
+ * form, once per line, in place of the schema's own words (J-284, ruling 3).
+ * @param issues the schema's issues
+ * @param data the record's lines as the front matter read them
+ * @returns the issues to report
+ */
+function typedIssues(
+  issues: readonly InvalidField[],
+  data: ReadonlyMap<string, FieldData>,
+): readonly InvalidField[] {
+  const named = new Set<string>();
+  return issues.flatMap((issue) => {
+    const field = /^[A-Za-z][A-Za-z0-9_]*/.exec(issue.path)?.[0] ?? "";
+    const message = typedLineMessage(field, data.get(field));
+    if (message === undefined) return [issue];
+    if (named.has(field)) return [];
+    named.add(field);
+    return [{ path: field, message }];
+  });
+}
+
 /** The file name, the front matter and the fields, refused at the first that fails. */
 function readRecord(fileName: string, input: string): Result<ReadRecord, ContractParseFailed> {
   const id = changeId(fileName);
@@ -394,7 +516,8 @@ function readRecord(fileName: string, input: string): Result<ReadRecord, Contrac
   const parsed = declared.safeParse(
     Object.fromEntries(data.filter(([field]) => RECORD_FIELDS.has(field))),
   );
-  if (!parsed.success) return contractFailure(fileName, issuesFrom(parsed.error.issues));
+  if (!parsed.success)
+    return contractFailure(fileName, typedIssues(issuesFrom(parsed.error.issues), new Map(data)));
   return contractOk({
     id,
     value: parsed.data,
@@ -1395,6 +1518,8 @@ export function renderRecordSkeleton(
       'choice: "<owner, accepted or standing>"',
       'yes: "<the owner\'s words that answered the proposal, as they said them; leave the line out unless the choice is accepted>"',
       ...confirmed,
+      // The mode the agent proposed, owed where the owner chose one below a floor the floors line names (J-284, ruling 2).
+      'proposed: "<the mode you proposed, where the owner chose a mode below a floor you found; leave the line out otherwise>"',
       'why: "<why the change exists, in one line>"',
       'floors: "<each floor you found, as [security], or none>"',
       "state: open",

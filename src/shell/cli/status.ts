@@ -2,8 +2,12 @@ import { runningText } from "../processes.ts";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { join } from "node:path";
-import { agentsCounted, driftLine } from "../../core/mirror.ts";
-import { methodAgents, type MethodAgents } from "../../core/method-agents.ts";
+import { driftLine, noRecordLine, waitingLine } from "../../core/mirror.ts";
+import { openingText } from "../records.ts";
+import { othersHere } from "../others.ts";
+import { fieldWords, othersText, type OthersReport } from "../../core/others.ts";
+import { personalHandle } from "../settings.ts";
+import { gitNameOf } from "../authorship.ts";
 import { owedAtDone, proposalLines } from "../habits-owed.ts";
 import { recordHintsLine } from "../record-hints.ts";
 import { lackingLine, recordLack } from "../../core/record-lines.ts";
@@ -19,7 +23,7 @@ import {
   type Harness,
 } from "../../core/adapters.ts";
 import { predatesStatusLine } from "../../core/ground.ts";
-import { changeOfBranch, recordPath } from "../../core/git-hooks.ts";
+import { changeOfBranch, recordPath, type BranchChange } from "../../core/git-hooks.ts";
 import {
   CAPTURE_COMMAND,
   limitsOwedText,
@@ -28,15 +32,16 @@ import {
 } from "../../core/interface-pages.ts";
 import type { Manifest } from "../../core/manifest.ts";
 import { captureLimitLines, renderOwedOf } from "../interface-check.ts";
-import { renderProjection } from "../../core/render.ts";
 import {
   branchFacts,
   committedRecord,
   gitHooksState,
+  commitFactLines,
   hooksNotInstalled,
   hooksReport,
   predatingBranch,
   presentHarnesses,
+  shownPatchOwed,
   stoppedHere,
   workingRecord,
   workspaceManifest,
@@ -46,6 +51,7 @@ import {
   brieflessVisuals,
   deletedPictures,
   docsLineOf,
+  driftWhy,
   reachingVisuals,
   readDrift,
   replacedPictures,
@@ -61,8 +67,9 @@ import {
   stoppedHeldText,
   stoppedWaitText,
 } from "../skill-loads.ts";
-import { ownerJournal, turnWords } from "../owner-words.ts";
-import { heldLandingText, landingText } from "../landing.ts";
+import { ownerJournal, ownerTurn } from "../owner-words.ts";
+import { heldLandingChange, landingText } from "../landing.ts";
+import { afterLandingLines } from "../landings.ts";
 import { factsOf, factsText } from "../facts-table.ts";
 import type { ModesDefinition } from "../../core/modes.ts";
 import { interfaceStatusText } from "../interface.ts";
@@ -77,6 +84,7 @@ import {
   changesReport,
   codeQuestions,
   diffKey,
+  recordedKey,
   renderChangesText,
   renderHouseRulingsText,
   sinceKey,
@@ -85,39 +93,61 @@ import {
   type ChangesRequest,
   type CodeAnswers,
   type CodeQuestions,
-  type FindingKind,
   type NoticeKind,
+  type RecordedQuestion,
+  type RecordedTrees,
 } from "../../core/status.ts";
 import { GuidanceRequests } from "../guidance-requests.ts";
 import { shouldNeverHappen } from "../../commons/defect.ts";
-import { findGitRoot } from "../git.ts";
+import {
+  findGitRoot,
+  storePath,
+  recordsHere,
+  recordsPath,
+  recordsRoot,
+  localPath,
+} from "../store.ts";
 import { createNodeFileIo, type FileIo } from "../fs/io.ts";
-import { readChangesOnDisk, recordIds } from "../changes.ts";
+import {
+  agentsFromEvents,
+  readChangesOnDisk,
+  recordIds,
+  resolveChange,
+  type AgentsFromEvents,
+} from "../changes.ts";
+import { commitStatesText } from "../binder.ts";
 import { readSituation } from "../situation.ts";
 import { renderSituationText } from "../../core/situation.ts";
-import { changedFiles, codeCommitsSince, readGitHistory } from "../git-history.ts";
-import { commitTreeIds, installedPaths, workingTreeId } from "../code-tree.ts";
-import { GL, diagnostic, type Diagnostic } from "./output.ts";
+import {
+  changedFiles,
+  codeCommitsSince,
+  readGitHistory,
+  readRecordsHistory,
+} from "../git-history.ts";
+import {
+  commitTreeId,
+  commitTreeIds,
+  installedPaths,
+  practiceFiles,
+  rebuiltTreeId,
+  recordedPracticeFiles,
+  workingTreeId,
+} from "../code-tree.ts";
+import { findingCode, GL, diagnostic, type Diagnostic } from "./output.ts";
 import { parseHouseRulings } from "../../core/house-rulings.ts";
 import { type RepositoryEnvironment, envRead } from "./command-environment.ts";
 import { type CommandOutcome, fail, succeed } from "./command-outcome.ts";
-import { diagnoseInstallation } from "./diagnosis.ts";
+import { diagnoseInstallation, uncommittedInstallationWarning } from "./diagnosis.ts";
 import type { Installation } from "../../core/installation.ts";
 import { readRepositoryManifest, rosterOf } from "../repository-state.ts";
-
-/** Each finding's code; a finding fails the command. */
-const FINDINGS = {
-  unparsed: GL.changeUnparsed,
-  mismatch: GL.changeMismatch,
-  "below-floor": GL.changeBelowFloor,
-  "checks-failed": GL.changeChecksFailed,
-  "cited-missing": GL.changeCitedMissing,
-  "ticket-mode": GL.changeTicketMode,
-  "planning-below-careful": GL.changePlanningBelowCareful,
-  "brief-unwritten": GL.changeBriefUnwritten,
-  "cost-below-starts": GL.changeCostBelowStarts,
-  "record-form": GL.changeRecordForm,
-} satisfies Readonly<Record<FindingKind, string>>;
+import { LEDGER_GUIDE_NAME, STORE, RECORDS } from "../../core/store.ts";
+import type { PairState } from "../../core/pair.ts";
+import { pairStateHere } from "../pairing.ts";
+import { ageWords } from "../../core/remote.ts";
+import { changeRemoteLines, remoteHere, type RemoteHere } from "../remote.ts";
+import { installLayoutOf, projectionHere, surfaceOfLayout } from "../personal.ts";
+import type { InstallLayout } from "../../core/render.ts";
+import { leftOutLine } from "./sync.ts";
 
 /** Each notice's code; a notice never changes the exit code. */
 const NOTICES = {
@@ -128,13 +158,15 @@ const NOTICES = {
   "fact-missing": GL.changeFactMissing,
   "habit-owed": GL.changeHabitOwed,
   "record-form-open": GL.changeRecordFormOpen,
+  // A planning change below careful under the owner's own mode, which fails nothing (J-271, ruling 3).
+  "planning-below-careful-owned": GL.changePlanningBelowCareful,
 } satisfies Readonly<Record<NoticeKind, string>>;
 
 /** The findings as errors and the notices as warnings, in the CLI's diagnostics. */
 function changeDiagnostics(outcome: ChangesOutcome): readonly Diagnostic[] {
   return [
     ...outcome.findings.map((note) =>
-      diagnostic(FINDINGS[note.kind], "error", note.message, note.path),
+      diagnostic(findingCode(note.kind), "error", note.message, note.path),
     ),
     ...outcome.notices.map((note) =>
       diagnostic(NOTICES[note.kind], "warning", note.message, note.path),
@@ -159,13 +191,7 @@ function noun(item: DriftItem): string {
 function driftDiagnostics(drift: HomeDrift): readonly Diagnostic[] {
   return [
     ...drift.items.map((item) => {
-      const short = item.commit.slice(0, 7);
-      const why =
-        item.staleness.commitsSince === null
-          ? `its commit ${short} is not in this repository's history`
-          : item.staleness.tier === "stale"
-            ? `a path it covers is gone since ${short}`
-            : `${String(item.staleness.commitsSince)} commit${item.staleness.commitsSince === 1 ? "" : "s"} since ${short} touched the files it covers`;
+      const why = driftWhy(item);
       if (item.kind === "document")
         return diagnostic(
           GL.documentDrifted,
@@ -206,7 +232,7 @@ function discussionDiagnostics(report: DiscussionsReport): readonly Diagnostic[]
     diagnostic(
       GL.discussionUnparsed,
       "error",
-      `the discussion record does not read (${entry.problem}); correct it as .greenline/ledger/README.md, "Discussions", gives its form`,
+      `the discussion record does not read (${entry.problem}); correct it as ${LEDGER_GUIDE_NAME}, "Discussions", gives its form`,
       entry.path,
     ),
   );
@@ -218,8 +244,8 @@ function researchDiagnostics(root: string): readonly Diagnostic[] {
     diagnostic(
       GL.discussionResearchUncopied,
       "warning",
-      `copy the research report ${item.report} into .greenline/ledger/${item.change}/discussions/${item.discussion}/ and cite the copy: change ${item.change} was promoted from the discussion ${item.discussion}, and its folder lacks the report`,
-      `.greenline/ledger/discussions/${item.discussion}/${item.report}`,
+      `copy the research report ${item.report} into ${RECORDS.ledger}/${item.change}/discussions/${item.discussion}/ and cite the copy: change ${item.change} was promoted from the discussion ${item.discussion}, and its folder lacks the report`,
+      `${RECORDS.discussions}/${item.discussion}/${item.report}`,
     ),
   );
 }
@@ -231,7 +257,7 @@ function originDiagnostics(root: string): readonly Diagnostic[] {
       GL.discussionOriginUnnamed,
       "warning",
       `say which line is wrong, change ${item.change}'s from line or the discussion ${item.discussion}'s changes line, and correct it: the record names the discussion as its origin, and the discussion's changes line does not name the record`,
-      `.greenline/ledger/${item.change}.md`,
+      `${RECORDS.ledger}/${item.change}.md`,
     ),
   );
 }
@@ -273,14 +299,16 @@ function renderDiagnostics(root: string, manifest: Manifest | undefined): readon
   ];
 }
 
-/** The text lines the drift adds to the status view: the mirror's drift, atlas and docs lines (J-147 S1). */
+/** The text lines the drift adds to the status view: the pages reuse before refresh took (J-253, ruling 14), and the mirror's drift, atlas and docs lines (J-147 S1). */
 function driftText(
   root: string,
   drift: HomeDrift,
   change: string | undefined,
   atClose: boolean,
+  taken: readonly string[],
 ): string {
   const lines = [
+    ...taken.map((line) => `reuse: ${line}`),
     driftLine(
       drift.items.filter((item) => item.kind === "visual").length,
       drift.items.filter((item) => item.kind === "subsystem").length,
@@ -297,12 +325,17 @@ interface OpenChange {
   readonly id: string | undefined;
   /** The branch HEAD names, undefined at a detached HEAD. */
   readonly branch: string | undefined;
+  /** The change open on it, undefined where none is. */
+  readonly change: BranchChange | undefined;
+  /** The default branch the repository names, undefined where none does. */
+  readonly defaultBranch: string | undefined;
 }
 
 /** The change the branch HEAD names and the branch, as the mirror reads them. */
 function openChange(root: string): OpenChange {
   const facts = branchFacts(root);
-  return { id: changeOfBranch(facts.current, facts)?.id, branch: facts.current };
+  const change = changeOfBranch(facts.current, facts);
+  return { id: change?.id, branch: facts.current, change, defaultBranch: facts.defaultBranch };
 }
 
 /**
@@ -317,7 +350,7 @@ function runningHarness(root: string): Harness | undefined {
   if (change === undefined) return undefined;
   let text: string;
   try {
-    text = readFileSync(join(root, ".greenline", "tmp", change.id, "events.jsonl"), "utf8");
+    text = readFileSync(localPath(root, "work", change.id, "events.jsonl"), "utf8");
   } catch {
     return undefined;
   }
@@ -344,10 +377,36 @@ function answer(root: string, questions: CodeQuestions): CodeAnswers {
       ]),
     ),
     since: new Map(questions.since.map((from) => [sinceKey(from), codeCommitsSince(root, from)])),
+    recorded: recordedTrees(root, questions.recorded),
   };
 }
 
-const RECEIPTS = ".greenline/ledger/receipts";
+/**
+ * The trees each run's recorded practice set asks for, rebuilt under that
+ * set (J-292, ruling 3): the change's code with the standing set's own files
+ * as the run's commit held them, and the run's commit; none for a set that
+ * stands now, or one no file of the store's local folder keeps.
+ */
+function recordedTrees(
+  root: string,
+  questions: readonly RecordedQuestion[],
+): ReadonlyMap<string, RecordedTrees> {
+  const answers = new Map<string, RecordedTrees>();
+  if (questions.length === 0) return answers;
+  const standing = practiceFiles(root);
+  for (const question of questions) {
+    if (question.practice === standing.key) continue;
+    const practice = recordedPracticeFiles(root, question.practice);
+    if (practice === undefined) continue;
+    answers.set(recordedKey(question), {
+      target: rebuiltTreeId(root, question.target, practice, standing, question.commit),
+      commit: question.commit === null ? undefined : commitTreeId(root, question.commit, practice),
+    });
+  }
+  return answers;
+}
+
+const RECEIPTS = RECORDS.receipts;
 
 /** The garden collections, each read as it stands: the ones that read, and the ones that do not with why, so one bad file hides no other. */
 function receiptCollections(
@@ -386,46 +445,6 @@ function loopSettings(
     checks: manifest.value.checks,
     interfaceSetting: manifest.value.interface,
   };
-}
-
-/** A raw log line's kind and the method an agent's start names, the fields the count reads. */
-const KIND_LINE = z.object({
-  kind: z.string(),
-  method: z.string().nullable().optional().catch(undefined),
-  agent: z.string().nullable().optional().catch(undefined),
-});
-
-/** The fresh agents the events counted against the mode's limit, and the agents a method started, by change. */
-interface AgentsFromEvents {
-  readonly counted: ReadonlyMap<string, number>;
-  readonly methods: ReadonlyMap<string, readonly MethodAgents[]>;
-}
-
-/**
- * The fresh agents each change's harness events counted, read from the raw
- * logs under `.greenline/tmp/`, and apart the agents a method started
- * (J-134 S2); a change with none has no entry.
- */
-function agentsFromEvents(root: string, working: readonly string[]): AgentsFromEvents {
-  const counted = new Map<string, number>();
-  const methods = new Map<string, readonly MethodAgents[]>();
-  for (const id of working) {
-    let text: string;
-    try {
-      text = readFileSync(join(root, ".greenline", "tmp", id, "events.jsonl"), "utf8");
-    } catch {
-      continue;
-    }
-    const lines = text.split("\n").flatMap((line) => {
-      const read = KIND_LINE.safeParse(parseJson(line));
-      return read.success ? [read.data] : [];
-    });
-    const count = agentsCounted(lines);
-    if (count > 0) counted.set(id, count);
-    const started = methodAgents(lines);
-    if (started.length > 0) methods.set(id, started);
-  }
-  return { counted, methods };
 }
 
 /**
@@ -500,7 +519,7 @@ function proposalText(
 function recordLacking(root: string, id: string, installation: Installation): string | undefined {
   let text: string | undefined;
   try {
-    text = readFileSync(join(root, recordPath(id)), "utf8");
+    text = readFileSync(join(recordsRoot(root), recordPath(id)), "utf8");
   } catch {
     text = undefined;
   }
@@ -557,8 +576,9 @@ function readChanges(
       ...loopSettings(root, io, installation),
       disk: disk.value,
       history: disk.value.changes.length === 0 ? undefined : readGitHistory(root),
+      recordsHistory: readRecordsHistory(root),
       installed: installedPaths(root),
-      decisions: envRead(io, join(root, ".greenline", "DECISIONS.md")),
+      decisions: envRead(io, recordsPath(root, "decisions")),
       ...receiptCollections(root, io),
       ...agentsOf(agentsFromEvents(root, disk.value.working)),
       owedLines: owedOf(
@@ -594,7 +614,11 @@ function readChanges(
  * @param request the default list, every change, or one change's resume view
  * @returns the outcome; an error or a finding fails it, a warning or a notice never does
  */
-export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): CommandOutcome {
+export function runStatus(
+  env: RepositoryEnvironment,
+  asked: ChangesRequest,
+  taken: readonly string[] = [],
+): CommandOutcome {
   const root = findGitRoot(env.cwd);
   if (root === undefined) {
     return fail([
@@ -602,7 +626,7 @@ export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): 
     ]);
   }
   const io: FileIo = createNodeFileIo();
-  if (envRead(io, join(root, ".greenline", "manifest.json")) === undefined) {
+  if (envRead(io, storePath(root, "settings")) === undefined) {
     // A branch cut before the install is named with the way back and the new session it owes, never taken for no workspace (J-193 S1, J-206 S1).
     const predating = predatingBranch(root);
     return fail([
@@ -612,9 +636,25 @@ export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): 
         predating === undefined
           ? "not a greenline workspace; run 'greenline init' first"
           : predatesStatusLine(predating.branch, predating.base),
-        ".greenline/manifest.json",
+        STORE.settings,
       ),
     ]);
+  }
+  // A unique prefix of a change's id names it (J-250, ruling 18).
+  const typed = asked.view === "resume" ? resolveChange(root, asked.change) : undefined;
+  if (typed?.kind === "refused") return fail([diagnostic(GL.usage, "error", typed.message)]);
+  const request: ChangesRequest =
+    asked.view === "resume" && typed?.kind === "id" ? { ...asked, change: typed.id } : asked;
+  // Other people's twin claims and open changes alone, as typed fields, read from the index with no git process (J-255, ruling 15).
+  if (request.view === "list" && request.others === true) {
+    const others = othersHere(root);
+    const listed: CommandOutcome = {
+      ...succeed([]),
+      text: `${othersText(others ?? NO_OTHERS, new Date())
+        .map((line) => `${line}\n`)
+        .join("")}${handleLine(root) ?? ""}`,
+    };
+    return others === undefined ? listed : { ...listed, others };
   }
   if (request.view === "resume") {
     const changes = readChanges(env, root, io, request);
@@ -623,26 +663,56 @@ export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): 
         diagnostic(
           GL.usage,
           "error",
-          `no change record '${request.change}' in .greenline/ledger/`,
-          ".greenline/ledger",
+          `no change record '${request.change}' in ${RECORDS.ledger}/`,
+          RECORDS.ledger,
         ),
       ]);
-    // The change's landing, from its record and git, once its close has run (J-202 S1), and the owner's words since the offer (J-209 S1).
-    const landing = landingText(root, request.change, null);
-    // The stop's commit the change owes while no commit holds its stop, read in the stop's own turn (J-210 S1, j196t-states-stop-2c 001/005).
-    const uncommitted = stopCommitText(root, turnWords(root, null), [request.change]);
+    // The change's landing, from its record and git, once its close has run (J-202 S1), and the owner's words since the offer (J-209 S1);
+    // what moved after it, at the status command alone (J-265, ruling 6).
+    const landing = [
+      landingText(root, request.change, null),
+      ...afterLandingLines(root, request.change),
+    ]
+      .filter((line) => line !== undefined)
+      .join("\n");
+    const turn = ownerTurn(root, null);
+    // The stop's save the change owes while its twin does not hold its stop as saved, read in the stop's own turn (J-210 S1, j196t-states-stop-2c 001/005).
+    const uncommitted = stopCommitText(root, turn, [request.change]);
+    // What the change's record waits on the owner for, as the mirror prints it, the folder's shown patch beside it (J-274, ruling 2).
+    const record = workingRecord(root, request.change);
+    const waiting =
+      record === undefined
+        ? undefined
+        : waitingLine(request.change, record, turn, {
+            shown: shownPatchOwed(root, request.change),
+          });
     // The lines an open change's record lacks, as the plain status prints them (J-229 S1, j217c-workspace-010 finding 2).
     const lacking =
       env.installation === undefined || workingRecord(root, request.change)?.state !== "open"
         ? undefined
         : recordLacking(root, request.change, env.installation);
+    // Each of the change's commits with its binding's state (J-252, ruling 15).
+    const bound = commitStatesText(root, request.change);
+    // The artifacts remote's lines of the change's branches, a takeover of one among them, as the opening says them (J-275, ruling 2; the run j258c-takeover-unsent f1).
+    const store = recordsHere(root)?.store;
+    const remote = store === undefined ? [] : changeRemoteLines(store, recordPath(request.change));
     return {
-      ...succeed([], changeDiagnostics(changes)),
+      // The install's files left uncommitted, GL0115 as the plain status prints it, so the close commits them before the landing (J-300, ruling 3).
+      ...succeed(
+        [],
+        [
+          ...(request.install === false ? [] : uncommittedInstallationWarning(root)),
+          ...changeDiagnostics(changes),
+        ],
+      ),
       text:
         renderChangesText(changes.report) +
+        (waiting === undefined ? "" : `${waiting}\n`) +
+        remote.map((line) => `${line}\n`).join("") +
+        (bound === undefined ? "" : `${bound}\n`) +
         (lacking === undefined ? "" : `${lacking}\n`) +
         (uncommitted === undefined ? "" : `${uncommitted}\n`) +
-        (landing === undefined ? "" : `${landing}\n`),
+        (landing === "" ? "" : `${landing}\n`),
       changes: changes.report,
     };
   }
@@ -665,6 +735,8 @@ export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): 
   });
   const drift = readDrift(root);
   const discussions = discussionsReport(listDiscussions(root));
+  // The pair's state, decided with no remote and read with no git process (J-248, ruling 14).
+  const pair = manifest._tag === "ok" ? pairStateHere(root, manifest.value) : undefined;
   const outcome = succeed(
     [],
     [
@@ -724,17 +796,26 @@ export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): 
   const harness = runningHarness(root);
   const surfaces: readonly Harness[] =
     harness !== undefined ? [harness] : manifest._tag === "ok" ? manifest.value.targets : [];
+  // A personal install is named as one, with each harness it leaves out (J-251, rulings 10 and 13).
+  const layout = manifest._tag === "ok" ? installLayoutOf(root) : "team";
+  const projection =
+    manifest._tag === "err" || env.installation === undefined
+      ? undefined
+      : projectionHere(root, manifest.value, env.installation, presentHarnesses(root), layout);
   const hooks =
     manifest._tag === "err"
       ? undefined
       : hooksReport(
           manifest.value,
-          env.installation === undefined
-            ? []
-            : renderProjection(manifest.value, env.installation, presentHarnesses(root)),
+          projection?.files ?? [],
           // The PATH the hooks run greenline from, read where the CLI passes its environment.
           gitHooksState(root, manifest.value.hooks, env.environment),
         );
+  const leftOut = projection?.leftOut ?? [];
+  const personalText =
+    layout === "personal"
+      ? `${PERSONAL_INSTALL_LINE}\n${leftOut.map((left) => `${leftOutLine(left)}\n`).join("")}`
+      : "";
   // The situation comes first, read before a session's first proposal, with
   // the open change's facts table and progress line, the mirror's own lines
   // (J-144 S1); the hooks follow it, and the connectors' lines, when the
@@ -747,30 +828,49 @@ export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): 
     manifest._tag === "ok" && hooksNotInstalled(root, manifest.value.hooks)
       ? `${HOOKS_NOT_INSTALLED_LINE}\n`
       : "";
-  // The owner's message of the turn that started last, which the waiting line and the stopped fact read against the wait (J-205 S1).
-  const words = turnWords(root, null);
+  // The branch's raw commits, and a commit naming another change or two, each one line and only when true (J-247 S2).
+  const commitLines = commitFactLines(root, open.branch, open.change, open.defaultBranch)
+    .map((fact) => `${fact}\n`)
+    .join("");
+  // The owner's message of the turn that started last, which the waiting line and the stopped fact read against the wait the turn before offered (J-205 S1, J-298).
+  const turn = ownerTurn(root, null);
   // A record stopped while the session whose turn started last goes on, which a wait leaves open (J-200 S1).
   const held = stoppedHeldText(
     root,
     open.id ?? stoppedHere(root),
     null,
     (named) => ownerJournal(root, named),
-    words,
+    turn,
   );
-  // A record that reads stopped while no commit holds the stop, until the stop's commit stands (J-210 S1).
-  const uncommitted = stopCommitText(root, words);
+  // A record that reads stopped while its twin does not hold the stop as saved, until the stop's save stands (J-210 S1).
+  const uncommitted = stopCommitText(root, turn);
   // The one change stopped here while no change is open, its wait as the mirror prints it (J-149 S3, J-205 S1).
-  const waiting = open.id === undefined ? stoppedWaitText(root, words) : undefined;
-  // A done change's landing, from its record and git, for the change the session whose turn started last holds (J-202 S1).
-  const landing = heldLandingText(root, open.id, null);
+  const waiting = open.id === undefined ? stoppedWaitText(root, turn) : undefined;
+  // A done change's landing, from its record and git, for the change the session whose turn started last holds (J-202 S1),
+  // and what moved after it, at the status command alone (J-265, ruling 6).
+  const landed = heldLandingChange(root, open.id, null);
+  const landing = [
+    landed === undefined ? undefined : landingText(root, landed, null),
+    ...(landed === undefined ? [] : afterLandingLines(root, landed)),
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n");
+  // The records folder's whole path opens the text, ahead of the situation, and a change open with no record says so (J-250, rulings 10 and 14).
+  const opening =
+    openingText(root, open.id) +
+    (open.id !== undefined && workingRecord(root, open.id) === undefined
+      ? `${noRecordLine(open.id)}\n`
+      : "");
   const text =
+    opening +
     renderSituationText(situation) +
     unhooked +
+    commitLines +
     (held === undefined ? "" : `${held}\n`) +
     (uncommitted === undefined ? "" : `${uncommitted}\n`) +
     (waiting === undefined ? "" : `${waiting}\n`) +
-    (landing === undefined ? "" : `${landing}\n`) +
-    factsText(root, open.id, open.branch, modes, words) +
+    (landing === "" ? "" : `${landing}\n`) +
+    factsText(root, open.id, open.branch, modes, turn) +
     proposalText(
       root,
       open.id,
@@ -778,6 +878,13 @@ export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): 
       manifest._tag === "ok" ? manifest.value : undefined,
     ) +
     (hooks === undefined ? "" : renderHooksText(hooks)) +
+    personalText +
+    (pair === undefined
+      ? ""
+      : `${pairLine(pair, layout, manifest._tag === "ok" ? remoteHere(root, manifest.value) : undefined)}\n`) +
+    (manifest._tag === "ok" && remoteHere(root, manifest.value)?.named === true
+      ? (handleLine(root) ?? "")
+      : "") +
     renderChangesText(changes.report) +
     renderDiscussionsText(discussions) +
     driftText(
@@ -785,6 +892,7 @@ export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): 
       drift,
       open.id,
       open.id !== undefined && recordStep(root, open.id, modes) === "close",
+      taken,
     ) +
     interfaceStatusText(root, manifest._tag === "ok" ? manifest.value.interface : undefined) +
     (open.id === undefined
@@ -793,7 +901,9 @@ export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): 
           .map((line) => `${line}\n`)
           .join("")) +
     runningText(root) +
-    surfaces.map((each) => `${surfaceLine(notedSurface(root, each))}\n`).join("") +
+    surfaces
+      .map((each) => `${surfaceLine(surfaceOfLayout(notedSurface(root, each), layout))}\n`)
+      .join("") +
     renderHouseRulingsText(houseRulings) +
     (installation.connectors?.text ?? "");
   const listed: CommandOutcome = {
@@ -807,7 +917,84 @@ export function runStatus(env: RepositoryEnvironment, request: ChangesRequest): 
   // The open change's facts table, carried in the JSON while a change is open (J-144 S1).
   const shown: CommandOutcome = facts === undefined ? listed : { ...listed, facts };
   const viewed: CommandOutcome = hooks === undefined ? shown : { ...shown, hooks };
+  const named: CommandOutcome =
+    layout === "personal" ? { ...viewed, personal: { leftOut } } : viewed;
+  const paired: CommandOutcome = pair === undefined ? named : { ...named, pair };
+  // Other people, as typed fields, where a store stands (J-255, ruling 15).
+  const others = othersHere(root);
+  const peopled: CommandOutcome = others === undefined ? paired : { ...paired, others };
   return installation.connectors === undefined
-    ? viewed
-    : { ...viewed, connectors: installation.connectors.statuses };
+    ? peopled
+    : { ...peopled, connectors: installation.connectors.statuses };
+}
+
+/** The report of other people where no reading was made. */
+const NO_OTHERS: OthersReport = {
+  picture: null,
+  claims: [],
+  changes: [],
+  decisions: [],
+  toldDecisions: [],
+  handle: null,
+};
+
+/**
+ * The status's line while no handle is claimed (J-255, ruling 10): git's
+ * name stands for the person on the records, and the command the person
+ * runs to claim one; none where a handle is claimed.
+ * @param root the code checkout's root
+ * @returns the line with its newline, or undefined
+ */
+function handleLine(root: string): string | undefined {
+  if (personalHandle() !== undefined) return undefined;
+  const name = gitNameOf(root);
+  return `handle: none claimed, so git's name${name === undefined ? "" : `, ${fieldWords(name)},`} stands for you on the records; 'greenline handle', which the person runs in their own terminal, claims the forge's login as the handle\n`;
+}
+
+/**
+ * The status's line on a personal install (J-251, rulings 8 and 13): what it
+ * is, that it commits nothing, and the command that makes it the team's.
+ */
+const PERSONAL_INSTALL_LINE =
+  "install: personal; every file of it is untracked and named in the clone's exclude file, so none is committed, and a new worktree holds none of them, so the ground is a branch; 'greenline init --team' makes it the team's";
+
+/**
+ * The pair's state as one line of the status (J-248, ruling 14): the fact,
+ * and what settles it where something does.
+ * @param state the pair's state
+ * @returns the line
+ */
+function pairLine(state: PairState, layout: InstallLayout, remote: RemoteHere | undefined): string {
+  const address = remote?.address ?? "the artifacts remote";
+  switch (state) {
+    case "unpaired":
+      return "pair: unpaired; 'greenline init' creates this install's pair";
+    case "unanchored":
+      // A personal install commits nothing, so no commit carries the signature until the team installs (J-251, ruling 13).
+      return layout === "personal"
+        ? "pair: unanchored; a personal install commits nothing, so no commit anchors the pair until the team's install, 'greenline init --team', is committed"
+        : "pair: unanchored; the next command after the owner commits the install records it as the anchor";
+    case "anchored":
+      return remote?.named === true
+        ? `pair: anchored; the artifacts remote ${address}, ${pictureWords(remote)}`
+        : "pair: anchored";
+    case "mismatch":
+      return "pair: mismatch; greenline declines its own writes until it verifies";
+    // The states a remote decides (J-254, ruling 12), read from the store's and the code's files alone.
+    case "not-attached":
+      return "pair: not-attached; the store names no artifacts remote, so this checkout's records stay on this machine; 'greenline share' sends them on the owner's word, and 'greenline attach' joins a remote that stands";
+    case "unshared":
+      return remote?.named === true && remote.codeRemote
+        ? `pair: unshared; the artifacts remote ${address} did not answer the last transport, so this checkout works whole and its records stay on this machine until a send reaches it; 'greenline export' carries its twin as a file`
+        : "pair: unshared; the code has no remote, so this checkout works whole and its records stay on this machine; 'greenline export' carries its twin as a file";
+    case "checked-by-address":
+      return `pair: checked-by-address; this shallow clone cannot see the pair's anchor, so the artifacts remote ${address} is trusted by the address derived from the code's origin, ${pictureWords(remote)}`;
+  }
+}
+
+/** How old the picture of the other twins is, read from the transport's note (N-77, section 14, statement 5). */
+function pictureWords(remote: RemoteHere | undefined): string {
+  return remote?.fetched === undefined
+    ? "the other twins not fetched yet"
+    : `the other twins as fetched ${ageWords(remote.fetched, new Date())}`;
 }

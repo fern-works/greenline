@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { recordsRoot } from "./store.ts";
 import { parseRecordForm, type Cost } from "../core/change.ts";
 import { recordPath, type RecordFacts } from "../core/git-hooks.ts";
 import { factsBlock, factsRows, type FactRow } from "../core/facts-table.ts";
 import { parseInterfaceFact } from "../core/interface-fact.ts";
 import type { ModesDefinition } from "../core/modes.ts";
-import { waitingLine } from "../core/mirror.ts";
+import { waitingLine, type OwnerTurn } from "../core/mirror.ts";
 import { lineStations, progressLine, recordPart } from "../core/progress.ts";
 import { planHasTickets } from "./changes.ts";
 import { defaultBranch, shownPatchOwed, workingRecord } from "./hooks.ts";
@@ -36,7 +37,7 @@ export function progressOf(
 ): string | undefined {
   let text: string;
   try {
-    text = readFileSync(join(root, recordPath(id)), "utf8");
+    text = readFileSync(join(recordsRoot(root), recordPath(id)), "utf8");
   } catch {
     return undefined;
   }
@@ -110,7 +111,7 @@ export function factsOf(
  * @param id the open change, undefined where none is
  * @param branch the branch HEAD names
  * @param line the modes definition
- * @param words the owner's message of the turn, which the waiting line reads (J-205 S1)
+ * @param turn the owner's words of the turn and the waits the turn before offered, which the waiting line reads (J-205 S1, J-298)
  * @returns the text, each line ending in a newline
  */
 export function factsText(
@@ -118,7 +119,7 @@ export function factsText(
   id: string | undefined,
   branch: string | undefined,
   line: (() => ModesDefinition | undefined) | undefined,
-  words?: string,
+  turn?: OwnerTurn,
 ): string {
   if (id === undefined) return "";
   const progress = progressOf(root, id, line);
@@ -126,7 +127,7 @@ export function factsText(
   const waiting =
     record === undefined
       ? undefined
-      : waitingLine(record, undefined, words, shownPatchOwed(root, id));
+      : waitingLine(id, record, turn, { shown: shownPatchOwed(root, id) });
   return [
     ...factsBlock(factsOf(root, id, branch, line)),
     // What the owner's word decides, from the record's next line, as the mirror prints it (J-149 S3).

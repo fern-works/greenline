@@ -90,7 +90,7 @@ describe("parseArgs", () => {
     expect(invocation.message).not.toContain("unknown command 'connectors'");
   });
 
-  it("J-73 S4, J-89 S1, J-93 S3, J-142 S1 and J-176 S1 the root help lists the sixteen command groups, tidy, brief, view, open, picture, research, event and hook among them, and neither removed command", () => {
+  it("J-73 S4, J-89 S1, J-93 S3, J-142 S1, J-176 S1, J-248 S1 and J-268 S1 the root help lists every command the CLI answers, the ones 0.3.0 adds and follow among them, and neither removed command", () => {
     const invocation = parseArgs(["--help"], "1.2.3");
     if (invocation.kind !== "help") throw new Error("help expected");
     const commands = [...invocation.text.matchAll(/^  ([a-z]+)\b/gm)].map((match) => match[1]);
@@ -99,6 +99,9 @@ describe("parseArgs", () => {
       "sync",
       "status",
       "tidy",
+      // J-248 S1: the removal and the unpairing.
+      "remove",
+      "unpair",
       "inspect",
       "connectors",
       "check",
@@ -106,17 +109,45 @@ describe("parseArgs", () => {
       "deal",
       // J-124 S2: the marks on captures.
       "mark",
-      // J-142 S1: an artefact's address in the viewer.
-      "view",
       // J-176 S1: the record's skeleton, the visual home's one door and a research report's.
       "open",
       "picture",
       "research",
+      // J-142 S1: an artifact's address in the viewer.
+      "view",
       "brief",
+      // J-268 S1: the records' commands, the remote's and the person's own acts, which the entry answers before the parser.
+      "save",
+      "bindings",
+      "bind",
+      "land",
+      "settle",
+      "attach",
+      "send",
+      "share",
+      "fetch",
+      "show",
+      "export",
+      "redact",
+      "takeover",
+      "handle",
+      // The commands greenline starts itself.
       "event",
       "hook",
+      "follow",
       "help",
     ]);
+  });
+
+  it("J-291 the root help names the records' commands and the person's own acts in its first lines, before the commands list", () => {
+    const invocation = parseArgs(["--help"], "1.2.3");
+    if (invocation.kind !== "help") throw new Error("help expected");
+    // A read cut short, as a head of eight lines, still sees every one (J-291, ruling 4).
+    const head = invocation.text.split("\n").slice(0, 8).join("\n").replace(/\s+/g, " ");
+    for (const command of ["save", "send", "share", "fetch", "attach", "handle", "takeover"])
+      expect(head).toContain(`greenline ${command}`);
+    expect(head).toMatch(/'greenline handle' and 'greenline takeover' are the person's own acts/);
+    expect(head).not.toContain("Commands:");
   });
 
   it("J-89 S2 the root help gives check's short form for the open change", () => {
@@ -137,11 +168,59 @@ describe("parseArgs", () => {
     expect(help).not.toContain("accept defaults");
   });
 
+  it("J-250 S1 tidy takes the start of a change's id, and never a path", () => {
+    expect(parseArgs(["tidy", "--change", "2026-11-06-ret"], "1.2.3").kind).toBe("run");
+    expect(parseArgs(["tidy", "--change", "2026-11-06"], "1.2.3").kind).toBe("run");
+    expect(parseArgs(["tidy", "--change", "../.."], "1.2.3").kind).toBe("usage-error");
+  });
+
   it("J-84 S2 tidy's help says it runs at every change's close, whatever its mode", () => {
     const invocation = parseArgs(["tidy", "--help"], "1.2.3");
     if (invocation.kind !== "help") throw new Error("help expected");
     expect(invocation.text.replace(/\s+/g, " ")).toContain(
-      "Remove the working files of done and dropped changes from .greenline/tmp/; run it at every change's close, whatever its mode",
+      "Remove the working files of done and dropped changes from the store's local folder; run it at every change's close, whatever its mode",
     );
+  });
+});
+
+describe("J-251 init's install flags", () => {
+  it("parses --personal and --team into the request's install", () => {
+    const personal = parseArgs(["init", "--personal", "--yes"], "1.2.3");
+    expect(personal.kind === "run" && personal.request.install).toBe("personal");
+    const team = parseArgs(["init", "--team"], "1.2.3");
+    expect(team.kind === "run" && team.request.install).toBe("team");
+    const plain = parseArgs(["init", "--yes"], "1.2.3");
+    expect(plain.kind === "run" && plain.request.install).toBeUndefined();
+  });
+
+  it("refuses both flags at once, and --team with --targets", () => {
+    expect(parseArgs(["init", "--personal", "--team"], "1.2.3")).toEqual({
+      kind: "usage-error",
+      message: "init takes --personal or --team, not both",
+    });
+    expect(parseArgs(["init", "--team", "--targets", "codex"], "1.2.3")).toEqual({
+      kind: "usage-error",
+      message: "init --team keeps the targets .greenline.json names; give --team alone",
+    });
+  });
+});
+
+describe("J-281 init's --force-managed-all", () => {
+  it("parses --force-managed-all on init into the request, beside --force-managed's paths", () => {
+    const all = parseArgs(["init", "--yes", "--force-managed-all"], "1.2.3");
+    expect(all.kind === "run" && all.request.forceManagedAll).toBe(true);
+    expect(all.kind === "run" && all.request.forceManaged).toEqual([]);
+    const plain = parseArgs(["init", "--yes", "--force-managed", "AGENTS.md"], "1.2.3");
+    expect(plain.kind === "run" && plain.request.forceManagedAll).toBeUndefined();
+    expect(plain.kind === "run" && plain.request.forceManaged).toEqual(["AGENTS.md"]);
+  });
+
+  it("takes it on init alone: sync refuses it, and init --team refuses it", () => {
+    expect(parseArgs(["sync", "--force-managed-all"], "1.2.3").kind).toBe("usage-error");
+    expect(parseArgs(["init", "--team", "--force-managed-all"], "1.2.3")).toEqual({
+      kind: "usage-error",
+      message:
+        "init --team takes each path it may overwrite by --force-managed <path>; --force-managed-all is init's for a fresh install",
+    });
   });
 });

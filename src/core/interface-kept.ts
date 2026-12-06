@@ -9,13 +9,13 @@ import {
   type ContractParseFailed,
 } from "./contract.ts";
 import type { DesignDocument } from "./design-file.ts";
-import type { PathEntry, PathFidelity, PathIndex } from "./interface-home.ts";
+import type { PathEntry, PathFidelity } from "./interface-home.ts";
 import type { Inventory } from "./interface-render.ts";
 
 /**
  * A redesign's kept list and a capture's fidelity (J-123 S5; the redesign
  * start's page and design's capture page): the kept list,
- * `.greenline/ledger/<id>/kept.json`, holds per address what the before's
+ * `ledger/<id>/kept.json`, holds per address what the before's
  * page carries, its links, fields, form actions, handlers, test hooks, ids
  * and headings, each loss the owner means recorded with its reason; the
  * after is read the same way and an entry it lacks fails the kept check.
@@ -214,25 +214,14 @@ export function fidelityOf(
 }
 
 /**
- * The path index with one address's entry written, the others kept in order.
- * @param index the index as it stands, or undefined where none does
- * @param entry the address's entry
- * @param generatedBy the command that writes it
- * @returns the index
+ * An address's entry as it is written over the one that stands (J-253,
+ * ruling 13, one file for each address): a read that wrote no capture keeps
+ * the last one the address had, so its history stays.
+ * @param standing the entry as it stands, or undefined where none does
+ * @param entry the address's new entry
+ * @returns the entry to write
  */
-export function withPathEntry(
-  index: PathIndex | undefined,
-  entry: PathEntry,
-  generatedBy: string,
-): PathIndex {
-  const paths = index?.paths ?? [];
-  const at = paths.findIndex((path) => path.address === entry.address);
-  // A read that wrote no capture keeps the last one the address had, so its history stays.
-  const last = at === -1 ? undefined : paths[at]?.capture;
-  const kept: PathEntry =
-    entry.capture === undefined && last !== undefined ? { ...entry, capture: last } : entry;
-  return {
-    generatedBy: index?.generatedBy ?? generatedBy,
-    paths: at === -1 ? [...paths, kept] : paths.map((path, place) => (place === at ? kept : path)),
-  };
+export function withLastCapture(standing: PathEntry | undefined, entry: PathEntry): PathEntry {
+  const last = standing?.capture;
+  return entry.capture === undefined && last !== undefined ? { ...entry, capture: last } : entry;
 }

@@ -26,7 +26,7 @@ Match the depth to the question: a narrow ask gets the overview and how it works
 
 ## The atlas
 
-The atlas is the repository's map kept as pages: one page per subsystem in the form above, with the files it covers and the commit it was read at, one or more journeys through it, and an index the inspector reads, beside the map `architecture-map` draws. Its pages are for the next agent and the owner, who read them cold. show-me's table of kinds says which journey fits which shape.
+The atlas is the repository's map kept as pages: one page per subsystem in the form above, with the files it covers, whose content greenline names so the page is current while that content stands, one or more journeys through it, and one file for each page, which the inspector reads, beside the map `architecture-map` draws. Its pages are for the next agent and the owner, who read them cold. show-me's table of kinds says which journey fits which shape.
 
 ### Discovery
 
@@ -43,4 +43,4 @@ For each picked subsystem, the fresh agent writes its page in the form above and
 
 ### Refresh
 
-A page drifts when a commit since it was read touched a file it covers; the status line counts the drifting pages, and the close names the pages its change touched. The close refreshes them without asking: one fresh agent, started with this skill's brief, re-reads only the files that changed since each page's commit and rewrites only those pages and their journeys, and the map when a page changed, up to three pages; every other page stays as it stands, and the record's `refreshes` line names the pages and the agent's cost. Past three pages, or for the whole atlas, the refresh waits for the owner's ask and is a change of its own. The whole atlas is re-read at most once per minor version of the practice, unless the owner names it.
+A page drifts when a file it covers no longer holds the content it names; the status line counts the drifting pages, and the close names the pages its change touched. The close refreshes them without asking: one fresh agent, started with this skill's brief, re-reads only the files that changed since each page was drawn and rewrites only those pages and their journeys, and the map when a page changed, up to three pages; every other page stays as it stands, and the record's `refreshes` line names the pages and the agent's cost. Past three pages, or for the whole atlas, the refresh waits for the owner's ask and is a change of its own. The whole atlas is re-read at most once per minor version of the practice, unless the owner names it.

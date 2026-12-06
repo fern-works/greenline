@@ -14,7 +14,6 @@ import { join, resolve } from "node:path";
 import { kindNamed } from "../src/core/modes.ts";
 import { DOCUMENT_STATUSES } from "../src/core/plan-documents.ts";
 import { loadCorpusManifest, loadModes } from "../src/shell/corpus.ts";
-import { WORKSPACE_HOME as HOME } from "./lib/workspace-homes.mjs";
 
 const root = resolve("corpus");
 const manifest = loadCorpusManifest(root);
@@ -36,7 +35,7 @@ const ARTIFACT_TOKENS = [
   "decisions.md",
   "map.md",
   "DECISIONS.md",
-  ".greenline/visuals",
+  "visuals/",
   "evidence",
   "verdict",
   "ticket",
@@ -101,8 +100,9 @@ for (const name of roster) {
         : undefined;
   if (role === undefined)
     bad.push(`${name}: a handoff section needs Produces and Next, or Returns to`);
-  for (const match of body.matchAll(/`?(\.greenline\/[^`\s,;)]+?)[;.]?(?=[`\s,;)]|$)/g))
-    if (!HOME.test(match[1])) bad.push(`${name}: ${match[1]} is not a workspace home`);
+  // No greenline folder stands in a project since J-250 (ruling 16): a handoff names a record by its path in the records folder.
+  for (const match of body.matchAll(/(?<![\w-])(\.greenline\/[^`\s,;)]*)/g))
+    bad.push(`${name}: ${match[1]} names the old folder; name the place in the records folder`);
   for (const match of body.matchAll(/\bstatus:? ([a-z]+)/g))
     if (!STATUSES.has(match[1]))
       bad.push(`${name}: status ${match[1]} is not a plan document's mark`);

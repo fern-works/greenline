@@ -52,7 +52,6 @@ const INTERFACE_EXTENSIONS = [
 /** Directories no interface root lies in: dependencies, builds, the tests and greenline's own. */
 const SKIPPED = new Set([
   ".git",
-  ".greenline",
   ".next",
   ".nuxt",
   ".svelte-kit",
@@ -242,13 +241,11 @@ export function detectInterface(input: DetectionInput): InterfaceDetection | und
   };
 }
 
-/** The practice's own home, which no interface root covers: its captures are never page code. */
-const PRACTICE_HOME = ".greenline";
-
 /**
  * Whether a path is an interface file of the workspace: under one of its
- * roots, with one of its extensions, and outside `.greenline/` whole, the
- * visual home's captures among it, whatever the root (J-143 S3).
+ * roots and with one of its extensions (J-143 S3); the visual home's
+ * captures stand in the records folder, outside the project, since J-249,
+ * and no greenline folder stands in it since J-250.
  * @param path the path from the root
  * @param roots the interface roots, `.` for the whole repository
  * @param extensions the interface extensions
@@ -259,7 +256,6 @@ export function interfaceRootOf(
   roots: readonly string[],
   extensions: readonly string[],
 ): string | undefined {
-  if (path === PRACTICE_HOME || path.startsWith(`${PRACTICE_HOME}/`)) return undefined;
   const extension = extensionOf(path);
   if (extension === undefined || !extensions.includes(extension)) return undefined;
   return roots.find((root) => root === "." || path === root || path.startsWith(`${root}/`));

@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { at } from "../helpers/records.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContractParseFailed } from "../../src/core/contract.ts";
@@ -97,9 +98,9 @@ export function run(
   return { code, out: rec.out, err: rec.err };
 }
 
-/** A repository-relative file's text. */
+/** A repository-relative file's text, a record's old place read from the records folder. */
 export function read(root: string, path: string): string {
-  return readFileSync(join(root, path), "utf8");
+  return readFileSync(at(root, path), "utf8");
 }
 
 /** Every file and directory under the root except `.git`, with each file's text. */

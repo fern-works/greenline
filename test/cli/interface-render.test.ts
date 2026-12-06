@@ -7,7 +7,7 @@
  * with no browser it names the missing browser and checks nothing it cannot.
  * The tests that drive a browser run where one is found.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import {
   existsSync,
   mkdirSync,
@@ -19,7 +19,6 @@ import {
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ok } from "../../src/commons/result.ts";
@@ -27,7 +26,7 @@ import {
   parseInterfaceCheckFact,
   type InterfaceCheckFact,
 } from "../../src/core/interface-check.ts";
-import { parsePaths } from "../../src/core/interface-home.ts";
+import { pathEntryOf } from "../../src/shell/interface-home.ts";
 import { parseKept } from "../../src/core/interface-kept.ts";
 import { parseVisualManifest } from "../../src/core/visuals.ts";
 import { findBrowser } from "../../src/shell/browser.ts";
@@ -36,6 +35,7 @@ import { runCli } from "../../src/shell/cli/runner.ts";
 import { picturesDocument } from "../../src/shell/inspect/visuals.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, recordsAt, at } from "../helpers/records.ts";
 
 const VERSION = "0.1.0";
 const ID = "2026-10-25-pricing-table";
@@ -91,13 +91,13 @@ function workspace(body = ""): Workspace {
   const root = mkdtempSync(join(tmpdir(), "interface-render-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     });
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
   write("package.json", JSON.stringify({ dependencies: { react: "19.0.0" } }));
@@ -115,7 +115,7 @@ function workspace(body = ""): Workspace {
   git("commit", "--quiet", "--no-verify", "-m", "start");
   git("checkout", "--quiet", "-b", `greenline/${ID}`);
   write(
-    `.greenline/ledger/${ID}.md`,
+    `ledger/${ID}.md`,
     [
       "---",
       "mode: careful",
@@ -144,7 +144,7 @@ function workspace(body = ""): Workspace {
 
 /** The newest interface fact of the change. */
 function latestFact(root: string): InterfaceCheckFact {
-  const folder = join(root, ".greenline", "ledger", ID, "interface");
+  const folder = recordsAt(root, "ledger", ID, "interface");
   const name = readdirSync(folder).sort().at(-1) ?? "";
   const parsed = parseInterfaceCheckFact(readFileSync(join(folder, name), "utf8"), name);
   if (parsed._tag === "err") throw new Error(JSON.stringify(parsed.error.issues));
@@ -195,9 +195,9 @@ describe("J-123 S5 the render engine", () => {
     expect(out).toContain(
       `interface capture: not made for /planted, ${fact.at}: no browser ran at ${origin}/planted`,
     );
-    // J-228 S1, j217c-roster-use F13: the path index line names the commit the file goes in.
+    // J-228 S1, j217c-roster-use F13: the path index line names how the file is kept, saved since J-249.
     expect(out).toContain(
-      "path index: the limit on /planted in .greenline/ledger/interface/paths.json; it is the workspace's record, never ignored: commit it with the change's record or its folder, before done or after, and never beside code after done",
+      "path index: the limit on /planted in ledger/interface/paths/%2Fplanted.json; it is the workspace's record, kept in the records folder: save it with greenline save, with the change's record or after it",
     );
   });
 
@@ -220,7 +220,7 @@ describe("J-123 S5 the render engine", () => {
     const here = workspace();
     const port = Number(new URL(origin).port);
     here.write(
-      ".greenline/tmp/inspect.json",
+      "inspect.json",
       `${JSON.stringify({ generatedBy: "greenline inspect", address: `http://127.0.0.1:${String(port)}/`, port, started: new Date().toISOString(), pid: process.pid })}\n`,
     );
     const out = await here.check(
@@ -234,7 +234,7 @@ describe("J-123 S5 the render engine", () => {
     expect(out).toBe(
       `greenline check: http://localhost:${String(port)} is the viewer's own address, where greenline inspect serves, not the app's; give the origin the app serves, from its start command or the record's \`- app <origin>\` line\n`,
     );
-    expect(existsSync(join(here.root, ".greenline", "ledger", ID, "interface"))).toBe(false);
+    expect(existsSync(recordsAt(here.root, "ledger", ID, "interface"))).toBe(false);
   });
 
   it.skipIf(!BROWSER)(
@@ -296,10 +296,7 @@ describe("J-123 S5 the render engine", () => {
       expect(at("image-loads")).toHaveLength(1);
       expect(at("console-clean").length).toBeGreaterThan(0);
       const manifest = parseVisualManifest(
-        readFileSync(
-          join(here.root, `.greenline/visuals/${ID}/capture-planted.visual.json`),
-          "utf8",
-        ),
+        readFileSync(recordsAt(here.root, `visuals/${ID}/capture-planted.visual.json`), "utf8"),
         "manifest",
       );
       expect(manifest._tag === "ok" && manifest.value.capture).toMatchObject({
@@ -307,20 +304,12 @@ describe("J-123 S5 the render engine", () => {
         widths: [1440, 768, 390],
       });
       expect(manifest._tag === "ok" && manifest.value.form).toBe("capture");
-      const page = readFileSync(
-        join(here.root, `.greenline/visuals/${ID}/capture-planted.html`),
-        "utf8",
-      );
+      const page = readFileSync(recordsAt(here.root, `visuals/${ID}/capture-planted.html`), "utf8");
       expect(page.match(/<img src="data:image\/jpeg;base64,/g)?.length).toBe(7);
       const listed = picturesDocument(here.root).pictures.items.map((item) => item.id);
       expect(listed).toContain(`${ID}/capture-planted`);
-      const index = parsePaths(
-        readFileSync(join(here.root, ".greenline/ledger/interface/paths.json"), "utf8"),
-      );
-      const entry =
-        index._tag === "ok"
-          ? index.value.paths.find((path) => path.address === "/planted")
-          : undefined;
+      // The address's own file of the path index (J-253, ruling 13).
+      const entry = pathEntryOf(here.root, "/planted").entry;
       expect(entry?.capture?.visual).toBe(`${ID}/capture-planted`);
       expect(entry?.scores?.floor).toBeGreaterThan(0);
     },
@@ -334,16 +323,14 @@ describe("J-123 S5 the render engine", () => {
         "## start\n\nredesign of the login page; the constraint stands below.\n",
       );
       const before = await here.check(process.env, "--url", origin, "--path", "/login");
-      expect(before).toContain(
-        `kept list: the before of /login written to .greenline/ledger/${ID}/kept.json`,
-      );
+      expect(before).toContain(`kept list: the before of /login written to ledger/${ID}/kept.json`);
       const kept = parseKept(
-        readFileSync(join(here.root, `.greenline/ledger/${ID}/kept.json`), "utf8"),
+        readFileSync(recordsAt(here.root, `ledger/${ID}/kept.json`), "utf8"),
         "kept.json",
       );
       const route = kept._tag === "ok" ? kept.value.addresses[0] : undefined;
       expect(route?.fields).toEqual(["email email", "password password"]);
-      expect(readdirSync(join(here.root, `.greenline/visuals/${ID}`))).toContain(
+      expect(readdirSync(recordsAt(here.root, `visuals/${ID}`))).toContain(
         "capture-login-before.visual.json",
       );
       form = FORM_WITHOUT;

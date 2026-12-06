@@ -4,4 +4,4 @@ This page holds where product-description's work lands in the workspace and the 
 
 ## Where its work lands
 
-The workspace's own folder is `.greenline/`; a new repository is never made under it.
+The workspace's own folder is the records folder; a new repository is never made under it.

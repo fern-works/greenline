@@ -10,6 +10,7 @@ import {
   joined,
   marksClause,
   OUTCOME_CAP,
+  proposedCure,
   recordLack,
   yesLackClause,
   yesNotHeld,
@@ -29,6 +30,7 @@ import {
 } from "./modes.ts";
 import { COMPONENTS, isOnList } from "./interface-facets.ts";
 import { namedFloors } from "./record-interface.ts";
+import { CHANGE_ID_SOURCE, RECORDS } from "./store.ts";
 
 /**
  * The record lint (J-149 S1; the ledger guide, "The sections", "Planned
@@ -209,7 +211,7 @@ function floorBreaches(text: string): readonly RecordBreach[] {
 }
 
 /** A change id at the head of a link into a change's folder. */
-const FOLDER_LINK = /^(?:\.\/)?(\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\/(.+)$/;
+const FOLDER_LINK = new RegExp(String.raw`^(?:\./)?(${CHANGE_ID_SOURCE})/(.+)$`);
 
 /** A Markdown link's target. */
 const LINK = /\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/g;
@@ -478,7 +480,7 @@ export function carefulFrameGaps(id: string, text: string): readonly RecordBreac
       ? [
           {
             rule: "careful",
-            message: `the careful record does not parse, so its frame cannot be read: ${issuesLine(read.error)}; correct .greenline/ledger/${id}.md`,
+            message: `the careful record does not parse, so its frame cannot be read: ${issuesLine(read.error)}; correct ${RECORDS.ledger}/${id}.md`,
           },
         ]
       : undefined;
@@ -535,7 +537,10 @@ function linesBreaches(text: string, definition: ModesDefinition): readonly Reco
   const lacking = [...lack.open, ...lack.close];
   // The floors line's cure is its own words: none or the list, added by hand to a record opened before it was owed (J-226 S1);
   // the yes is the owner's words, named in the clause the record lacks line uses (J-229 S1).
-  const missing = lacking.filter((field) => field !== "floors" && field !== "yes");
+  // The proposed line, owed by the owner's choice below a floor, is named with its cure (J-284, ruling 2).
+  const missing = lacking.filter(
+    (field) => field !== "floors" && field !== "yes" && field !== "proposed",
+  );
   // The confirmed line's placeholder is the careful reading's to name, in the owner's terms (J-223 S1).
   const placeholders = lack.placeholders.filter(
     (field) => !lacking.includes(field) && field !== "confirmed",
@@ -546,6 +551,14 @@ function linesBreaches(text: string, definition: ModesDefinition): readonly Reco
           {
             rule: "lines" as const,
             message: `the done record lacks its floors line: ${FLOORS_CURE}; a record opened before this version adds the line by hand`,
+          },
+        ]
+      : []),
+    ...(lacking.includes("proposed") && lack.below !== undefined
+      ? [
+          {
+            rule: "lines" as const,
+            message: `the done record lacks its proposed line: ${proposedCure(lack.mode, lack.below)}`,
           },
         ]
       : []),
@@ -612,7 +625,7 @@ export function agentBreaches(
     : [
         {
           rule: "agent",
-          message: `the agent line names ${agent}, a model family alone, where the harness reports the model ${reported.model}: write agent: ${line}, the model as the harness states it, which every commit's trailer carries`,
+          message: `the agent line names ${agent}, a model family alone, where the harness reports the model ${reported.model}: write agent: ${line}, the model as the harness states it, which the agent trailer of each commit of the change carries; a raw commit, which no change's line binds, carries the harness alone`,
         },
       ];
 }
@@ -861,7 +874,7 @@ function linkBreaches(
   if (folder.visuals > 0 && !links.has(`${id}/${LINKS_FILE}`))
     breaches.push({
       rule: "visuals",
-      message: `the done record does not link its visuals: its folder's ${LINKS_FILE} lists ${String(folder.visuals)} under .greenline/visuals/${id}/; link them once, as [visuals](${id}/${LINKS_FILE}), in the close section`,
+      message: `the done record does not link its visuals: its folder's ${LINKS_FILE} lists ${String(folder.visuals)} under ${RECORDS.visuals}/${id}/; link them once, as [visuals](${id}/${LINKS_FILE}), in the close section`,
     });
   const runs = folder.files
     .filter((file) => CHECK_RUN.test(file))

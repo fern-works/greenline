@@ -11,13 +11,14 @@ import {
 import type { Installation } from "../../src/core/installation.ts";
 import {
   HOOKS_ON,
-  MANIFEST_SCHEMA_VERSION,
+  SETTINGS_FORMAT,
   NO_PROCEED,
   trialSkillNames,
   type Manifest,
 } from "../../src/core/manifest.ts";
 import { installedSkills } from "../../src/core/render.ts";
 import { readingBudget } from "../../src/shell/habits-owed.ts";
+import { INERT_SENTENCE } from "../../src/corpus/fronts.ts";
 import { compileInstallation } from "../../src/shell/installation.ts";
 
 /**
@@ -37,7 +38,7 @@ const installation: Installation = compiled.value;
 const triggers: Triggers = installation.triggers ?? { schema: "greenline.triggers/v1", skills: [] };
 
 const BASE: Manifest = {
-  schemaVersion: MANIFEST_SCHEMA_VERSION,
+  format: SETTINGS_FORMAT,
   targets: ["codex", "claude-code"],
   skills: { exclude: [], include: [] },
   connectors: {},
@@ -147,9 +148,11 @@ describe("J-178 S1 the owed line's worst case, by mode", () => {
       const owed = worstCase(mode);
       const budget = readingBudget(installation, BASE, mode);
       expect(budget.headroom ?? 0, `${mode}'s room`).toBeGreaterThan(7000);
+      // Each skill opens with the inert sentence since J-250, ruling 4, which the fronts rule leaves out of a front's words.
+      const inert = INERT_SENTENCE.split(/\s+/).length;
       for (const entry of owed)
         if (entry.read === "part")
-          expect(budget.cost(entry.skill, "part"), entry.skill).toBeLessThan(300);
+          expect(budget.cost(entry.skill, "part") - inert, entry.skill).toBeLessThan(300);
       const line = owedLine(owed, new Set(), budget) ?? "";
       const printed = owed.filter((entry) => line.includes(`${entry.skill} (`));
       expect(printed.length, `${mode}: the owed skills named`).toBeGreaterThan(1);

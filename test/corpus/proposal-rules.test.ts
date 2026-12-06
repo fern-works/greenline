@@ -40,7 +40,7 @@ const brief = page("skills/review/references/brief.md");
 describe("J-84 S3 a named mode needs no yes", () => {
   it("a request that names a mode goes on with no yes awaited, the proposal stated first and a question asked only for a choice left open", () => {
     expect(block).toContain(
-      "Proceed without waiting in two cases only: the request names the mode, or the workspace's `proceed` setting allows the proposed mode (none by default).",
+      "Proceed without waiting in two cases only: the request names the mode, or the owner's `proceed` setting allows the proposed mode (none by default).",
     );
     // J-175 S1: the start without a wait is stated in one line, with no orientation question or survey proposal first.
     expect(block).toContain(
@@ -125,7 +125,7 @@ describe("J-84 S3 the ticket list's words edit the entry; at a ticket's open the
 
   it("the block opens a ticket under the owner's override too", () => {
     expect(block).toContain(
-      "A ticket then opens under its approved mode, or one the owner names as it opens, with no further wait, on the planning change's branch.",
+      "A ticket then opens under its approved mode, or one the owner names as it opens, with no further wait, on the planning change's branch:",
     );
   });
 

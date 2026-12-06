@@ -4,4 +4,4 @@ This page holds where improve-instructions's work lands in the workspace and the
 
 ## Where its work lands
 
-The work guide is `.greenline/WORK.md`, which describes the owner's `## House rulings` stanza.
+The work guide is `WORK.md` beside the skills, which describes the owner's `## House rulings` stanza.

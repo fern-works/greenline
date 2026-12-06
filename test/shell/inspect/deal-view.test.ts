@@ -1,5 +1,4 @@
 import { existsSync, readFileSync, rmSync, utimesSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../../src/core/contract.ts";
 import { dealWordsRefusal } from "../../../src/core/deal-ask.ts";
@@ -9,6 +8,7 @@ import { runEventCli } from "../../../src/shell/cli/event.ts";
 import { dealAskOf, dealDocument } from "../../../src/shell/inspect/interface.ts";
 import { RecordingWriter } from "../../helpers/writer.ts";
 import { INTERFACE_CHANGE, interfaceWorkspace } from "./interface-fixture.ts";
+import { recordsAt, local } from "../../helpers/records.ts";
 
 /**
  * The deal page's pick from the owner's words and its empty state (J-149
@@ -50,7 +50,7 @@ function deal(root: string, args: readonly string[]): number {
   return runDealCli([...args, "--json"], writer.writer, root);
 }
 
-const PICK = (root: string) => join(root, ".greenline", "ledger", ID, "design-pick.json");
+const PICK = (root: string) => recordsAt(root, "ledger", ID, "design-pick.json");
 
 describe("J-149 S4 the deal page with no deal", () => {
   it("says there is no deal for the change and deals no three of the catalog's own", () => {
@@ -125,7 +125,7 @@ describe("J-149 S4 the pick from the owner's words", () => {
     // A deal kept from before the turn the words answer is no longer the question.
     expect(deal(root, ["--job", "sign-up"])).toBe(0);
     const old = new Date(Date.now() - 600_000);
-    utimesSync(join(root, ".greenline", "tmp", ID, "deal.json"), old, old);
+    utimesSync(local(root, "work", ID, "deal.json"), old, old);
     fire(root, { hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "fix the header" });
     fire(root, { hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "option 2" });
     expect(existsSync(PICK(root))).toBe(false);

@@ -15,10 +15,9 @@
  * The modes are read from the shipped definition, so a mode added to it
  * joins the matrix, and each cell names its mode and its interface answer.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { ok } from "../../src/commons/result.ts";
 import { parseModes, type Mode, type ModesDefinition } from "../../src/core/modes.ts";
@@ -28,6 +27,7 @@ import { runOpenCli } from "../../src/shell/cli/open.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, at } from "../helpers/records.ts";
 
 const VERSION = "0.1.0";
 const installation = fixtureInstallation();
@@ -60,13 +60,13 @@ function repository(): Repository {
   const root = mkdtempSync(join(tmpdir(), "record-satisfiability-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
   write("members.ts", "export const members = [];\n");
@@ -217,7 +217,11 @@ function filled(
   const [, front = "", body = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(skeleton) ?? [];
   const keys = front.split("\n").map((line) => /^([a-z]+):/.exec(line)?.[1] ?? line);
   // The interface line stands where the workspace names interface roots; the answer is the agent's either way.
-  const head = [...keys, ...(keys.includes("interface") ? [] : ["interface"])].map((key) => {
+  // An accepted choice states no proposal, so the line comes out as its placeholder says (J-284, ruling 2).
+  const head = [
+    ...keys.filter((key) => key !== "proposed"),
+    ...(keys.includes("interface") ? [] : ["interface"]),
+  ].map((key) => {
     const replaced = lines.get(key);
     if (replaced === undefined) throw new Error(`the skeleton's line ${key} has no filler`);
     return replaced;
@@ -246,14 +250,16 @@ function filled(
 async function reach(mode: Mode, touches: boolean, link: CheckLink) {
   const { root, git, write } = repository();
   const id = `2026-11-09-${mode.name}-${touches ? "interface" : "plain"}`;
-  const record = `.greenline/ledger/${id}.md`;
   const opening = new RecordingWriter();
+  // Open prints the id on its first line (J-250, ruling 24).
   const opened = runOpenCli(["--change", id, "--mode", mode.name], opening.writer, {
     cwd: root,
     installation: () => ok(installation),
   });
   expect(opened, opening.err).toBe(0);
-  const skeleton = readFileSync(join(root, record), "utf8");
+  expect(opening.out.split("\n")[0]).toBe(id);
+  const record = `ledger/${id}.md`;
+  const skeleton = readFileSync(at(root, record), "utf8");
   git("add", "--all");
   git("commit", "--quiet", "--no-verify", "-m", `open ${id}\n\nGreenline-Change: ${id}`);
   write("members.ts", "export const members = [];\nexport const csv = () => '';\n");
@@ -263,9 +269,8 @@ async function reach(mode: Mode, touches: boolean, link: CheckLink) {
       (_, at) => `${step.name}-${String(at + 1)}.md`,
     ),
   );
-  for (const file of reports)
-    write(`.greenline/ledger/${id}/${file}`, `# ${file}\n\nNo finding.\n`);
-  if (touches) for (const run of RUNS) write(`.greenline/ledger/${id}/${run}`, "{}\n");
+  for (const file of reports) write(`ledger/${id}/${file}`, `# ${file}\n\nNo finding.\n`);
+  if (touches) for (const run of RUNS) write(`ledger/${id}/${run}`, "{}\n");
   const text = filled(skeleton, id, mode, touches, link);
   write(record, text);
   const checked = await runCheckCli(

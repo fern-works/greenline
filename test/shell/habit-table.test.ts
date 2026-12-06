@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 const goldenRoot = join(import.meta.dirname, "..", "goldens", "corpus");
 const block = readFileSync(join(goldenRoot, "AGENTS.md"), "utf8");
-const guides = [".greenline/WORK.md", ".greenline/ledger/README.md"].map((path) => ({
+const guides = ["dot-claude/skills/WORK.md", "dot-claude/skills/LEDGER.md"].map((path) => ({
   path,
   text: readFileSync(join(goldenRoot, path), "utf8"),
 }));

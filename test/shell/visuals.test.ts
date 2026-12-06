@@ -4,7 +4,7 @@
  * answers about the files a visual covers since its commit, and a change's
  * links file following its folder.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import {
   existsSync,
   mkdirSync,
@@ -15,10 +15,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { atlasLine } from "../../src/core/atlas.ts";
 import { tierOf } from "../../src/core/visuals.ts";
+import { stampPages } from "../../src/shell/pages.ts";
 import {
   absentAt,
   atlasStanding,
@@ -27,6 +27,7 @@ import {
   driftFacts,
   keepDocuments,
   reachingVisuals,
+  readAtlas,
   readDocuments,
   readDrift,
   readVisualsHome,
@@ -37,6 +38,7 @@ import {
   touchedPages,
   writeChangeLinks,
 } from "../../src/shell/visuals.ts";
+import { execGit, recordsAt, at as placedAt } from "../helpers/records.ts";
 
 const ID = "2026-10-25-cache-headers";
 const cleanup: string[] = [];
@@ -54,13 +56,13 @@ function repository(): Repository {
   const root = mkdtempSync(join(tmpdir(), "greenline-visuals-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(placedAt(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
   const commit = (message: string): string => {
@@ -96,16 +98,13 @@ describe("J-110 S1 the visual home on disk", () => {
     const repo = repository();
     repo.write("src/cache.ts", "export {};\n");
     const at = repo.commit("start");
-    repo.write(`.greenline/visuals/${ID}/request-path.visual.json`, manifest(at, ["src/cache.ts"]));
-    repo.write(`.greenline/visuals/${ID}/request-path.svg`, "<svg/>");
-    repo.write(
-      ".greenline/visuals/map/architecture.visual.json",
-      manifest(at, [], { change: null }),
-    );
-    repo.write(".greenline/visuals/map/architecture.html", "<html></html>");
-    repo.write(".greenline/visuals/subsystems/http/a-request.visual.json", "{ not json");
-    repo.write(".greenline/visuals/loose.visual.json", manifest(at, []));
-    repo.write(".greenline/visuals/cache/x.visual.json", manifest(at, []));
+    repo.write(`visuals/${ID}/request-path.visual.json`, manifest(at, ["src/cache.ts"]));
+    repo.write(`visuals/${ID}/request-path.svg`, "<svg/>");
+    repo.write("visuals/map/architecture.visual.json", manifest(at, [], { change: null }));
+    repo.write("visuals/map/architecture.html", "<html></html>");
+    repo.write("visuals/subsystems/http/a-request.visual.json", "{ not json");
+    repo.write("visuals/loose.visual.json", manifest(at, []));
+    repo.write("visuals/cache/x.visual.json", manifest(at, []));
     const entries = readVisualsHome(repo.root);
     expect(entries.map((entry) => entry.id)).toEqual([
       `${ID}/request-path`,
@@ -113,7 +112,7 @@ describe("J-110 S1 the visual home on disk", () => {
       "subsystems/http/a-request",
     ]);
     expect(entries[0]?.file).toEqual({
-      path: `.greenline/visuals/${ID}/request-path.svg`,
+      path: `visuals/${ID}/request-path.svg`,
       extension: "svg",
     });
     expect(entries[1]?.file?.extension).toBe("html");
@@ -129,7 +128,7 @@ describe("J-110 S1 the visual home on disk", () => {
     mkdirSync(join(outside, ID), { recursive: true });
     writeFileSync(join(outside, ID, "x.visual.json"), manifest("0123abc", []));
     mkdirSync(join(repo.root, ".greenline"), { recursive: true });
-    symlinkSync(outside, join(repo.root, ".greenline", "visuals"));
+    symlinkSync(outside, recordsAt(repo.root, "visuals"));
     expect(readVisualsHome(repo.root)).toEqual([]);
   });
 });
@@ -195,17 +194,17 @@ describe("J-110 S1 a change's links file", () => {
     const repo = repository();
     repo.write("a.txt", "a\n");
     const at = repo.commit("start");
-    const path = join(repo.root, ".greenline", "ledger", ID, "visuals.json");
+    const path = recordsAt(repo.root, "ledger", ID, "visuals.json");
     writeChangeLinks(repo.root, ID, "greenline event");
     expect(existsSync(path)).toBe(false);
-    repo.write(`.greenline/visuals/${ID}/request-path.visual.json`, manifest(at, []));
-    repo.write(`.greenline/visuals/${ID}/request-path.html`, "<html></html>");
-    repo.write(`.greenline/visuals/${ID}/broken.visual.json`, "{");
+    repo.write(`visuals/${ID}/request-path.visual.json`, manifest(at, []));
+    repo.write(`visuals/${ID}/request-path.html`, "<html></html>");
+    repo.write(`visuals/${ID}/broken.visual.json`, "{");
     writeChangeLinks(repo.root, ID, "greenline event");
     // SAFETY: the links file is the module's own output, read for its list of ids.
     const links = JSON.parse(readFileSync(path, "utf8")) as { visuals: { id: string }[] };
     expect(links.visuals.map((visual) => visual.id)).toEqual([`${ID}/request-path`]);
-    rmSync(join(repo.root, ".greenline", "visuals", ID), { recursive: true });
+    rmSync(recordsAt(repo.root, "visuals", ID), { recursive: true });
     writeChangeLinks(repo.root, ID, "greenline inspect");
     // SAFETY: the links file is the module's own output, read for its list.
     const emptied = JSON.parse(readFileSync(path, "utf8")) as { visuals: unknown[] };
@@ -215,7 +214,7 @@ describe("J-110 S1 a change's links file", () => {
 
 /** A git command in the fixture, with the change's trailer where a message names it. */
 function gitIn(root: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+  return execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
     cwd: root,
     encoding: "utf8",
   }).trim();
@@ -228,81 +227,158 @@ function changeCommit(root: string, message: string): string {
   return gitIn(root, "rev-parse", "HEAD");
 }
 
-/** An atlas index of the given pages, each covering its own folder, read at a commit. */
-function atlasText(commit: string, names: readonly string[]): string {
-  return JSON.stringify({
-    schema: "greenline.atlas/v1",
-    layers: ["core"],
-    subsystems: names.map((name) => ({
-      name,
-      title: name,
-      layer: "core",
-      summary: `The ${name}.`,
-      files: [`src/${name}/`],
-      commit,
-      read: "2026-10-28",
-      calls: [],
-    })),
-    refreshes: [],
-  });
+/** The atlas's files for the given pages, each covering its own folder, its content stamped by greenline at HEAD (J-253, ruling 13). */
+function writeAtlas(repo: Repository, names: readonly string[]): void {
+  repo.write(
+    "visuals/atlas/layers.json",
+    JSON.stringify({ schema: "greenline.atlas-layers/v1", layers: ["core"] }),
+  );
+  for (const name of names)
+    repo.write(
+      `visuals/atlas/pages/${name}.json`,
+      JSON.stringify({
+        schema: "greenline.atlas-page/v1",
+        title: name,
+        layer: "core",
+        summary: `The ${name}.`,
+        files: [`src/${name}/`],
+        read: "2026-10-28",
+        calls: [],
+      }),
+    );
 }
 
-function documentsText(commit: string, author = "owner", change: string | null = null): string {
-  return JSON.stringify({
-    schema: "greenline.documents/v1",
-    documents: [{ path: "README.md", author, files: ["src/loans/"], commit, change }],
-  });
+/** A document's entry, one file of its own (J-253, ruling 13). */
+function writeDocument(repo: Repository, author = "owner", change: string | null = null): void {
+  repo.write(
+    "visuals/documents/README.md.json",
+    JSON.stringify({ schema: "greenline.document/v1", author, files: ["src/loans/"], change }),
+  );
 }
 
 describe("J-147 S1 the documents drift like atlas pages", () => {
-  it("reads the index, counts a document drifting once a commit touches its files, and says the docs line", () => {
+  it("reads each entry, reads a document drifting once its covered content moves, and says the docs line", () => {
     const repo = repository();
     repo.write("README.md", "# shelf\n");
     repo.write("src/loans/lend.js", "a\n");
-    const at = repo.commit("start");
-    repo.write(".greenline/visuals/documents.json", documentsText(at));
-    expect(readDocuments(repo.root)?._tag).toBe("ok");
+    repo.commit("start");
+    writeDocument(repo);
+    expect(readDocuments(repo.root)?.documents.map((document) => document.path)).toEqual([
+      "README.md",
+    ]);
+    expect(stampPages(repo.root)).toEqual(["visuals/documents/README.md.json"]);
     expect(docsLineOf(repo.root, readDrift(repo.root))).toBe("docs: none drifting of 1 indexed");
     repo.write("src/loans/lend.js", "b\n");
     repo.commit("lend");
     const drift = readDrift(repo.root);
     expect(drift.items).toEqual([
-      expect.objectContaining({ kind: "document", id: "README.md", author: "owner" }),
+      expect.objectContaining({ kind: "document", id: "README.md", author: "owner", commit: null }),
     ]);
     expect(docsLineOf(repo.root, drift)).toBe("docs: 1 page drifting: README.md");
-    repo.write(".greenline/visuals/documents.json", "{");
+    repo.write("visuals/documents/README.md.json", "{");
     expect(readDrift(repo.root).unreadable.map((entry) => entry.path)).toEqual([
-      ".greenline/visuals/documents.json",
+      "visuals/documents/README.md.json",
     ]);
   });
 
-  it("keeps a document the change wrote at HEAD, so it no longer drifts", () => {
+  it("keeps a document the change wrote, its stamp dropped and stamped again at the next command, so it no longer drifts", () => {
     const repo = repository();
     repo.write("README.md", "# shelf\n");
     repo.write("src/loans/lend.js", "a\n");
-    const at = repo.commit("start");
-    repo.write(".greenline/visuals/documents.json", documentsText(at));
+    repo.commit("start");
+    writeDocument(repo);
+    stampPages(repo.root);
     repo.write("src/loans/lend.js", "b\n");
-    const head = repo.commit("lend");
+    repo.commit("lend");
+    expect(readDrift(repo.root).items).toHaveLength(1);
     keepDocuments(repo.root, ["README.md"], ID);
-    const index = readDocuments(repo.root);
-    expect(index?._tag === "ok" ? index.value.documents[0] : undefined).toEqual(
-      expect.objectContaining({ commit: head, change: ID }),
-    );
+    const kept = readDocuments(repo.root)?.documents[0];
+    expect(kept?.change).toBe(ID);
+    expect(kept?.content).toBeUndefined();
+    expect(readDrift(repo.root).items).toEqual([]);
+    stampPages(repo.root);
+    expect(readDocuments(repo.root)?.documents[0]?.content).toEqual({
+      "src/loans/": expect.stringMatching(/^[0-9a-f]{40}$/),
+    });
+    expect(readDrift(repo.root).items).toEqual([]);
+  });
+
+  it("stamps a document again at the next command once a commit changes the document itself", () => {
+    const repo = repository();
+    repo.write("README.md", "# shelf\n");
+    repo.write("src/loans/lend.js", "a\n");
+    repo.commit("start");
+    writeDocument(repo);
+    stampPages(repo.root);
+    expect(stampPages(repo.root)).toEqual([]);
+    const before = readDocuments(repo.root)?.documents[0]?.content;
+    repo.write("src/loans/lend.js", "b\n");
+    repo.write("README.md", "# shelf, lending\n");
+    // The commit's follow is the next command, which stamps it at the new HEAD.
+    repo.commit("lend and its page");
+    expect(readDocuments(repo.root)?.documents[0]?.content).not.toEqual(before);
     expect(readDrift(repo.root).items).toEqual([]);
   });
 });
 
+describe("J-253 ruling 13 a page is current exactly while the content it covers is unchanged", () => {
+  it("reads a page fresh again once its files are back as they were, and counts no commit", () => {
+    const repo = repository();
+    repo.write("src/loans/a.js", "a\n");
+    repo.commit("start");
+    writeAtlas(repo, ["loans"]);
+    repo.write("visuals/subsystems/loans.md", "# Loans\n");
+    stampPages(repo.root);
+    repo.write("src/loans/a.js", "b\n");
+    repo.commit("lend");
+    expect(readDrift(repo.root).items.map((item) => `${item.id} ${item.staleness.tier}`)).toEqual([
+      "loans drifting",
+    ]);
+    repo.write("src/loans/a.js", "a\n");
+    repo.commit("back");
+    expect(readDrift(repo.root).items).toEqual([]);
+  });
+
+  it("stamps a page drawn again, and not one left as it stood", () => {
+    const repo = repository();
+    repo.write("src/loans/a.js", "a\n");
+    repo.commit("start");
+    writeAtlas(repo, ["loans"]);
+    repo.write("visuals/subsystems/loans.md", "# Loans\n");
+    expect(stampPages(repo.root)).toEqual(["visuals/atlas/pages/loans.json"]);
+    repo.write("src/loans/a.js", "b\n");
+    repo.commit("lend");
+    expect(stampPages(repo.root)).toEqual([]);
+    repo.write("visuals/subsystems/loans.md", "# Loans\n\nRedrawn.\n");
+    expect(stampPages(repo.root)).toEqual(["visuals/atlas/pages/loans.json"]);
+    expect(readDrift(repo.root).items).toEqual([]);
+  });
+
+  it("names a page that does not read and keeps the others", () => {
+    const repo = repository();
+    repo.write("src/loans/a.js", "a\n");
+    repo.commit("start");
+    writeAtlas(repo, ["loans"]);
+    repo.write("visuals/atlas/pages/members.json", "{");
+    expect(readAtlas(repo.root)?.atlas.subsystems.map((page) => page.name)).toEqual(["loans"]);
+    expect(readDrift(repo.root).unreadable.map((entry) => entry.path)).toEqual([
+      "visuals/atlas/pages/members.json",
+    ]);
+  });
+});
+
 describe("J-147 S1 the atlas's standing and the pages a change touched", () => {
-  it("says none, and reads a major change once pages or a map stand, writing nothing under the home (J-176 S1)", () => {
+  it("says none, and reads a major change once a map stands, writing nothing under the home (J-176 S1)", () => {
     const repo = repository();
     repo.write("src/loans/lend.js", "a\n");
     const at = repo.commit("start");
     expect(atlasStanding(repo.root, readDrift(repo.root), undefined, false)).toEqual(
-      expect.objectContaining({ pages: 0, mapBehind: null, major: undefined }),
+      expect.objectContaining({ pages: 0, map: null, major: undefined }),
     );
-    expect(existsSync(join(repo.root, ".greenline", "visuals"))).toBe(false);
-    repo.write(".greenline/visuals/atlas.json", atlasText(at, ["loans"]));
+    expect(existsSync(recordsAt(repo.root, "visuals"))).toBe(false);
+    writeAtlas(repo, ["loans"]);
+    // A new module is read against the commit the map was drawn at, the one commit a page keeps (J-253, ruling 13).
+    repo.write("visuals/map/map.visual.json", manifest(at, ["src/"], { change: null }));
     repo.commit("atlas");
     repo.write("billing/charge.ts", "export {}\n");
     repo.commit("billing");
@@ -316,12 +392,13 @@ describe("J-147 S1 the atlas's standing and the pages a change touched", () => {
     const repo = repository();
     for (const name of ["loans", "members"]) repo.write(`src/${name}/a.js`, "a\n");
     const at = repo.commit("start");
-    repo.write(".greenline/visuals/atlas.json", atlasText(at, ["loans", "members"]));
-    repo.write(`.greenline/visuals/map/map.visual.json`, manifest(at, ["src/"], { change: null }));
+    writeAtlas(repo, ["loans", "members"]);
+    repo.write(`visuals/map/map.visual.json`, manifest(at, ["src/"], { change: null }));
     repo.write(
-      `.greenline/visuals/subsystems/loans/lend.visual.json`,
+      `visuals/subsystems/loans/lend.visual.json`,
       manifest(at, ["src/loans/a.js"], { change: null }),
     );
+    stampPages(repo.root);
     repo.commit("atlas");
     repo.write("src/loans/a.js", "b\n");
     changeCommit(repo.root, "lend");
@@ -338,7 +415,7 @@ describe("J-147 S1 the atlas's standing and the pages a change touched", () => {
       expect.objectContaining({
         pages: 2,
         drifting: 1,
-        mapBehind: 1,
+        map: "drifting",
         touched: ["loans", "loans/lend", "map"],
       }),
     );
@@ -348,8 +425,9 @@ describe("J-147 S1 the atlas's standing and the pages a change touched", () => {
     const many = repository();
     const names = ["a", "b", "c", "d"];
     for (const name of names) many.write(`src/${name}/x.js`, "a\n");
-    const at = many.commit("start");
-    many.write(".greenline/visuals/atlas.json", atlasText(at, names));
+    many.commit("start");
+    writeAtlas(many, names);
+    stampPages(many.root);
     many.commit("atlas");
     for (const name of names) many.write(`src/${name}/x.js`, "b\n");
     changeCommit(many.root, "all");
@@ -361,7 +439,7 @@ describe("J-227 S1 a refresh made is a refresh named (j201t-linear-visuals findi
   /** The record at its close, its refreshes line naming the pages given, or none. */
   function closing(root: string, pages: string | undefined): void {
     writeFileSync(
-      join(root, ".greenline", "ledger", `${ID}.md`),
+      recordsAt(root, "ledger", `${ID}.md`),
       [
         "---",
         "mode: regular",
@@ -387,47 +465,44 @@ describe("J-227 S1 a refresh made is a refresh named (j201t-linear-visuals findi
     const repo = repository();
     repo.write("src/loans/a.js", "a\n");
     const at = repo.commit("start");
-    repo.write(".greenline/visuals/atlas.json", atlasText(at, ["loans"]));
-    repo.write(".greenline/visuals/subsystems/loans.md", "# Loans\n");
+    writeAtlas(repo, ["loans"]);
+    repo.write("visuals/subsystems/loans.md", "# Loans\n");
     repo.write(
-      ".greenline/visuals/subsystems/loans/lend.visual.json",
+      "visuals/subsystems/loans/lend.visual.json",
       manifest(at, ["src/loans/a.js"], { change: null }),
     );
-    repo.write(".greenline/visuals/subsystems/loans/lend.svg", "<svg/>");
-    repo.write(".greenline/visuals/map/map.md", "# Map\n");
-    repo.write(
-      ".greenline/visuals/map/architecture.visual.json",
-      manifest(at, ["src/"], { change: null }),
-    );
+    repo.write("visuals/subsystems/loans/lend.svg", "<svg/>");
+    repo.write("visuals/map/map.md", "# Map\n");
+    repo.write("visuals/map/architecture.visual.json", manifest(at, ["src/"], { change: null }));
     repo.commit("atlas");
-    mkdirSync(join(repo.root, ".greenline", "ledger"), { recursive: true });
+    mkdirSync(recordsAt(repo.root, "ledger"), { recursive: true });
+    // The change on a branch of its own, whose twin the records folder follows (J-249, ruling 13).
+    gitIn(repo.root, "checkout", "--quiet", "-b", `greenline/${ID}`);
     repo.write("src/loans/a.js", "b\n");
     changeCommit(repo.root, "lend");
     // The close's fresh agent rewrites the page and the map; a hook's maker on the journey's manifest is no refresh.
-    repo.write(".greenline/visuals/subsystems/loans.md", "# Loans\n\nRefreshed.\n");
-    repo.write(
-      ".greenline/visuals/atlas.json",
-      atlasText(gitIn(repo.root, "rev-parse", "HEAD"), ["loans"]),
-    );
+    repo.write("visuals/subsystems/loans.md", "# Loans\n\nRefreshed.\n");
+    // The stamp greenline writes in the page's entry is no rewrite of the page (J-253, ruling 13).
+    stampPages(repo.root);
     changeCommit(repo.root, "refresh the loans page");
-    repo.write(".greenline/visuals/map/map.md", "# Map\n\nRefreshed.\n");
+    repo.write("visuals/map/map.md", "# Map\n\nRefreshed.\n");
     repo.write(
-      ".greenline/visuals/subsystems/loans/lend.visual.json",
+      "visuals/subsystems/loans/lend.visual.json",
       manifest(at, ["src/loans/a.js"], { change: null }).replace(
         '"made"',
         '"madeBy":"session","made"',
       ),
     );
     // A page the change made, where none stood before it, is no refresh.
-    repo.write(".greenline/visuals/subsystems/loans/return.svg", "<svg/>");
+    repo.write("visuals/subsystems/loans/return.svg", "<svg/>");
     return repo;
   }
 
   it("names the pages the change rewrote that the record's refreshes do not name, in the commits and the working tree", () => {
     const repo = refreshed();
-    expect(refreshUnnamed(repo.root, ID, [])).toEqual(["loans", "map"]);
-    expect(refreshUnnamed(repo.root, ID, ["loans"])).toEqual(["map"]);
-    expect(refreshUnnamed(repo.root, ID, ["loans", "map"])).toEqual([]);
+    expect(refreshUnnamed(repo.root, [])).toEqual(["loans", "map"]);
+    expect(refreshUnnamed(repo.root, ["loans"])).toEqual(["map"]);
+    expect(refreshUnnamed(repo.root, ["loans", "map"])).toEqual([]);
   });
 
   it("names them on the atlas line at the close, and nothing once the line names them", () => {
@@ -446,20 +521,12 @@ describe("J-227 S1 a refresh made is a refresh named (j201t-linear-visuals findi
     expect(atlasStanding(repo.root, readDrift(repo.root), ID, false)?.unnamed).toBeUndefined();
   });
 
-  it("reads the change's own trailer alone, and a page it deleted as no refresh", () => {
+  it("reads a page the change deleted as no refresh", () => {
     const repo = refreshed();
-    // Another change whose id begins with this one's rewrote the map; it is none of this change's.
-    const other = `${ID}-later`;
-    gitIn(repo.root, "add", "--all");
-    gitIn(repo.root, "commit", "--quiet", "-m", `refresh\n\nGreenline-Change: ${other}`);
-    repo.write(".greenline/visuals/map/map.md", "# Map\n\nAgain.\n");
-    gitIn(repo.root, "add", "--all");
-    gitIn(repo.root, "commit", "--quiet", "-m", `again\n\nGreenline-Change: ${other}`);
-    expect(refreshUnnamed(repo.root, ID, [])).toEqual(["loans"]);
     // A journey the change deleted is no page it rewrote.
-    rmSync(join(repo.root, ".greenline", "visuals", "subsystems", "loans", "lend.svg"));
+    rmSync(recordsAt(repo.root, "visuals", "subsystems", "loans", "lend.svg"));
     changeCommit(repo.root, "drop the journey");
-    expect(refreshUnnamed(repo.root, ID, [])).toEqual(["loans"]);
+    expect(refreshUnnamed(repo.root, [])).toEqual(["loans", "map"]);
   });
 
   it("names nothing for a change that touched no page, and none where no atlas stands", () => {
@@ -468,7 +535,7 @@ describe("J-227 S1 a refresh made is a refresh named (j201t-linear-visuals findi
     repo.commit("start");
     repo.write("src/loans/a.js", "b\n");
     changeCommit(repo.root, "lend");
-    expect(refreshUnnamed(repo.root, ID, [])).toEqual([]);
+    expect(refreshUnnamed(repo.root, [])).toEqual([]);
     const standing = atlasStanding(repo.root, readDrift(repo.root), ID, true);
     expect(standing === undefined ? "" : atlasLine(standing)).toBe("atlas: none");
   });
@@ -479,17 +546,14 @@ describe("J-147 S3 the visual's reach, its commit at the close and its files at 
     const repo = repository();
     repo.write("src/a.js", "a\n");
     const at = repo.commit("start");
-    repo.write(`.greenline/visuals/${ID}/flow.visual.json`, manifest(at, []));
-    repo.write(
-      `.greenline/visuals/${ID}/flow.html`,
-      '<script src="https://cdn.example.com/d3.js"></script>',
-    );
-    recordReaches(repo.root, [`.greenline/visuals/${ID}/flow.html`]);
+    repo.write(`visuals/${ID}/flow.visual.json`, manifest(at, []));
+    repo.write(`visuals/${ID}/flow.html`, '<script src="https://cdn.example.com/d3.js"></script>');
+    recordReaches(repo.root, [`visuals/${ID}/flow.html`]);
     expect(reachingVisuals(repo.root)).toEqual([
       expect.objectContaining({ id: `${ID}/flow`, reaches: ["https://cdn.example.com/d3.js"] }),
     ]);
-    repo.write(`.greenline/visuals/${ID}/flow.html`, "<p>inline</p>");
-    recordReaches(repo.root, [`.greenline/visuals/${ID}/flow.html`]);
+    repo.write(`visuals/${ID}/flow.html`, "<p>inline</p>");
+    recordReaches(repo.root, [`visuals/${ID}/flow.html`]);
     expect(reachingVisuals(repo.root)).toEqual([]);
   });
 
@@ -501,16 +565,16 @@ describe("J-147 S3 the visual's reach, its commit at the close and its files at 
     const path = repo.commit("fix(greeting): end message with a full stop");
     // The request path, kept at a267195; the parts, kept at 1ca91e1 with README.md too.
     repo.write(
-      `.greenline/visuals/${ID}/request-path.visual.json`,
+      `visuals/${ID}/request-path.visual.json`,
       manifest(path, ["greeting.py", "test_greeting.py"]),
     );
     const parts = repo.commit("docs(greeting): keep request path picture");
     repo.write(
-      `.greenline/visuals/${ID}/greeting-parts.visual.json`,
+      `visuals/${ID}/greeting-parts.visual.json`,
       manifest(parts, ["greeting.py", "test_greeting.py", "README.md"]),
     );
-    repo.write(`.greenline/visuals/${ID}/readme.visual.json`, manifest(parts, ["README.md"]));
-    repo.write(`.greenline/visuals/${ID}/bare.visual.json`, manifest(parts, []));
+    repo.write(`visuals/${ID}/readme.visual.json`, manifest(parts, ["README.md"]));
+    repo.write(`visuals/${ID}/bare.visual.json`, manifest(parts, []));
     repo.commit("docs(greeting): keep parts picture");
     // The docstring commit touches greeting.py, which both pictures cover (b49c0f0).
     repo.write(
@@ -518,7 +582,7 @@ describe("J-147 S3 the visual's reach, its commit at the close and its files at 
       'def say_hello(name):\n    """Greet."""\n    return f\'Hello, {name}.\'\n',
     );
     repo.commit("docs(greeting): document say_hello");
-    repo.write(".greenline/ledger/record.md", "state: stopped\n");
+    repo.write("ledger/record.md", "state: stopped\n");
     const stop = repo.commit("chore(greeting): record stop before review");
     const commitOf = (slug: string): string | undefined => {
       const entry = readVisualsHome(repo.root).find((item) => item.id === `${ID}/${slug}`);
@@ -526,19 +590,19 @@ describe("J-147 S3 the visual's reach, its commit at the close and its files at 
     };
     expect(repinChangeVisuals(repo.root, ID, stop)).toEqual({
       moved: [
-        { id: `${ID}/bare`, path: `.greenline/visuals/${ID}/bare.visual.json` },
-        { id: `${ID}/readme`, path: `.greenline/visuals/${ID}/readme.visual.json` },
+        { id: `${ID}/bare`, path: `visuals/${ID}/bare.visual.json` },
+        { id: `${ID}/readme`, path: `visuals/${ID}/readme.visual.json` },
       ],
       kept: [
         {
           id: `${ID}/greeting-parts`,
-          path: `.greenline/visuals/${ID}/greeting-parts.visual.json`,
+          path: `visuals/${ID}/greeting-parts.visual.json`,
           commit: parts,
           reason: "covered-changed",
         },
         {
           id: `${ID}/request-path`,
-          path: `.greenline/visuals/${ID}/request-path.visual.json`,
+          path: `visuals/${ID}/request-path.visual.json`,
           commit: path,
           reason: "covered-changed",
         },
@@ -565,19 +629,19 @@ describe("J-147 S3 the visual's reach, its commit at the close and its files at 
   it("keeps a picture whose commit the history does not hold, and moves one whose covered file changed back", () => {
     const repo = repository();
     repo.write("src/a.js", "a\n");
-    const at = repo.commit("start");
-    repo.write(`.greenline/visuals/${ID}/lost.visual.json`, manifest("0123abc", ["src/a.js"]));
-    repo.write(`.greenline/visuals/${ID}/flow.visual.json`, manifest(at, ["src/a.js"]));
+    const start = repo.commit("start");
+    repo.write(`visuals/${ID}/lost.visual.json`, manifest("0123abc", ["src/a.js"]));
+    repo.write(`visuals/${ID}/flow.visual.json`, manifest(start, ["src/a.js"]));
     repo.write("src/a.js", "b\n");
     repo.commit("a");
     repo.write("src/a.js", "a\n");
     const head = repo.commit("a again");
     expect(repinChangeVisuals(repo.root, ID, head)).toEqual({
-      moved: [{ id: `${ID}/flow`, path: `.greenline/visuals/${ID}/flow.visual.json` }],
+      moved: [{ id: `${ID}/flow`, path: `visuals/${ID}/flow.visual.json` }],
       kept: [
         {
           id: `${ID}/lost`,
-          path: `.greenline/visuals/${ID}/lost.visual.json`,
+          path: `visuals/${ID}/lost.visual.json`,
           commit: "0123abc",
           reason: "commit-unknown",
         },
@@ -588,8 +652,8 @@ describe("J-147 S3 the visual's reach, its commit at the close and its files at 
   it("names the covered paths a commit does not hold, and none for a commit the history lacks", () => {
     const repo = repository();
     repo.write("src/a.js", "a\n");
-    const at = repo.commit("start");
-    expect(absentAt(repo.root, at, ["src/a.js", "src/", "src/b.js"])).toEqual(["src/b.js"]);
+    const start = repo.commit("start");
+    expect(absentAt(repo.root, start, ["src/a.js", "src/", "src/b.js"])).toEqual(["src/b.js"]);
     expect(absentAt(repo.root, "0123abc", ["src/a.js"])).toBeUndefined();
   });
 });

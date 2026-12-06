@@ -6,15 +6,15 @@
 // `em-dashes`: no em dash in greenline-authored lines (ADR 0010; the corpus
 // practices the catalog of tells it ships, the prose habit's tells.md). `coherence`: skill invocations
 // name roster skills, `status:` tokens name a plan document's marks,
-// `greenline <cmd>` names a real command, and `.greenline/...` tokens name
-// real workspace paths.
+// `greenline <cmd>` names a real command, and no token names a path under
+// the old `.greenline/` folder (J-250, ruling 16).
 import { readFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { provenanceData } from "../src/corpus/instrument.ts";
 import { loadCorpusManifest } from "../src/shell/corpus.ts";
 import { listFilesRecursive } from "../src/shell/fs/walk.ts";
 import { DOCUMENT_STATUSES } from "../src/core/plan-documents.ts";
-import { WORKSPACE_HOME } from "./lib/workspace-homes.mjs";
+import { commandNames } from "../src/shell/cli/args.ts";
 
 const mode = process.argv[2];
 const whole = process.argv.includes("--whole");
@@ -145,19 +145,16 @@ if (mode === "em-dashes") {
 } else {
   const roster = new Set(manifest.value.skills.map((s) => s.name));
   const statuses = new Set(DOCUMENT_STATUSES);
-  const argsSrc = readFileSync("src/shell/cli/args.ts", "utf8");
-  // The root's commands only: a group's subcommand, such as connectors' `call`,
-  // is no top-level command, so `greenline call` is refused while
-  // `greenline connectors call` stays valid.
-  const commands = new Set(
-    [...argsSrc.matchAll(/\bprogram\s*\.command\("([a-z-]+)"\)/g)].map((m) => m[1]),
-  );
-  const entrySrc = readFileSync("src/shell/cli/entry.ts", "utf8");
-  for (const match of entrySrc.matchAll(/argv\[0\] === "([a-z-]+)"/g)) commands.add(match[1]);
+  // The root's commands only, from the one list the CLI answers by (J-268): a
+  // group's subcommand, such as connectors' `call`, is no top-level command, so
+  // `greenline call` is refused while `greenline connectors call` stays valid.
+  const commands = new Set(commandNames());
   for (const [label, s, context, origin] of lines) {
     const ours = (token) => !context.includes(token);
     if (/(^|[\s`"'(])\/tmp(\/|`|$)/.test(s))
-      bad.push(`${label}: the OS temp directory; greenline's scratch is .greenline/tmp/<skill>/`);
+      bad.push(
+        `${label}: the OS temp directory; greenline's scratch is the change's working folder`,
+      );
     if (origin !== "upstream")
       for (const m of s.matchAll(/`\/([a-z][a-z0-9-]+)`/g))
         if (!roster.has(m[1]) && ours(m[0]))
@@ -172,10 +169,10 @@ if (mode === "em-dashes") {
       for (const m of snippet[1].matchAll(/\bgreenline ([a-z]+)/g))
         if (!commands.has(m[1]) && ours(m[0]))
           bad.push(`${label}: 'greenline ${m[1]}' is not a command`);
-    for (const m of s.matchAll(/`(\.greenline\/[^`\s]+)`/g)) {
-      if (!WORKSPACE_HOME.test(m[1]) && ours(m[0]))
-        bad.push(`${label}: '${m[1]}' is not a workspace path`);
-    }
+    // No greenline folder stands in a project since J-250 (ruling 16): a path under it is refused, whatever it names.
+    for (const m of s.matchAll(/(?<![\w-])(\.greenline\/[^`\s]*)/g))
+      if (ours(m[0]))
+        bad.push(`${label}: '${m[1]}' names the old folder; name the place in the records folder`);
   }
 }
 if (!existsSync(root)) throw new Error("no corpus");

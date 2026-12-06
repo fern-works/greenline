@@ -135,8 +135,8 @@ describe("J-158 S2 a reference by its name", () => {
             },
             {
               kind: "plan",
-              label: "007-auth",
-              path: "/plans/007-auth",
+              label: "2026-10-07-auth",
+              path: "/plans/2026-10-07-auth",
               here: false,
               named: "plan",
             },
@@ -282,7 +282,11 @@ describe("J-158 S2 a read's three states in one component", () => {
     ]);
     expect(shared.map((specimen) => specimen.component)).toContain("ListSummary");
     const reference = CATALOGUE.find((kind) => kind.kind === "reference")?.specimens ?? [];
-    expect(reference.map((specimen) => specimen.component)).toEqual(["RecordLink", "NotFound"]);
+    expect(reference.map((specimen) => specimen.component)).toEqual([
+      "RecordLink",
+      "NotFound",
+      "NotHeld",
+    ]);
   });
 });
 

@@ -1,5 +1,8 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { recordsHere, recordsRoot } from "./store.ts";
+import { recordsOwed, type RecordsWait } from "./records-owed.ts";
+import { recordOfPath } from "../core/remote.ts";
 import { z } from "zod";
 import { parseJson } from "../core/contract.ts";
 import { parseChecksFile, type CheckFacts } from "../core/facts.ts";
@@ -7,14 +10,24 @@ import { ownersOwnWords } from "../core/habits-owed.ts";
 import {
   landingLine,
   type BaseHold,
+  type RecordsWaitOn,
   type LandingAsked,
   type LandingState,
 } from "../core/mirror.ts";
-import { landingAnswer, type LandingOffer } from "../core/record-lines.ts";
+import { landingAnswer, offersLanding, type LandingOffer } from "../core/record-lines.ts";
 import { gitExitCode, readGit } from "./code-tree.ts";
+import { bindingCommitsOf, scopedTable } from "./bindings.ts";
+import {
+  holdsNoCode,
+  landedLine,
+  landedWithItsCode,
+  type BindingLine,
+  type LandingWay,
+} from "../core/binding.ts";
 import { atomicWriteFile } from "./fs/io.ts";
 import { sessionsHome } from "./git.ts";
-import { checksFolder, currentBranch, defaultBranch, workingRecord } from "./hooks.ts";
+import { checksFolder, currentBranch, defaultBranch, savedOnMain, workingRecord } from "./hooks.ts";
+import { recordFacts } from "../core/git-hooks.ts";
 import { journaledMessages } from "./owner-words.ts";
 import { homesOf, readRemote } from "./situation.ts";
 import { latestSession, sessionChange, sessionFileName, sessionTurn } from "./skill-loads.ts";
@@ -68,7 +81,7 @@ function defaultBase(root: string, id: string): string | undefined {
   return ["main", "master"].find(stands) ?? (named === own ? undefined : named);
 }
 
-/** Whether the base holds the change's last commit, the newest whose trailer names it. */
+/** Whether the base holds the change's last commit, the newest a binding ties to it. */
 function holdsLast(root: string, id: string, base: string): boolean {
   const at = branchAt(root, base);
   const last = changeCommits(root, id)[0];
@@ -77,25 +90,18 @@ function holdsLast(root: string, id: string, base: string): boolean {
 
 /**
  * The change's commits on the local branches, each not a merge, newest
- * first in topological order: the commits whose `Greenline-Change` trailer
- * names it.
+ * first in topological order: the commits a binding ties to it, as the
+ * store's index answers it, and never a typed change line alone (J-252,
+ * ruling 14).
  */
 function changeCommits(root: string, id: string): readonly string[] {
-  const read = readGit(root, [
-    "log",
-    "--branches",
-    "--topo-order",
-    "--no-merges",
-    "--fixed-strings",
-    `--grep=Greenline-Change: ${id}`,
-    "--format=%H%x00%(trailers:key=Greenline-Change,valueonly,separator=%x1f)",
-  ]);
+  const bound = new Set(bindingCommitsOf(root, id, false));
+  if (bound.size === 0) return [];
+  const read = readGit(root, ["rev-list", "--branches", "--topo-order", "--no-merges"]);
   if (read._tag === "err") return [];
   return read.value.split("\n").flatMap((line) => {
-    const [hash, trailers] = line.split("\0");
-    if (hash === undefined || !/^[0-9a-f]{40,64}$/.test(hash)) return [];
-    const named = (trailers ?? "").split("\x1f").map((value) => value.trim());
-    return named.includes(id) ? [hash] : [];
+    const hash = line.trim();
+    return bound.has(hash) ? [hash] : [];
   });
 }
 
@@ -147,7 +153,7 @@ function baseHold(root: string, id: string, base: string | undefined): BaseHold 
 
 /** The change's finished checks as `greenline check` recorded them, a probe aside. */
 function recordedChecks(root: string, id: string): readonly CheckFacts[] {
-  const folder = join(root, checksFolder(id));
+  const folder = join(recordsRoot(root), checksFolder(id));
   let names: readonly string[];
   try {
     names = readdirSync(folder).filter((name) => name.endsWith(".json"));
@@ -238,15 +244,26 @@ function pushState(root: string, id: string): LandingState {
 }
 
 /*
- * The landing's offer noted at a turn's end (J-209 S1): the turn a change
- * the session holds was first seen `done` with no landing line, the turn
- * whose reply offered the landing, in `<session>.landing.json` in the main
- * checkout's sessions, a working file no commit carries; the owner's
- * messages of the turns after it are read against the landing's words, and
- * the note goes once the record carries a landing line or leaves `done`.
+ * The landing's offer noted at each turn's end (J-209 S1; J-283, ruling 3;
+ * J-290, ruling 2): the turns whose reply offers the landing, its words
+ * naming one of the landing's acts, while the change is `done` with no
+ * landing line, in the session that closed it, the one that last named the
+ * change by writing its record; in `<session>.landing.json` in the main
+ * checkout's sessions, a working file no commit carries. Each turn's end
+ * notes that turn's offer, the turn's last reply deciding it, so a reply
+ * that offers nothing takes its turn out. The owner's message of a turn is
+ * read as an answer to the offer only where the turn before it is noted,
+ * the reply just before the message offering the landing; a message after
+ * a reply that offered nothing answers the landing only in words that name
+ * its act. The note goes once the record carries a landing line or leaves
+ * `done`. A session that did not close the change notes none, so a bare
+ * yes there answers no landing.
  */
 
-const OFFER_NOTE = z.object({ change: z.string(), turn: z.number().int().min(0) });
+const OFFER_NOTE = z.object({
+  change: z.string(),
+  turns: z.array(z.number().int().min(0)),
+});
 
 function offerFile(root: string, session: string): string | undefined {
   const safe = sessionFileName(session);
@@ -275,15 +292,23 @@ function offerStands(root: string, id: string): boolean {
 }
 
 /**
- * Note at a turn's end the turn the landing was offered (J-209 S1): the
- * change the session holds, `done` with no landing line, noted at the first
- * turn's end that sees it so; the note removed once its record carries a
- * landing line or leaves `done`.
+ * Note at each turn's end whether its reply offered the landing (J-209 S1;
+ * J-283, ruling 3; J-290, ruling 2): the change the session holds, `done`
+ * with no landing line, its turn noted where the reply offers the landing
+ * and taken out where it offers nothing, in the session that closed the
+ * change; the note removed once its record carries a landing line or
+ * leaves `done`.
  * @param root the repository root
  * @param session the harness's session id
  * @param change the change the branch holds, undefined where none
+ * @param reply the reply that ends the turn, undefined where the harness hands none
  */
-export function noteLandingOffer(root: string, session: string, change: string | undefined): void {
+export function noteLandingOffer(
+  root: string,
+  session: string,
+  change: string | undefined,
+  reply: string | undefined,
+): void {
   const id = change ?? sessionChange(root, session);
   const path = offerFile(root, session);
   const turn = sessionTurn(root, session);
@@ -293,17 +318,29 @@ export function noteLandingOffer(root: string, session: string, change: string |
     if (noted?.change === id) rmSync(path, { force: true });
     return;
   }
-  if (noted?.change === id) return;
+  // The offer is the reply's, in the session that closed the change (J-283, ruling 3).
+  if (reply === undefined || sessionChange(root, session) !== id) return;
+  const before = noted?.change === id ? noted.turns : [];
+  const offers = offersLanding(reply);
+  // A turn already noted as it reads, or a note of another change where this reply offers nothing, stands.
+  if (before.includes(turn) === offers) return;
+  const turns = offers
+    ? [...before, turn].toSorted((a, b) => a - b)
+    : before.filter((each) => each !== turn);
   mkdirSync(dirname(path), { recursive: true });
-  atomicWriteFile(path, `${JSON.stringify({ change: id, turn })}\n`);
+  atomicWriteFile(path, `${JSON.stringify({ change: id, turns })}\n`);
 }
 
 /**
  * The owner's latest words since the landing's offer that answer it (J-209
- * S1): the session's journaled messages of the turns after the one its
- * offer was noted at, or the current turn's where none was noted, each read
- * against the merge, push and decline words (`landingAnswer`), the act the
- * offer named taken from the remote's kind.
+ * S1; J-290, ruling 2): the session's journaled messages of the turns after
+ * the first one its offer was noted at, or the current turn's where none
+ * was noted, each read against the merge, push and decline words
+ * (`landingAnswer`), the act the offer named taken from the remote's kind;
+ * a message reads as an answer to the offer, a bare yes asking its act,
+ * only where it is its turn's prompt and the turn just before it is noted
+ * as offering the landing; a card's answer, journaled as one, answers the
+ * card's question, so only an act's words there answer it.
  * @param root the repository root
  * @param id the change
  * @param session the harness's session id, null for the session whose turn started last
@@ -322,14 +359,17 @@ function landingAsked(
   if (turn === null) return undefined;
   const path = offerFile(root, named);
   const noted = path === undefined ? undefined : readOffer(path);
-  const offered = noted?.change === id ? noted.turn : undefined;
+  const offers = noted?.change === id ? noted.turns : [];
+  const first = offers[0];
   const offer: LandingOffer = readRemote(root).kind === "forge" ? "push" : "merge";
   let asked: LandingAsked | undefined;
   for (const entry of journaledMessages(root, named)) {
     const at = entry.turn;
-    if (at === undefined || (offered === undefined ? at !== turn : at <= offered)) continue;
-    // Before the offer is noted, only words that name the act answer it (J-228 S1).
-    const answer = landingAnswer(ownersOwnWords(entry.words), offer, offered !== undefined);
+    if (at === undefined || (first === undefined ? at !== turn : at <= first)) continue;
+    // Only the reply just before the words offers what a yes answers (J-290, ruling 2); else only an act's words do (J-228 S1).
+    // The turn's prompt follows the turn before's reply; a card's answer answers the card's question.
+    const follows = entry.card !== true && offers.includes(at - 1);
+    const answer = landingAnswer(ownersOwnWords(entry.words), offer, follows);
     if (answer === undefined) continue;
     asked =
       answer.kind === "merge"
@@ -350,13 +390,22 @@ function landingAsked(
  * @returns the state, or undefined where the change's close has not run
  */
 function landingState(root: string, id: string, session?: string | null): LandingState | undefined {
-  const record = workingRecord(root, id);
+  // A landed change's record is read on the artifacts' main, where the landing's merge put it (J-253, ruling 16).
+  const saved = savedOnMain(root, id);
+  const record = workingRecord(root, id) ?? (saved === undefined ? undefined : recordFacts(saved));
   if (record === undefined || !record.readable) return undefined;
   if (record.declined !== undefined) return { kind: "declined" };
   const landing = record.landing;
   if (landing === undefined) {
     if (record.state !== "done") return undefined;
     const name = defaultBase(root, id);
+    const table = scopedTable(root, { changes: [id] });
+    // A change with no binding line of code has nothing to land: its done save lands its records (J-282, ruling 2), unless a branch of its own holds code the base lacks, unbound.
+    if (holdsNoCode(table, id)) {
+      const own = baseHold(root, id, name);
+      if (own?.branch === undefined || own.holds)
+        return recordsState(root, id, saved !== undefined && recordFacts(saved).state === "done");
+    }
     const remote = readRemote(root).kind;
     // The base holds the change's commits and no remote is a forge: nothing is to land, and no words answer it (J-228 S1).
     if (remote !== "forge" && name !== undefined && holdsLast(root, id, name))
@@ -364,6 +413,8 @@ function landingState(root: string, id: string, session?: string | null): Landin
     return {
       kind: "none",
       base: baseHold(root, id, name),
+      // Its records wait on the code's landing only while no landing of it stands (J-282, ruling 3).
+      recordsWait: !landedWithItsCode(table, id),
       asked: session === undefined ? undefined : landingAsked(root, id, session, name),
       // The offer's facts where a session is read, the mirror's and the status's (J-228 S1).
       offer:
@@ -378,6 +429,41 @@ function landingState(root: string, id: string, session?: string | null): Landin
   if (!MERGE.test(landing)) return pushState(root, id);
   const base = baseHold(root, id, MERGE_BASE.exec(landing)?.[1] ?? defaultBase(root, id));
   return { kind: "merge", base, checked: mergeChecked(root, id, base) };
+}
+
+/**
+ * The landing's state of a done change no commit is the change's (J-282,
+ * ruling 2), read with no git process: what its records wait on, as the
+ * store's note of the records landings owed names it; else landed, where a
+ * records landing's line stands or the artifacts' `main` holds the record
+ * done, as for work straight on the default branch; else to land at its
+ * done save.
+ * @param root the repository root
+ * @param id the change
+ * @param onMain whether the artifacts' `main` holds the record done
+ * @returns the state
+ */
+function recordsState(root: string, id: string, onMain: boolean): LandingState {
+  const here = recordsHere(root);
+  const waits = waitOn(
+    here === undefined
+      ? undefined
+      : recordsOwed(here.store).find((each) => each.change === id)?.waits,
+  );
+  if (waits !== undefined) return { kind: "records", landed: false, waits };
+  const landed = onMain || landedLine(scopedTable(root, { changes: [id] }), id)?.how === "records";
+  return { kind: "records", landed };
+}
+
+/**
+ * What a records landing's note waits on, as the landing line words it.
+ * @param waits the note's wait
+ * @returns the change or the branch waited on, undefined where none
+ */
+export function waitOn(waits: RecordsWait | undefined): RecordsWaitOn | undefined {
+  if (waits === undefined) return undefined;
+  if (waits.on === "code") return { branch: waits.branch };
+  return { change: recordOfPath(waits.path)?.id ?? waits.path };
 }
 
 /**
@@ -416,12 +502,53 @@ export function landingText(
 ): string | undefined {
   if (id === undefined) return undefined;
   try {
+    const landed = landedText(root, id);
     const state = landingState(root, id, session);
-    return state === undefined ? undefined : landingLine(id, state);
+    const line = state === undefined ? undefined : landingLine(id, state);
+    const lines = [landed, line].filter((each) => each !== undefined);
+    return lines.length === 0 ? undefined : lines.join("\n");
   } catch {
     // A reading git cannot finish names nothing; the fact never stops the turn.
     return undefined;
   }
+}
+
+/** How a landing was found, in the owner's words. */
+const FOUND = {
+  commits: "found by its own commits there",
+  name: "found by its name in the commit's message",
+  tree: "found by a tree equal to its last commit's",
+  patch: "found by a patch equal to one of its commits'",
+  word: "on the owner's word, greenline land",
+  records: "its records alone, at the save that set it done",
+} as const satisfies Record<LandingWay, string>;
+
+/**
+ * A change's landing as its landed line says it (J-253, rulings 11 and 17):
+ * the base, the landed commit and how it was found, a fact; a records
+ * landing names no commit, and says its records landed on the artifacts'
+ * `main` with no code commit (J-282, ruling 2).
+ * @param change the change
+ * @param base the default branch, where the line names none
+ * @param line the landed line
+ * @returns the line, unindented
+ */
+export function landedWords(change: string, base: string, line: BindingLine): string {
+  if (line.how === "records")
+    return `landed: change ${change} made no code commit, so its records landed on the artifacts' main at the save that set it done`;
+  const at = line.commit === null ? "" : ` at ${line.commit.slice(0, 7)}`;
+  return `landed: change ${change} landed on ${line.branch ?? base}${at}, ${FOUND[line.how ?? "commits"]}`;
+}
+
+/**
+ * The landed line of a change, read from the index with no git process.
+ * @param root the repository root
+ * @param id the change
+ * @returns the line, or undefined where the change has not landed
+ */
+function landedText(root: string, id: string): string | undefined {
+  const line = landedLine(scopedTable(root, { changes: [id] }), id);
+  return line === undefined ? undefined : landedWords(id, defaultBranch(root) ?? "main", line);
 }
 
 /**
@@ -438,5 +565,22 @@ export function heldLandingText(
   open: string | undefined,
   session: string | null,
 ): string | undefined {
-  return landingText(root, open ?? sessionChange(root, session), session);
+  return landingText(root, heldLandingChange(root, open, session), session);
+}
+
+/**
+ * The change whose landing the mirror and the status print (J-202 S1): the
+ * open change where one is, else the change the session last named by
+ * writing its record.
+ * @param root the repository root
+ * @param open the open change, undefined where none is
+ * @param session the harness's session id, null for the session whose turn started last
+ * @returns the change, undefined where none is held
+ */
+export function heldLandingChange(
+  root: string,
+  open: string | undefined,
+  session: string | null,
+): string | undefined {
+  return open ?? sessionChange(root, session);
 }

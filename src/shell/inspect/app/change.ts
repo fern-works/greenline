@@ -1,5 +1,7 @@
 import { h, type ComponentChild } from "preact";
+import { STATE_MEANING } from "./origin.ts";
 import type {
+  BindingView,
   ChangeListEntry,
   ChecksView,
   CodeTargetView,
@@ -26,6 +28,7 @@ import {
   when,
   When,
 } from "./ui.ts";
+import { RECORDS } from "../../../core/store.ts";
 
 /*
  * The change's components: its row in a list, the step strip in its four
@@ -402,7 +405,7 @@ export interface CommitGroup {
 /**
  * The change's commits, the newest first, each commit of code with the
  * commits after it that left its code as it was folded under it: a
- * record-only commit keeps the code's tree, `.greenline/` left out.
+ * record-only commit keeps the code's tree, `.greenline.json` left out.
  * @param targets the change's commits and its working tree
  * @returns the groups, the newest first
  */
@@ -431,6 +434,8 @@ export function CommitRow(props: {
   readonly target: CodeTargetView;
   /** The commits after it on the same code, folded under it. */
   readonly same?: readonly CodeTargetView[];
+  /** Its binding state, its word and the record commit it is tied to (J-256). */
+  readonly binding?: BindingView | undefined;
 }): ComponentChild {
   const target = props.target;
   const same = props.same ?? [];
@@ -460,6 +465,13 @@ export function CommitRow(props: {
           : (target.subject ?? h("span", { class: "unset" }, "subject unknown")),
       ),
       runs.length === 0 ? null : h(StateWord, { word: failed ? "failed" : "passed" }),
+      props.binding?.kind === "commit"
+        ? h(
+            "span",
+            { "data-component": "CommitBinding", title: STATE_MEANING[props.binding.state] },
+            h(StateWord, { word: props.binding.state }),
+          )
+        : null,
       target.date === null ? null : h("span", { class: "meta" }, when(target.date)),
       target.shared ? h(Tag, null, "shared with another change") : null,
     ),
@@ -507,7 +519,11 @@ export function CommitRow(props: {
 }
 
 /** The change's commits, the newest first, the record-only ones folded into the commit whose code they share. */
-export function CommitList(props: { readonly checks: ChecksView }): ComponentChild {
+export function CommitList(props: {
+  readonly checks: ChecksView;
+  /** Each commit's binding state, by its hash, where the commits part was read (J-256). */
+  readonly states?: ReadonlyMap<string, BindingView>;
+}): ComponentChild {
   const checks = props.checks;
   if (checks.commitsUnknown !== null)
     return h(Callout, null, `The change's commits cannot be listed: ${checks.commitsUnknown}.`);
@@ -532,7 +548,13 @@ export function CommitList(props: { readonly checks: ChecksView }): ComponentChi
           h(
             "ul",
             { class: "rows" },
-            groups.map((group) => h(CommitRow, { target: group.code, same: group.same })),
+            groups.map((group) =>
+              h(CommitRow, {
+                target: group.code,
+                same: group.same,
+                binding: group.code.hash === null ? undefined : props.states?.get(group.code.hash),
+              }),
+            ),
           ),
         ),
   );
@@ -744,7 +766,7 @@ export function ChangesEmpty(props: { readonly unavailable: string | null }): Co
         h(
           "p",
           null,
-          "The practice opens a record in .greenline/ledger/ for each change it makes, and each one is listed here.",
+          `The practice opens a record in ${RECORDS.ledger}/ for each change it makes, and each one is listed here.`,
         ),
       )
     : h(PartFailed, { reads: "the ledger's changes", reason: props.unavailable });

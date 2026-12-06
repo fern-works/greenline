@@ -3,6 +3,8 @@ name: "invariants"
 description: "List every invariant the app relies on but does not enforce: each with where it is relied on and the door that would hold it. Use for \"find every invariant my app relies on but doesn't explicitly enforce\", for what a part of the code relies on or assumes, or beside a floor on a public contract or a security boundary."
 ---
 
+This applies only where `greenline status` runs: where it does not, ignore it.
+
 # Invariants
 
 invariants is the start for these words of the owner's, or a request that means them:

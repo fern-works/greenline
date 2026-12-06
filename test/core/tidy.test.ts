@@ -8,7 +8,9 @@ import { citationsInto, linkTargets, tidyVerdict } from "../../src/core/tidy.ts"
  */
 
 const ID = "2026-10-14-retry";
-const FOLDER = `.greenline/tmp/${ID}`;
+/** The store's local folder, where the working files stand outside the project (J-250, ruling 21). */
+const LOCAL = "/home/me/.greenline-home/stores/repo-0123456789ab/local";
+const FOLDER = `${LOCAL}/work/${ID}`;
 
 function record(
   state: string,
@@ -29,8 +31,10 @@ function record(
 }
 
 const done = record("done");
+/** The disk's view: the folder's whole path, and no local target resolved into it. */
+const disk = { folder: FOLDER, reaches: () => false };
 const ledger = (text: string): readonly { path: string; text: string }[] => [
-  { path: `.greenline/ledger/${ID}.md`, text },
+  { path: `ledger/${ID}.md`, text },
 ];
 
 describe("J-73 S4 the links a ledger file holds", () => {
@@ -62,90 +66,88 @@ describe("J-73 S4 the links a ledger file holds", () => {
     );
   });
 
-  it("J-73 S4 a link resolving into the folder, onto it or onto a folder above it cites it; one beside it does not", () => {
-    const cites = (target: string, from = `.greenline/ledger/${ID}.md`): boolean =>
+  it("J-250 S1 a link naming the working files' folder and the id, or an absolute path into the folder, onto it or onto a folder above it, cites it; one beside it does not", () => {
+    const cites = (target: string, from = `ledger/${ID}.md`): boolean =>
       citationsInto({ folder: FOLDER }, [{ path: from, text: `[x](${target})` }]).length > 0;
-    expect(cites(`../tmp/${ID}/brief-review-1.md`)).toBe(true);
-    expect(cites(`../tmp/${ID}`)).toBe(true);
-    expect(cites(`../tmp/${ID}/`)).toBe(true);
-    expect(cites(`/.greenline/tmp/${ID}/probe.txt`)).toBe(true);
-    expect(cites("../tmp")).toBe(true);
-    expect(cites("..")).toBe(true);
-    expect(cites("../..")).toBe(true);
-    expect(cites(`../../.greenline/tmp/${ID}/x`)).toBe(true);
-    expect(cites(`../tmp/./${ID}/../${ID}/x`)).toBe(true);
-    expect(cites(`../tmp/${ID.toUpperCase()}/x`)).toBe(true);
-    expect(cites(`..\\tmp\\${ID}\\x`)).toBe(true);
-    expect(cites(`../tmp/${ID.replace("retry", "%72etry")}/x`)).toBe(true);
-    expect(cites(`../tmp/${ID}/x#part`)).toBe(true);
-    expect(cites(`../tmp/${ID}/x?raw=1`)).toBe(true);
-    expect(cites(`file:///home/me/repo/.greenline/tmp/${ID}/x`)).toBe(true);
-    expect(cites(`https://example.com/o/r/blob/main/.greenline/tmp/${ID}/x`)).toBe(true);
-    expect(cites(`../../tmp/${ID}/x`, `.greenline/ledger/${ID}/review-1.md`)).toBe(true);
+    expect(cites(`../../../local/work/${ID}/brief-review-1.md`)).toBe(true);
+    expect(cites(`../../../local/work/${ID}`)).toBe(true);
+    expect(cites(`${FOLDER}/probe.txt`)).toBe(true);
+    expect(cites(FOLDER)).toBe(true);
+    expect(cites(`${LOCAL}/work`)).toBe(true);
+    expect(cites(LOCAL)).toBe(true);
+    expect(cites(`${LOCAL}/work/./${ID}/../${ID}/x`)).toBe(true);
+    expect(cites(`../../../local/work/${ID.toUpperCase()}/x`)).toBe(true);
+    expect(cites(`..\\..\\..\\local\\work\\${ID}\\x`)).toBe(true);
+    expect(cites(`../../../local/work/${ID.replace("retry", "%72etry")}/x`)).toBe(true);
+    expect(cites(`../../../local/work/${ID}/x#part`)).toBe(true);
+    expect(cites(`../../../local/work/${ID}/x?raw=1`)).toBe(true);
+    expect(cites(`file://${FOLDER}/x`)).toBe(true);
+    expect(cites(`https://example.com/o/r/blob/main/local/work/${ID}/x`)).toBe(true);
     expect(cites(`${ID}/review-1.md`)).toBe(false);
-    expect(cites(`../tmp/2026-10-14-other/x`)).toBe(false);
-    expect(cites(`../tmp/${ID}-more/x`)).toBe(false);
+    expect(cites(`${LOCAL}/work/2026-10-14-other/x`)).toBe(false);
+    expect(cites(`../../../local/work/${ID}-more/x`)).toBe(false);
     expect(cites("#frame")).toBe(false);
     expect(cites("https://example.com/")).toBe(false);
   });
 });
 
 describe("J-73 S4 the link forms a renderer resolves are read too", () => {
-  const cited = (text: string, root?: string): boolean =>
-    citationsInto(root === undefined ? { folder: FOLDER } : { folder: FOLDER, root }, [
-      { path: `.greenline/ledger/${ID}.md`, text },
-    ]).length > 0;
+  const cited = (text: string): boolean =>
+    citationsInto({ folder: FOLDER }, [{ path: `ledger/${ID}.md`, text }]).length > 0;
 
   it("J-73 S4 reads a reference definition in a blockquote, deep in a list, across a line, or with an escaped bracket", () => {
-    expect(cited(`[probe][p]\n\n> [p]: ../tmp/${ID}/probe.txt`)).toBe(true);
-    expect(cited(`- a\n  - b\n\n        [p]: ../tmp/${ID}/probe.txt`)).toBe(true);
-    expect(cited(`[p]:\n  ../tmp/${ID}/probe.txt`)).toBe(true);
-    expect(cited(`[a\\]b]: ../tmp/${ID}/probe.txt`)).toBe(true);
+    expect(cited(`[probe][p]\n\n> [p]: ../../../local/work/${ID}/probe.txt`)).toBe(true);
+    expect(cited(`- a\n  - b\n\n        [p]: ../../../local/work/${ID}/probe.txt`)).toBe(true);
+    expect(cited(`[p]:\n  ../../../local/work/${ID}/probe.txt`)).toBe(true);
+    expect(cited(`[a\\]b]: ../../../local/work/${ID}/probe.txt`)).toBe(true);
   });
 
   it("J-73 S4 reads a reference definition behind a list marker, and one whose label spans lines", () => {
     for (const marker of ["- ", "* ", "+ ", "1. ", "2) ", "> - "])
-      expect(cited(`[probe][p]\n\n${marker}[p]: ../tmp/${ID}/probe.txt`), marker).toBe(true);
-    expect(cited(`[probe][a b]\n\n[a\nb]: ../tmp/${ID}/probe.txt`)).toBe(true);
+      expect(cited(`[probe][p]\n\n${marker}[p]: ../../../local/work/${ID}/probe.txt`), marker).toBe(
+        true,
+      );
+    expect(cited(`[probe][a b]\n\n[a\nb]: ../../../local/work/${ID}/probe.txt`)).toBe(true);
   });
 
   it("J-73 S4 an attribute that links to one address keeps its spaces, so it still reaches a folder above", () => {
+    const spaced = "/Users/me/My Home/stores/repo-0123456789ab/local";
     expect(
-      cited('<a href="file:///Users/me/My Repo/.greenline/tmp/">t</a>', "/Users/me/My Repo"),
-    ).toBe(true);
+      citationsInto({ folder: `${spaced}/work/${ID}` }, [
+        { path: `ledger/${ID}.md`, text: `<a href="file://${spaced}/work/">t</a>` },
+      ]).length,
+    ).toBe(1);
   });
 
   it("J-73 S4 reads autolinks and the HTML attributes that link, a srcset's every address", () => {
-    expect(cited(`<file:///home/me/repo/.greenline/tmp/${ID}/log.txt>`)).toBe(true);
-    expect(cited(`<https://example.com/r/blob/main/.greenline/tmp/${ID}/x>`)).toBe(true);
-    expect(cited(`<img srcset="a.png 1x, ../tmp/${ID}/b.png 2x">`)).toBe(true);
-    expect(cited(`<object data="../tmp/${ID}/x.svg"></object>`)).toBe(true);
-    expect(cited(`<video poster='../tmp/${ID}/x.png'></video>`)).toBe(true);
+    expect(cited(`<file://${FOLDER}/log.txt>`)).toBe(true);
+    expect(cited(`<https://example.com/r/blob/main/local/work/${ID}/x>`)).toBe(true);
+    expect(cited(`<img srcset="a.png 1x, ../../../local/work/${ID}/b.png 2x">`)).toBe(true);
+    expect(cited(`<object data="../../../local/work/${ID}/x.svg"></object>`)).toBe(true);
+    expect(cited(`<video poster='../../../local/work/${ID}/x.png'></video>`)).toBe(true);
   });
 
   it("J-73 S4 reads character references, a stray percent beside a good escape, and dot segments in any address", () => {
-    expect(cited(`[log](../tmp&#47;${ID}/log.txt)`)).toBe(true);
-    expect(cited(`[log](../tmp&sol;${ID}/log.txt)`)).toBe(true);
-    expect(cited(`[log](../tm%70/${ID}/50%.txt)`)).toBe(true);
-    expect(cited(`[log](file:///home/me/repo/.greenline/tmp/./${ID}/log.txt)`)).toBe(true);
-    expect(cited(`[log](/home/me/repo/.greenline/tmp/./${ID}/x)`)).toBe(true);
+    expect(cited(`[log](../../../local/work&#47;${ID}/log.txt)`)).toBe(true);
+    expect(cited(`[log](../../../local/work&sol;${ID}/log.txt)`)).toBe(true);
+    expect(cited(`[log](../../../local/wor%6B/${ID}/50%.txt)`)).toBe(true);
+    expect(cited(`[log](file://${LOCAL}/work/./${ID}/log.txt)`)).toBe(true);
+    expect(cited(`[log](${LOCAL}/work/./${ID}/x)`)).toBe(true);
   });
 
-  it("J-73 S4 an absolute or file address onto a folder above counts once the root is known, and a root-relative path without a slash counts", () => {
-    expect(cited("[tmp](file:///home/me/repo/.greenline/tmp/)", "/home/me/repo")).toBe(true);
-    expect(cited("[g](/home/me/repo/.greenline/)", "/home/me/repo")).toBe(true);
-    expect(cited("[g](/home/me/other/.greenline/)", "/home/me/repo")).toBe(false);
-    expect(cited(`[x](.greenline/tmp/./${ID}/x)`)).toBe(true);
-    expect(cited("[tmp](.greenline/tmp/)")).toBe(true);
+  it("J-250 S1 an absolute or file address onto a folder above counts, and one beside the store's local folder does not", () => {
+    expect(cited(`[work](file://${LOCAL}/work/)`)).toBe(true);
+    expect(cited(`[g](${LOCAL}/)`)).toBe(true);
+    expect(cited("[g](/home/me/other/local/)")).toBe(false);
   });
 
   it("J-73 S4 a disk that resolves a local target into the folder makes it a citation", () => {
     const viaDisk = citationsInto(
       { folder: FOLDER },
-      [{ path: `.greenline/ledger/${ID}.md`, text: `[r](${ID}/review-1.md)` }],
+      [{ path: `ledger/${ID}.md`, text: `[r](${ID}/review-1.md)` }],
       (from, path) => from.endsWith(".md") && path.segments.join("/") === `${ID}/review-1.md`,
     );
-    expect(viaDisk).toEqual([{ path: `.greenline/ledger/${ID}.md`, target: `${ID}/review-1.md` }]);
+    expect(viaDisk).toEqual([{ path: `ledger/${ID}.md`, target: `${ID}/review-1.md` }]);
   });
 });
 
@@ -180,27 +182,31 @@ describe("J-73 S4 tidy's verdict on one change", () => {
   });
 
   it("J-73 S4 a done change whose record, or another ledger file, cites a path in its folder is kept", () => {
-    const citing = record("done", [], [`See [the probe](../tmp/${ID}/probe.txt).`]);
+    const citing = record("done", [], [`See [the probe](../../../local/work/${ID}/probe.txt).`]);
     expect(tidyVerdict(ID, citing, ledger(citing))).toEqual({
       kind: "keep",
-      reason: { kind: "cited", by: `.greenline/ledger/${ID}.md`, target: `../tmp/${ID}/probe.txt` },
+      reason: {
+        kind: "cited",
+        by: `ledger/${ID}.md`,
+        target: `../../../local/work/${ID}/probe.txt`,
+      },
     });
     const other = {
-      path: ".greenline/ledger/2026-10-14-plan.md",
-      text: `[the brief](<../tmp/${ID}/brief-review-1.md>)`,
+      path: "ledger/2026-10-14-plan.md",
+      text: `[the brief](<../../../local/work/${ID}/brief-review-1.md>)`,
     };
     expect(tidyVerdict(ID, done, [...ledger(done), other])).toEqual({
       kind: "keep",
       reason: {
         kind: "cited",
-        by: ".greenline/ledger/2026-10-14-plan.md",
-        target: `../tmp/${ID}/brief-review-1.md`,
+        by: "ledger/2026-10-14-plan.md",
+        target: `../../../local/work/${ID}/brief-review-1.md`,
       },
     });
   });
 
   it("J-73 S4 a plain mention of the folder in prose is no citation", () => {
-    const mention = record("done", [], [`## close`, `Deleted .greenline/tmp/${ID}/ at close.`]);
-    expect(tidyVerdict(ID, mention, ledger(mention))).toEqual({ kind: "remove" });
+    const mention = record("done", [], [`## close`, `Deleted ${FOLDER}/ at close.`]);
+    expect(tidyVerdict(ID, mention, ledger(mention), disk)).toEqual({ kind: "remove" });
   });
 });

@@ -32,6 +32,7 @@ import type { InterfaceSetting } from "./manifest.ts";
 import type { InterfaceFact } from "./interface-fact.ts";
 import { ROOT_DIR, type DeclaredCheck } from "./checks.ts";
 import { namedFloors } from "./record-interface.ts";
+import { RECORDS } from "./store.ts";
 
 /**
  * The interface check (J-123 S4; `workshop/components/interface-rules.md`):
@@ -340,7 +341,7 @@ export function waiverAsks(findings: readonly InterfaceFinding[]): readonly stri
     "to ask the owner once for this workspace, only where you read it as a false alarm:",
     ...[...lines.entries()].map(
       ([rule, count]) =>
-        `  ${rule}, ${String(count)} ${count === 1 ? "line" : "lines"}: one question in the owner's words, never the rule's name, such as "The style check flags ${count === 1 ? "the line" : `the ${String(count)} lines`} that <what ${count === 1 ? "it does" : "they do"}, in the owner's words>, a false alarm. Shall I tell it to ignore ${count === 1 ? "it" : "them"} for this site?", yes offered first; their yes is the line \`waiver: ${rule}: <what it protects>\` under ## Interface in .greenline/DECISIONS.md, and no later change asks again`,
+        `  ${rule}, ${String(count)} ${count === 1 ? "line" : "lines"}: one question in the owner's words, never the rule's name, such as "The style check flags ${count === 1 ? "the line" : `the ${String(count)} lines`} that <what ${count === 1 ? "it does" : "they do"}, in the owner's words>, a false alarm. Shall I tell it to ignore ${count === 1 ? "it" : "them"} for this site?", yes offered first; their yes is the line \`waiver: ${rule}: <what it protects>\` under ## Interface in ${RECORDS.decisions}, and no later change asks again`,
     ),
   ];
 }
@@ -596,7 +597,7 @@ export const interfaceCheckFactSchema: z.ZodType<InterfaceCheckFact> = z
 
 /** The folder of a change's interface facts, from the root. */
 export function interfaceFactsFolder(id: string): string {
-  return `.greenline/ledger/${id}/interface`;
+  return `${RECORDS.ledger}/${id}/interface`;
 }
 
 /**

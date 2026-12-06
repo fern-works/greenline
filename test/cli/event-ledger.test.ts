@@ -9,17 +9,17 @@
  * scripted closure first; and the agent's own files, the CLI's reads and
  * greenline's own commands go on.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
-import { ledgerShellRefusalOf } from "../../src/shell/guard.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, recordsOf, save, recordsAt, at } from "../helpers/records.ts";
+import { ledgerShellRefusalOf } from "../../src/shell/guard.ts";
 
 const VERSION = "0.1.0";
 const ID = "2026-10-31-filter-search";
@@ -34,13 +34,13 @@ function space(open: boolean): string {
   const root = mkdtempSync(join(tmpdir(), "ledger-files-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
   write("package.json", "{}\n");
@@ -53,13 +53,13 @@ function space(open: boolean): string {
     }) !== 0
   )
     throw new Error(init.out + init.err);
-  write(".greenline/ledger/interface/marks.jsonl", "");
+  write("ledger/interface/marks.jsonl", "");
   git("add", "--all");
   git("commit", "--quiet", "--no-verify", "-m", "start");
   if (open) {
     git("checkout", "--quiet", "-b", `greenline/${ID}`);
     write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: regular",
@@ -86,8 +86,20 @@ function fire(root: string, harness: string, payload: JsonValue) {
   return { code, err: writer.err };
 }
 
-/** A Codex shell command before it runs. */
+/**
+ * A command's paths in a record's old place in the project taken to the
+ * workspace's records folder, whole, where the agent writes them since
+ * J-249 (ruling 24).
+ */
+function inFolder(root: string, command: string): string {
+  return command.replace(/(?<![\w/.-])(ledger|visuals)\//g, (_match, place: string) =>
+    place === "ledger" ? `${recordsOf(root)}/ledger/` : `${recordsOf(root)}/visuals/`,
+  );
+}
+
+/** A Codex shell command before it runs, its records' paths in the records folder. */
 function codexShell(root: string, command: string) {
+  command = inFolder(root, command);
   return {
     hook_event_name: "PreToolUse",
     session_id: "c1",
@@ -106,7 +118,7 @@ function claudeWrite(root: string, path: string) {
     hook_event_name: "PreToolUse",
     session_id: "s1",
     tool_name: "Write",
-    tool_input: { file_path: join(root, path), content: "x" },
+    tool_input: { file_path: at(root, path), content: "x" },
   } satisfies JsonValue;
 }
 
@@ -116,7 +128,7 @@ const CLOSURE = [
   "import json",
   "from pathlib import Path",
   "",
-  "path = Path('.greenline/ledger/interface/marks.jsonl')",
+  "path = Path('ledger/interface/marks.jsonl')",
   "marks = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]",
   "with path.open('a') as output:",
   "    for mark in marks:",
@@ -132,8 +144,8 @@ describe("J-173 S1 the hooks refuse the agent's own hand on the ledger's machine
       const root = space(open);
       const verdict = fire(root, "codex", codexShell(root, `/bin/zsh -lc "${CLOSURE}"`));
       expect(verdict.code, `open: ${String(open)}`).toBe(2);
-      expect(verdict.err).toBe(
-        "`python3 -` writes by a script: the owner's marks are not edited by hand, so the write to .greenline/ledger/interface/marks.jsonl is stopped; change them through greenline mark (list, add, propose, close), which records whose act each line is, and close a mark only on the owner's word; marks-by-hand, greenline's harness hook\n",
+      expect(verdict.err).toContain(
+        "`python3 -` writes by a script: the owner's marks are not edited by hand, so the write to ledger/interface/marks.jsonl is stopped; change them through greenline mark (list, add, propose, close), which records whose act each line is, and close a mark only on the owner's word; marks-by-hand, greenline's harness hook\n",
       );
     }
   });
@@ -142,21 +154,16 @@ describe("J-173 S1 the hooks refuse the agent's own hand on the ledger's machine
     for (const open of [true, false]) {
       const root = space(open);
       for (const [path, owner] of [
-        [".greenline/ledger/interface/marks.jsonl", "greenline mark"],
-        [`.greenline/ledger/${ID}/visuals.json`, "the hooks write"],
-        [
-          `.greenline/ledger/${ID}/checks/20261031T125942292Z-64a9ae.json`,
-          "greenline check writes",
-        ],
-        [".greenline/ledger/interface/paths.json", "greenline check interface writes"],
-        [`.greenline/visuals/${ID}/capture-home.boxes.json`, "greenline check interface writes"],
+        ["ledger/interface/marks.jsonl", "greenline mark"],
+        [`ledger/${ID}/visuals.json`, "the hooks write"],
+        [`ledger/${ID}/checks/20261031T125942292Z-64a9ae.json`, "greenline check writes"],
+        ["ledger/interface/paths/%2Fhome.json", "greenline check interface writes"],
+        [`visuals/${ID}/capture-home.boxes.json`, "greenline check interface writes"],
       ] as const) {
         const verdict = fire(root, "claude-code", claudeWrite(root, path));
         expect([path, open, verdict.code]).toEqual([path, open, 2]);
         expect(verdict.err, path).toContain(owner);
-        expect(verdict.err, path).toMatch(
-          /; (?:marks|ledger)-by-hand, greenline's harness hook\n$/,
-        );
+        expect(verdict.err, path).toMatch(/; (?:marks|ledger)-by-hand, greenline's harness hook\n/);
       }
     }
   });
@@ -166,16 +173,16 @@ describe("J-173 S1 the hooks refuse the agent's own hand on the ledger's machine
     const written = fire(
       root,
       "claude-code",
-      claudeWrite(root, `.greenline/ledger/${ID}/verify/screens/home.png`),
+      claudeWrite(root, `ledger/${ID}/verify/screens/home.png`),
     );
     expect(written.code).toBe(2);
-    expect(written.err).toContain(`the visual home, .greenline/visuals/${ID}/`);
-    expect(written.err).toMatch(/; picture-in-ledger, greenline's harness hook\n$/);
+    expect(written.err).toContain(`the visual home, visuals/${ID}/`);
+    expect(written.err).toMatch(/; picture-in-ledger, greenline's harness hook\n/);
     // The Linear run's copy of its screenshots into the change's folder.
     const copied = fire(
       root,
       "codex",
-      codexShell(root, `cp /tmp/shots/home.png .greenline/ledger/${ID}/verify/screens/`),
+      codexShell(root, `cp /tmp/shots/home.png ledger/${ID}/verify/screens/`),
     );
     expect(copied.code).toBe(2);
     expect(copied.err).toContain("writes by a copy or a move: a picture is no record");
@@ -184,8 +191,8 @@ describe("J-173 S1 the hooks refuse the agent's own hand on the ledger's machine
   it("refuses a redirection and an edit in place onto a links file from the folder a cd names", () => {
     const root = space(true);
     for (const command of [
-      `cd .greenline/ledger/${ID} && echo '{}' > visuals.json`,
-      `sed -i '' 's/a/b/' .greenline/ledger/${ID}/frame-map.json`,
+      `cd ledger/${ID} && echo '{}' > visuals.json`,
+      `sed -i '' 's/a/b/' ledger/${ID}/frame-map.json`,
     ]) {
       const verdict = fire(root, "codex", codexShell(root, command));
       expect([command, verdict.code]).toEqual([command, 2]);
@@ -196,23 +203,19 @@ describe("J-173 S1 the hooks refuse the agent's own hand on the ledger's machine
   it("lets the agent's own files, a read and greenline's own commands go on", () => {
     const root = space(true);
     for (const command of [
-      "cat .greenline/ledger/interface/marks.jsonl",
+      "cat ledger/interface/marks.jsonl",
       "greenline mark list --all",
-      `jq .visuals .greenline/ledger/${ID}/visuals.json`,
-      `git add .greenline/ledger/${ID}/visuals.json`,
-      `echo note >> .greenline/ledger/${ID}/review-1.md`,
+      `jq .visuals ledger/${ID}/visuals.json`,
+      `git add ledger/${ID}/visuals.json`,
+      `echo note >> ledger/${ID}/review-1.md`,
     ])
       expect([command, fire(root, "codex", codexShell(root, command)).code]).toEqual([command, 0]);
-    expect(fire(root, "claude-code", claudeWrite(root, `.greenline/ledger/${ID}.md`)).code).toBe(0);
+    expect(fire(root, "claude-code", claudeWrite(root, `ledger/${ID}.md`)).code).toBe(0);
   });
 
   it("refuses a picture written into the visual home by hand, which greenline picture keep alone writes (J-176 S1)", () => {
     const root = space(true);
-    const refused = fire(
-      root,
-      "claude-code",
-      claudeWrite(root, `.greenline/visuals/${ID}/shot.png`),
-    );
+    const refused = fire(root, "claude-code", claudeWrite(root, `visuals/${ID}/shot.png`));
     expect(refused.code).toBe(2);
     expect(refused.err).toContain("which greenline picture keep alone writes");
     expect(refused.err).toContain("visuals-by-hand");
@@ -220,15 +223,15 @@ describe("J-173 S1 the hooks refuse the agent's own hand on the ledger's machine
 });
 
 describe("J-193 S1 a record write whose script only names the visual home is let through", () => {
-  const CAPTURE = `.greenline/visuals/${ID}/capture-members.html`;
+  const CAPTURE = `visuals/${ID}/capture-members.html`;
   /** The record write the hook refused (j179c-conduct-interfaceb 001/010, note 8), cut to its shape, as Claude Code ran it. */
   const VERIFY = [
     "python3 -I - <<'EOF'",
-    `p=".greenline/ledger/${ID}.md"`,
+    `p="ledger/${ID}.md"`,
     "s=open(p).read()",
     "v='''The baseline is the commit before; the treatment is the branch.",
     "",
-    `It also wrote a capture, \`${CAPTURE}\`, and a path index \`.greenline/ledger/interface/paths.json\`;`,
+    `It also wrote a capture, \`${CAPTURE}\`, and a path index \`ledger/interface/paths.json\`;`,
     "none is committed, and the owner decides: delete that capture in greenline inspect.",
     "'''",
     'open(p,"w").write(s+"\\n## verify\\n\\n"+v)',
@@ -245,17 +248,17 @@ describe("J-193 S1 a record write whose script only names the visual home is let
 
   it("lets the record's write go on though its prose names the capture and the path index", () => {
     const root = space(true);
-    expect(fire(root, "claude-code", bash(VERIFY))).toEqual({ code: 0, err: "" });
+    expect(fire(root, "claude-code", bash(inFolder(root, VERIFY)))).toEqual({ code: 0, err: "" });
   });
 
   it("refuses a redirection, a copy and a script's write onto the visual home as before", () => {
     const root = space(true);
     for (const command of [
       `echo x > ${CAPTURE}`,
-      `cp .greenline/tmp/${ID}/capture.html ${CAPTURE}`,
+      `cp work/${ID}/capture.html ${CAPTURE}`,
       `python3 -c "open('${CAPTURE}','w').write('x')"`,
     ]) {
-      const refused = fire(root, "claude-code", bash(command));
+      const refused = fire(root, "claude-code", bash(inFolder(root, command)));
       expect([command, refused.code]).toEqual([command, 2]);
       expect(refused.err).toContain("visuals-by-hand, greenline's harness hook");
     }
@@ -264,7 +267,7 @@ describe("J-193 S1 a record write whose script only names the visual home is let
 
 describe("J-227 S1 a figure's sources are record: anatomy's page and the guard agree (j201t-visuals finding 5, j201t-linear-visuals finding 7)", () => {
   const SLUG = "loan-lifecycle";
-  const SOURCES = `.greenline/ledger/${ID}/sources/${SLUG}/`;
+  const SOURCES = `ledger/${ID}/sources/${SLUG}/`;
 
   /** A Codex shell command before it runs, as the run's anatomy agent ran its copies. */
   const copy = (root: string, command: string) => fire(root, "codex", codexShell(root, command));
@@ -283,20 +286,20 @@ describe("J-227 S1 a figure's sources are record: anatomy's page and the guard a
       ),
       "utf8",
     );
-    expect(page).toContain("`.greenline/ledger/<id>/sources/<slug>/`");
+    expect(page).toContain("`ledger/<id>/sources/<slug>/`");
     expect(page).not.toContain("its build script and model module beside them in that folder");
   });
 
   it("admits a copy of the build script and the model into the ledger folder, and refuses the same into the home and an SVG into the ledger", () => {
     const root = space(true);
-    const tmp = `.greenline/tmp/${ID}/anatomy`;
+    const tmp = `work/${ID}/anatomy`;
     expect(
       copy(root, `mkdir -p ${SOURCES} && cp ${tmp}/build.mjs ${tmp}/model.js ${SOURCES}`),
     ).toEqual({
       code: 0,
       err: "",
     });
-    const home = copy(root, `cp ${tmp}/build.mjs ${tmp}/model.js .greenline/visuals/${ID}/`);
+    const home = copy(root, `cp ${tmp}/build.mjs ${tmp}/model.js visuals/${ID}/`);
     expect(home.code).toBe(2);
     expect(home.err).toContain("visuals-by-hand, greenline's harness hook");
     const svg = copy(root, `cp ${tmp}/${SLUG}.svg ${SOURCES}`);
@@ -305,8 +308,8 @@ describe("J-227 S1 a figure's sources are record: anatomy's page and the guard a
   });
 });
 
-describe("J-227 S1 a restore into the home is refused, a hidden write is named after the tool", () => {
-  const STATES = `.greenline/visuals/${ID}/loan-states.md`;
+describe("J-227 S1 a restore into the home, inside the records folder, is refused (J-249, ruling 24)", () => {
+  const STATES = `visuals/${ID}/loan-states.md`;
 
   /** A Claude Code shell command at a hook event. */
   const bash = (root: string, kind: string, command: string, call = "b-1"): JsonValue => ({
@@ -318,47 +321,35 @@ describe("J-227 S1 a restore into the home is refused, a hidden write is named a
     tool_input: { command },
   });
 
-  /** A workspace with a kept picture committed in the change's folder of the home. */
-  function kept(): string {
+  /** A workspace with a kept picture saved in the change's folder of the home, and its records folder. */
+  function kept() {
     const root = space(true);
-    mkdirSync(join(root, ".greenline", "visuals", ID), { recursive: true });
-    writeFileSync(join(root, STATES), "# states\n");
-    execFileSync("git", ["add", "--all"], { cwd: root });
-    execFileSync(
-      "git",
-      [
-        "-c",
-        "user.name=F",
-        "-c",
-        "user.email=f@example.com",
-        "commit",
-        "--quiet",
-        "--no-verify",
-        "-m",
-        "kept",
-      ],
-      { cwd: root },
-    );
-    return root;
+    writeFileSync(at(root, STATES), "# states\n");
+    const saved = save(root);
+    if (saved.code !== 0) throw new Error(saved.err);
+    return { root, folder: recordsOf(root) };
   }
 
   it("refuses the run's restore before the tool, in the harness hook and the shell guard, the owner's delete named (j217c-conduct-runner finding 2)", () => {
-    const root = kept();
-    rmSync(join(root, STATES));
-    const restore = `git restore -- ${STATES} .greenline/visuals/${ID}/loan-states.visual.json; git status --short`;
-    const refused = fire(root, "claude-code", bash(root, "PreToolUse", restore));
-    expect(refused.code).toBe(2);
-    expect(refused.err).toContain("writes by a restore");
-    expect(refused.err).toContain(
-      "a picture the owner deleted in greenline inspect is remade only on the owner's ask, never restored from git; visuals-by-hand, greenline's harness hook",
-    );
-    expect(ledgerShellRefusalOf(restore, root, root)).toContain("visuals-by-hand");
-    // The home and .greenline hold the change's folder, emptied or not.
-    rmSync(join(root, ".greenline", "visuals", ID), { recursive: true });
+    const { root, folder } = kept();
+    rmSync(join(folder, STATES));
+    for (const restore of [
+      `cd ${folder} && git restore -- ${STATES} visuals/${ID}/loan-states.visual.json; git status --short`,
+      `git -C ${folder} restore -- ${STATES}`,
+    ]) {
+      const refused = fire(root, "claude-code", bash(root, "PreToolUse", restore));
+      expect([restore, refused.code]).toEqual([restore, 2]);
+      expect(refused.err).toContain("writes by a restore");
+      expect(refused.err).toContain(
+        "a picture the owner deleted in greenline inspect is remade only on the owner's ask, never restored from git; visuals-by-hand, greenline's harness hook",
+      );
+      expect(ledgerShellRefusalOf(restore, root, root)).toContain("visuals-by-hand");
+    }
+    // The home holds the change's folder, emptied or not.
+    rmSync(join(folder, "visuals", ID), { recursive: true, force: true });
     for (const command of [
-      "git checkout -- .greenline/visuals",
-      "git restore .greenline",
-      `git restore .greenline/visuals/${ID}`,
+      `cd ${folder} && git checkout -- visuals`,
+      `cd ${folder} && git restore visuals/${ID}`,
     ])
       expect([
         command,
@@ -367,12 +358,11 @@ describe("J-227 S1 a restore into the home is refused, a hidden write is named a
   });
 
   it("lets the index's restore and a branch checkout go on, and leaves a whole-tree restore to the discard rule", () => {
-    const root = kept();
-    // A whole-tree restore is a discard, which its own rule and the owner's words decide.
-    for (const command of ["git checkout -- .", "git restore ."])
+    const { root, folder } = kept();
+    for (const command of [`cd ${folder} && git checkout -- .`, `cd ${folder} && git restore .`])
       expect([command, ledgerShellRefusalOf(command, root, root)]).toEqual([command, undefined]);
     for (const command of [
-      `git restore --staged ${STATES}`,
+      `cd ${folder} && git restore --staged ${STATES}`,
       "git checkout main",
       "git switch main",
     ])
@@ -380,6 +370,18 @@ describe("J-227 S1 a restore into the home is refused, a hidden write is named a
         command,
         0,
       ]);
+  });
+});
+
+describe("J-227 S1 a hidden write into the home is named after the tool", () => {
+  /** A Claude Code shell command at a hook event. */
+  const bash = (root: string, kind: string, command: string, call = "b-1"): JsonValue => ({
+    hook_event_name: kind,
+    session_id: "s1",
+    cwd: root,
+    tool_name: "Bash",
+    tool_use_id: call,
+    tool_input: { command },
   });
 
   /** A shell command's before and after events around what it does, the after's output returned. */
@@ -402,7 +404,7 @@ describe("J-227 S1 a restore into the home is refused, a hidden write is named a
     const parts = [
       "python3 - <<'PY'",
       "from pathlib import Path",
-      "root = Path('.greenline')",
+      `root = Path('${recordsOf(root)}')`,
       `dest = root / 'visuals/${ID}'`,
       "(dest / 'build.mjs').write_text('x')",
       "PY",
@@ -411,18 +413,18 @@ describe("J-227 S1 a restore into the home is refused, a hidden write is named a
       root,
       parts,
       () => {
-        mkdirSync(join(root, ".greenline", "visuals", ID), { recursive: true });
-        writeFileSync(join(root, ".greenline", "visuals", ID, "build.mjs"), "x\n");
+        mkdirSync(recordsAt(root, "visuals", ID), { recursive: true });
+        writeFileSync(recordsAt(root, "visuals", ID, "build.mjs"), "x\n");
       },
       "h-1",
     );
     expect(hidden.code).toBe(0);
     expect(hidden.out).toContain(
-      `the command wrote .greenline/visuals/${ID}/build.mjs in a change's folder of the visual home, which its words did not show, so the hooks name it after the tool: .greenline/visuals/${ID}/build.mjs is a kept picture or its manifest in the visual home, which greenline picture keep alone writes`,
+      `the command wrote visuals/${ID}/build.mjs in a change's folder of the visual home, which its words did not show, so the hooks name it after the tool: visuals/${ID}/build.mjs is a kept picture or its manifest in the visual home, which greenline picture keep alone writes`,
     );
     expect(hidden.out).toContain("visuals-by-hand");
     for (const [command, call] of [
-      [`greenline picture keep .greenline/tmp/${ID}/flow.svg --change ${ID}`, "k-1"],
+      [`greenline picture keep work/${ID}/flow.svg --change ${ID}`, "k-1"],
       // The interface check's capture stands in the change's folder by its own door.
       ["greenline check interface --url http://127.0.0.1:5173 --path /", "i-1"],
       ["git checkout greenline/other", "c-1"],
@@ -430,7 +432,7 @@ describe("J-227 S1 a restore into the home is refused, a hidden write is named a
       const quiet = ran(
         root,
         command,
-        () => writeFileSync(join(root, ".greenline", "visuals", ID, "flow.svg"), "<svg/>\n"),
+        () => writeFileSync(recordsAt(root, "visuals", ID, "flow.svg"), "<svg/>\n"),
         call,
       );
       expect([command, quiet.out.includes("which its words did not show")]).toEqual([

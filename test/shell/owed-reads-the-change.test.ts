@@ -1,17 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { owedSkills, plannedTest, type OwedContext } from "../../src/core/habits-owed.ts";
-import {
-  HOOKS_ON,
-  MANIFEST_SCHEMA_VERSION,
-  NO_PROCEED,
-  type Manifest,
-} from "../../src/core/manifest.ts";
+import { HOOKS_ON, SETTINGS_FORMAT, NO_PROCEED, type Manifest } from "../../src/core/manifest.ts";
 import { owedAtDone, owedNow, proposalLines } from "../../src/shell/habits-owed.ts";
 import { compileInstallation } from "../../src/shell/installation.ts";
+import { gitWorkspace, recordsAt, at } from "../helpers/records.ts";
 
 /**
  * The owes line reads what the change owes (J-225 S1, part A): the research
@@ -31,7 +25,7 @@ const triggers = installation.triggers;
 if (triggers === undefined) throw new Error("no triggers");
 
 const MANIFEST: Manifest = {
-  schemaVersion: MANIFEST_SCHEMA_VERSION,
+  format: SETTINGS_FORMAT,
   targets: ["claude-code"],
   skills: { exclude: [], include: [] },
   connectors: {},
@@ -114,15 +108,14 @@ afterEach(() => {
 
 /** A workspace holding one record, a git repository where files are touched. */
 function workspace(id: string, record: string, touched: readonly string[] = []): string {
-  const root = mkdtempSync(join(tmpdir(), "greenline-owed-reads-"));
+  const root = gitWorkspace("greenline-owed-reads-");
   roots.push(root);
-  mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
-  writeFileSync(join(root, ".greenline", "ledger", `${id}.md`), record);
+  mkdirSync(recordsAt(root, "ledger"), { recursive: true });
+  writeFileSync(recordsAt(root, "ledger", `${id}.md`), record);
   if (touched.length > 0) {
-    execFileSync("git", ["-c", "init.defaultBranch=main", "init", "--quiet"], { cwd: root });
     for (const path of touched) {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), "touched\n");
+      writeFileSync(at(root, path), "touched\n");
     }
   }
   return root;
@@ -162,7 +155,7 @@ function diagramRecord(next: string): string {
     "",
     "## plan",
     "",
-    "Skills followed: `diagram-design`, `show-me`. Acceptance, each a condition that can fail: the kept file is one SVG under `.greenline/visuals/2026-11-10-find-by-year-diagram/` with its manifest and no outside address; it draws at most twelve nodes with the code's own names; every decision in `findByYear` appears; it marks `src/shelf.js`, `test/shelf.test.js`, `README.md` and `docs/decisions.md` (D4) as the files the change touched. Check: `greenline picture keep` accepts it, and I read the SVG against `src/shelf.js` lines 20 to 28.",
+    "Skills followed: `diagram-design`, `show-me`. Acceptance, each a condition that can fail: the kept file is one SVG under `visuals/2026-11-10-find-by-year-diagram/` with its manifest and no outside address; it draws at most twelve nodes with the code's own names; every decision in `findByYear` appears; it marks `src/shelf.js`, `test/shelf.test.js`, `README.md` and `docs/decisions.md` (D4) as the files the change touched. Check: `greenline picture keep` accepts it, and I read the SVG against `src/shelf.js` lines 20 to 28.",
     "",
     "## anticipate",
     "",

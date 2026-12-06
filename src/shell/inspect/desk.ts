@@ -28,6 +28,7 @@ import { readChanges } from "./ledger.ts";
 import { checkStandingOf, statusDiagnostics } from "./readings.ts";
 import { closeChecks, commitWithSubject } from "./desk-facts.ts";
 import { driftReading } from "./visuals.ts";
+import { RECORDS } from "../../core/store.ts";
 
 /*
  * The desk (J-154 S3, on J-156's picked design): the first screen's one
@@ -158,7 +159,7 @@ export function deskDocument(
       closedToday,
       lastCloseAt: lastClose?.closedAt ?? null,
       source: {
-        label: "the change records under .greenline/ledger/ and their commits",
+        label: `the change records under ${RECORDS.ledger}/ and their commits`,
         address: pathOf({ page: "changes" }),
       },
     },

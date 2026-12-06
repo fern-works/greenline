@@ -1,5 +1,4 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
 import { parseJson } from "../core/contract.ts";
 import { DESIGN_PICK_FILE } from "../core/design-pick.ts";
@@ -16,6 +15,7 @@ import { openMarks, readMarksFiles } from "./marks.ts";
 import { recordStep } from "./skill-loads.ts";
 import { readVisualsHome } from "./visuals.ts";
 import { waitingOn } from "./inspect/waiting.ts";
+import { recordsPath, placeOf, localPath } from "./store.ts";
 
 /*
  * The facts table's `View` row the mirror and `greenline status` print
@@ -37,7 +37,7 @@ const LOGGED = z.object({ kind: z.string(), at: z.string() });
 function previousTurnStart(root: string, id: string): string | undefined {
   let text: string;
   try {
-    text = readFileSync(join(root, ".greenline", "tmp", id, "events.jsonl"), "utf8");
+    text = readFileSync(localPath(root, "work", id, "events.jsonl"), "utf8");
   } catch {
     return undefined;
   }
@@ -52,7 +52,7 @@ function previousTurnStart(root: string, id: string): string | undefined {
 function madeAt(root: string, made: string, manifestPath: string): string | undefined {
   if (made.length > 10) return made;
   try {
-    return statSync(join(root, manifestPath)).mtime.toISOString();
+    return statSync(placeOf(root, manifestPath)).mtime.toISOString();
   } catch {
     return undefined;
   }
@@ -128,7 +128,7 @@ function turnFactsOf(
     state: record?.state,
     step,
     touchesInterface,
-    picked: existsSync(join(root, ".greenline", "ledger", change, DESIGN_PICK_FILE)),
+    picked: existsSync(recordsPath(root, "ledger", change, DESIGN_PICK_FILE)),
     frameOpen: frameOpen(root, change),
     // The inspector's own reader, so the View row and the waiting part never disagree.
     waiting:

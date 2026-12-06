@@ -2,9 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isBriefStep } from "../core/brief.ts";
 import { parseRecordForm } from "../core/change.ts";
-import { recordPath } from "../core/git-hooks.ts";
+import { recordFacts, recordPath } from "../core/git-hooks.ts";
 import { skillsHintNotice } from "../core/record-lint.ts";
+import { eventsClosed } from "./hooks.ts";
 import { changeLoads } from "./skill-loads.ts";
+import { localPath, recordsPath, recordsRoot } from "./store.ts";
 
 /**
  * The hooks' facts set beside the record's lines (J-176 S1; the register's
@@ -14,7 +16,12 @@ import { changeLoads } from "./skill-loads.ts";
  * never a refusal, since a harness without hooks has no such fact. Two
  * readings: the record's `skills` line against the loads the hooks noted,
  * and each fresh agent's report against its brief's nonce, which tells the
- * record the agent read the brief where the harness shows no spawn.
+ * record the agent read the brief where the harness shows no spawn. A
+ * report stands in the change's folder of the records folder and its brief
+ * in the change's working folder, where `greenline brief` writes it (J-250,
+ * ruling 13); a done or dropped change whose working folder stands nowhere,
+ * as after its tidy, gets no brief hint, its briefs being working files
+ * (J-276, ruling 2).
  */
 
 /** A brief's nonce, as `greenline brief` writes it in the report's first line it asks for. */
@@ -43,54 +50,82 @@ function textOf(path: string): string | undefined {
 }
 
 /**
+ * The files of a change's folder in the records folder and of its working
+ * folder, where its reports and its briefs stand; none where the working
+ * folder stands nowhere, as after the change's tidy (J-276, ruling 2).
+ */
+interface Folders {
+  readonly reports: string;
+  readonly files: readonly string[];
+  readonly work: string;
+  readonly briefs: readonly string[];
+}
+
+/** A folder's file names, undefined where it does not read. */
+function namesIn(folder: string): readonly string[] | undefined {
+  try {
+    return readdirSync(folder);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The change's two folders and their files, undefined where its reports'
+ * folder does not read, or where its working folder stands nowhere and its
+ * record is done or dropped, as after its tidy (J-276, ruling 2), in the
+ * records folder or on the change's twin as last saved where this
+ * checkout's records are on another (J-289, ruling 5); an open change with
+ * no working folder yet holds no brief.
+ */
+function foldersOf(root: string, id: string): Folders | undefined {
+  const reports = recordsPath(root, "ledger", id);
+  const work = localPath(root, "work", id);
+  const files = namesIn(reports);
+  if (files === undefined) return undefined;
+  const inWork = namesIn(work);
+  if (inWork === undefined) {
+    const state = recordFacts(textOf(join(recordsRoot(root), recordPath(id))) ?? "").state;
+    // The change's twin as last saved decides where this checkout's records are on another twin (J-289, ruling 5).
+    if (state === "done" || state === "dropped" || eventsClosed(root, id)) return undefined;
+  }
+  return { reports, files, work, briefs: (inWork ?? []).filter((file) => BRIEF.test(file)) };
+}
+
+/**
  * The reports in a change's folder that do not cite their brief's nonce:
- * each `<step>-<n>.md` beside a `brief-<step>-<n>.md` whose nonce the
- * report does not carry.
- * @param root the repository root
- * @param id the change
+ * each `<step>-<n>.md` whose `brief-<step>-<n>.md` the working folder holds
+ * and whose nonce the report does not carry.
+ * @param folders the change's folders
  * @returns the reports, by file name
  */
-function uncitedReports(root: string, id: string): readonly string[] {
-  const folder = join(root, ".greenline", "ledger", id);
-  let files: readonly string[];
-  try {
-    files = readdirSync(folder);
-  } catch {
-    return [];
-  }
-  return files.flatMap((file) => {
+function uncitedReports(folders: Folders): readonly string[] {
+  return folders.briefs.flatMap((file) => {
     const brief = BRIEF.exec(file);
     if (brief === null) return [];
-    const nonce = NONCE.exec(textOf(join(folder, file)) ?? "")?.[1];
+    const nonce = NONCE.exec(textOf(join(folders.work, file)) ?? "")?.[1];
     const report = `${brief[1] ?? ""}-${brief[2] ?? ""}.md`;
-    const text = textOf(join(folder, report));
+    if (!folders.files.includes(report)) return [];
+    const text = textOf(join(folders.reports, report));
     return nonce === undefined || text === undefined || text.includes(nonce) ? [] : [report];
   });
 }
 
 /**
  * The reports of a briefed step, design's, anticipate's, review's or
- * verify's, that stand with no brief beside them (J-192 S1): the command
- * writes every such step's brief, so a report with none was started from a
- * brief the builder wrote, or none.
- * @param root the repository root
- * @param id the change
+ * verify's, that stand with no brief in the working folder (J-192 S1): the
+ * command writes every such step's brief, so a report with none was started
+ * from a brief the builder wrote, or none.
+ * @param folders the change's folders
  * @returns the reports, by file name
  */
-function unbriefedReports(root: string, id: string): readonly string[] {
-  const folder = join(root, ".greenline", "ledger", id);
-  let files: readonly string[];
-  try {
-    files = readdirSync(folder);
-  } catch {
-    return [];
-  }
-  return files.filter((file) => {
+function unbriefedReports(folders: Folders): readonly string[] {
+  return folders.files.filter((file) => {
     const report = REPORT.exec(file);
     return (
       report !== null &&
       isBriefStep(report[1] ?? "") &&
-      !files.includes(`brief-${report[1] ?? ""}-${report[2] ?? ""}.md`)
+      !folders.briefs.includes(`brief-${report[1] ?? ""}-${report[2] ?? ""}.md`)
     );
   });
 }
@@ -105,9 +140,11 @@ function unbriefedReports(root: string, id: string): readonly string[] {
  * @returns the notice, or undefined where the report cites its brief's nonce or is no briefed step's
  */
 export function reportNonceNotice(root: string, id: string, report: string): string | undefined {
-  if (uncitedReports(root, id).includes(report))
+  const folders = foldersOf(root, id);
+  if (folders === undefined) return undefined;
+  if (uncitedReports(folders).includes(report))
     return `${report} cites no nonce of its brief, ${UNCITED}`;
-  if (unbriefedReports(root, id).includes(report))
+  if (unbriefedReports(folders).includes(report))
     return `${report} stands with no brief greenline brief wrote, ${UNBRIEFED}`;
   return undefined;
 }
@@ -121,7 +158,7 @@ export function reportNonceNotice(root: string, id: string, report: string): str
  * @returns the line, unindented
  */
 export function recordHintsLine(root: string, id: string): string | undefined {
-  const text = textOf(join(root, recordPath(id)));
+  const text = textOf(join(recordsRoot(root), recordPath(id)));
   if (text === undefined) return undefined;
   const form = parseRecordForm(`${id}.md`, text);
   const loaded = changeLoads(root, id).map((load) => load.skill);
@@ -129,8 +166,9 @@ export function recordHintsLine(root: string, id: string): string | undefined {
     form._tag === "ok" && loaded.length > 0
       ? skillsHintNotice(form.value.skills, loaded)
       : undefined;
-  const uncited = uncitedReports(root, id);
-  const unbriefed = unbriefedReports(root, id);
+  const folders = foldersOf(root, id);
+  const uncited = folders === undefined ? [] : uncitedReports(folders);
+  const unbriefed = folders === undefined ? [] : unbriefedReports(folders);
   const notes = [
     ...(skills === undefined ? [] : [skills]),
     ...(uncited.length === 0

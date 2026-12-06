@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { readChangesOnDisk } from "../../src/shell/changes.ts";
 import {
@@ -12,6 +11,7 @@ import {
   type CodeQuestions,
 } from "../../src/core/status.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
+import { gitWorkspace, recordsAt } from "../helpers/records.ts";
 
 // The ruling P5.4 of the-whole-change: the record's cost and the derived cap
 // count the builder and the fresh agents the line's depths start; an agent a
@@ -30,9 +30,9 @@ afterEach(() => {
 
 /** A careful change that used a research agent at frame, its record on disk with every report it cites. */
 function workspace(state: "open" | "done", agents: number): string {
-  const root = mkdtempSync(join(tmpdir(), "method-agent-"));
+  const root = gitWorkspace("method-agent-");
   roots.push(root);
-  const ledger = join(root, ".greenline", "ledger");
+  const ledger = recordsAt(root, "ledger");
   mkdirSync(join(ledger, ID, "checks"), { recursive: true });
   const record = [
     "---",

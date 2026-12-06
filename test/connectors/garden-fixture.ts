@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import {
   chmodSync,
   existsSync,
@@ -7,7 +8,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { z } from "zod";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { parseGuidanceRequest, type GuidanceRequest } from "../../src/core/guidance-receipts.ts";
@@ -172,10 +172,7 @@ export async function call(
 
 /** The request collection a call wrote. */
 export function stored(workspace: GardenWorkspace, id: string): GuidanceRequest {
-  const parsed = parseGuidanceRequest(
-    read(workspace.root, `.greenline/ledger/receipts/${id}.json`),
-    id,
-  );
+  const parsed = parseGuidanceRequest(read(workspace.root, `ledger/receipts/${id}.json`), id);
   if (parsed._tag === "err") throw parsed.error;
   return parsed.value;
 }

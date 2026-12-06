@@ -15,9 +15,10 @@ import {
 import type { ContractParseFailed } from "../../core/contract.ts";
 import type { Installation } from "../../core/installation.ts";
 import { parseTicketsFile, type TicketsFile } from "../../core/plan-documents.ts";
-import { listChangeRecords, scratchFolder } from "../changes.ts";
-import { findGitRoot } from "../git.ts";
+import { listChangeRecords, resolveChange, scratchFolder } from "../changes.ts";
+import { findGitRoot, localPath, recordsPath, recordsRoot } from "../store.ts";
 import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE, type CliWriter } from "./output.ts";
+import { RECORDS } from "../../core/store.ts";
 
 /**
  * `greenline brief --change <id> --step <step> --round <n>`
@@ -25,8 +26,8 @@ import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE, type CliWriter } from "./output.ts";
  * `docs/SPEC.md` section 4): write the brief a fresh agent of any step that
  * starts one, design, anticipate, review or verify (J-192 S1), is started
  * with, from the change record, its acceptance
- * and the step's template, into the change's folder as
- * `brief-<step>-<n>.md`, its first line the command's mark, and print its
+ * and the step's template, into the change's working folder as
+ * `brief-<step>-<n>.md` (J-250, ruling 13), its first line the command's mark, and print its
  * path, the one thing the builder hands the agent. The brief names the
  * agent's scratch folder by its absolute path, which the command makes. It
  * never writes over a brief that stands; a refusal writes nothing and exits
@@ -49,9 +50,10 @@ const USAGE = [
   "from the change record: its front matter, its acceptance (the plan section,",
   "a ticket's acceptance or the frame section), the change's id, the agent's",
   "report path, the nonce its report cites on its first line and the skill",
-  "page it reads whole, then the step's extras. The file is",
-  ".greenline/ledger/<id>/brief-<step>-<n>.md, its first line the command's",
-  "mark, and its path is printed: start the agent with that path and nothing",
+  "page it reads whole, then the step's extras. The file is the change's",
+  "working file brief-<step>-<n>.md in the store's local folder, work/<id>/,",
+  "which no save commits, its first line the command's mark, and its whole",
+  "path is printed: start the agent with that path and nothing",
   "else. The builder never writes, opens, copies, diffs or derives a brief",
   "file, and status reports one the command did not write. A brief that stands",
   "is never written over.",
@@ -152,7 +154,7 @@ function ticketsOf(
   plan: string | undefined,
 ): TicketsFile | undefined {
   if (plan === undefined) return undefined;
-  const path = join(root, ".greenline", "plans", plan, "tickets.md");
+  const path = recordsPath(root, "plans", plan, "tickets.md");
   try {
     const parsed = parseTicketsFile(installation.modes, "tickets.md", readFileSync(path, "utf8"));
     return parsed._tag === "ok" ? parsed.value : undefined;
@@ -208,9 +210,12 @@ export function runBriefCli(
     return EXIT_OK;
   }
   if (parsed.kind === "refused") return refuse(parsed.message);
-  const { request } = parsed;
   const root = findGitRoot(env.cwd);
   if (root === undefined) return refuse("brief runs inside a Git repository");
+  // A unique prefix of a change's id names it (J-250, ruling 18).
+  const typed = resolveChange(root, parsed.request.change);
+  if (typed.kind === "refused") return refuse(typed.message);
+  const request = { ...parsed.request, change: typed.id };
   const installation = env.installation();
   if (installation._tag === "err")
     return failed(
@@ -222,7 +227,7 @@ export function runBriefCli(
   if (listed._tag === "err") return failed(listed.error.issues[0]?.message ?? "unreadable ledger");
   const entry = listed.value.find((candidate) => candidate.id === request.change);
   if (entry === undefined)
-    return refuse(`no change record '${request.change}' in .greenline/ledger/`);
+    return refuse(`no change record '${request.change}' in ${RECORDS.ledger}/`);
   if (entry.record._tag === "err" || entry.text === undefined)
     return refuse(
       `the change record '${entry.id}' does not parse: ${
@@ -248,33 +253,37 @@ export function runBriefCli(
     ),
     skillPages: skillPages(root, request.step),
     designPages: designPages(root, request.step),
+    records: recordsRoot(root),
+    work: localPath(root, "work", entry.id),
     scratch,
     nonce: env.nonce?.() ?? randomBytes(4).toString("hex"),
   });
   if (brief._tag === "refused") return refuse(brief.message);
-  const path = join(root, brief.file);
+  // The brief is a local file of the change's working folder, which no save commits (J-250, ruling 13).
+  const path = localPath(root, "work", entry.id, brief.file);
   if (existsSync(path))
     return refuse(
-      `${brief.file} already stands, and a brief is never written over: start the agent with its path, a restarted agent included, since each number has one brief`,
+      `${path} already stands, and a brief is never written over: start the agent with its path, a restarted agent included, since each number has one brief`,
     );
   try {
-    mkdirSync(join(root, ".greenline", "ledger", entry.id), { recursive: true });
+    mkdirSync(localPath(root, "work", entry.id), { recursive: true });
     // `wx`: the write fails rather than replace a brief that appeared since the check.
     writeFileSync(path, brief.text, { encoding: "utf8", flag: "wx" });
   } catch (error) {
-    return failed(`${brief.file} could not be written: ${String(error)}`);
+    return failed(`${path} could not be written: ${String(error)}`);
   }
   // The scratch folder the brief names stands before the agent starts.
   try {
     mkdirSync(scratch, { recursive: true });
   } catch (error) {
     return failed(
-      `wrote ${brief.file}, but the scratch folder it names, ${scratch}, could not be made: ${String(error)}`,
+      `wrote ${path}, but the scratch folder it names, ${scratch}, could not be made: ${String(error)}`,
     );
   }
-  writer.stdout.write(`${brief.file}\n`);
+  // The brief stands in the store's local folder, outside the project, so its whole path is printed.
+  writer.stdout.write(`${path}\n`);
   writer.stderr.write(
-    `greenline brief: wrote ${brief.file}; start the agent with this path and nothing else\n`,
+    `greenline brief: wrote ${path}; start the agent with this path and nothing else\n`,
   );
   return EXIT_OK;
 }

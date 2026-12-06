@@ -10,7 +10,9 @@ import type {
   Ref,
   VisualView,
 } from "../../../core/inspector/documents.ts";
+import { RECORD_ORIGIN } from "./origin-fixtures.ts";
 import { pathOf } from "./addresses.ts";
+import { RECORDS } from "../../../core/store.ts";
 
 /** When the specimens were read, as the server stamps every document. */
 export const READ: Read = { at: "2026-10-26T12:00:00.000Z", revision: "specimen" };
@@ -71,7 +73,7 @@ function composite(ground: string, accent: string, title: string): string {
 
 /** A deal of three directions for a change, the second picked. */
 export const DEAL: DealDocument = {
-  schema: "greenline.inspect/v2",
+  schema: "greenline.inspect/v3",
   read: READ,
   kind: "deal",
   change: "2026-10-25-pricing-table",
@@ -150,7 +152,7 @@ export const DEAL: DealDocument = {
 
 /** The Interfaces tab of a web app with one address captured twice and a drift. */
 const INTERFACE_FIELDS: Omit<InterfaceDocument, "notes"> = {
-  schema: "greenline.inspect/v2",
+  schema: "greenline.inspect/v3",
   read: READ,
   kind: "interface",
   pages: {
@@ -204,7 +206,7 @@ const INTERFACE_FIELDS: Omit<InterfaceDocument, "notes"> = {
 
 /** A change's interface: its check by tier, its design section and a pick. */
 export const INTERFACE_CHECKS: InterfaceChecksDocument = {
-  schema: "greenline.inspect/v2",
+  schema: "greenline.inspect/v3",
   read: READ,
   kind: "interface-checks",
   change: "2026-10-25-pricing-table",
@@ -384,10 +386,11 @@ export const MARKS: NotesReading = {
         },
         closed: { by: "owner", via: "viewer", words: null, at: "2026-10-26T11:20:00.000Z" },
       },
-      file: ".greenline/ledger/2026-10-26-plans-page/marks.jsonl",
+      file: `${RECORDS.ledger}/2026-10-26-plans-page/marks.jsonl`,
       change: "2026-10-26-plans-page",
       stale: false,
       after: { capture: CAPTURE_AFTER.capture.id, box: { x: 24, y: 140, width: 160, height: 48 } },
+      origin: RECORD_ORIGIN,
     },
     {
       ref: noteRef("m7d01e4b", "Try the heading in three weights, side by side."),
@@ -416,10 +419,11 @@ export const MARKS: NotesReading = {
         proposed: null,
         closed: null,
       },
-      file: ".greenline/ledger/2026-10-26-plans-page/marks.jsonl",
+      file: `${RECORDS.ledger}/2026-10-26-plans-page/marks.jsonl`,
       change: "2026-10-26-plans-page",
       stale: true,
       after: null,
+      origin: RECORD_ORIGIN,
     },
     {
       ref: noteRef("m0a11b2c", "Could the heading say who it is for?"),
@@ -445,10 +449,11 @@ export const MARKS: NotesReading = {
           at: "2026-10-26T10:00:00.000Z",
         },
       },
-      file: ".greenline/ledger/2026-10-26-plans-page/marks.jsonl",
+      file: `${RECORDS.ledger}/2026-10-26-plans-page/marks.jsonl`,
       change: "2026-10-26-plans-page",
       stale: false,
       after: null,
+      origin: RECORD_ORIGIN,
     },
   ],
   unreadable: [],
@@ -465,9 +470,9 @@ export const CAPTURE_PICTURE: VisualView = {
     name: "Capture of /plans",
     address: pathOf({ page: "picture", id: CAPTURE.capture.id }),
   },
-  path: `.greenline/visuals/${CAPTURE.capture.id}.html`,
+  path: `${RECORDS.visuals}/${CAPTURE.capture.id}.html`,
   place: "change",
-  file: { path: `.greenline/visuals/${CAPTURE.capture.id}.html`, kind: "html" },
+  file: { path: `${RECORDS.visuals}/${CAPTURE.capture.id}.html`, kind: "html" },
   revision: "5".repeat(64),
   title: "Capture of /plans",
   form: "capture",
@@ -483,4 +488,5 @@ export const CAPTURE_PICTURE: VisualView = {
   scores: CAPTURE.capture.scores,
   tier: "fresh",
   commitsSince: 0,
+  origin: RECORD_ORIGIN,
 };

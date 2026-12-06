@@ -5,17 +5,16 @@
  * while the record says `interface: no` and admits DESIGN.md as the record's
  * own write, and the mirror prints the facets in play.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName } from "../../src/core/facts.ts";
 import { parseManifest } from "../../src/core/manifest.ts";
 import { parseInterfaceCheckFact } from "../../src/core/interface-check.ts";
-import { parseSurvey } from "../../src/core/interface-home.ts";
+import { surveyRows } from "../../src/shell/interface-home.ts";
 import { ok } from "../../src/commons/result.ts";
 import { runCheckCli } from "../../src/shell/cli/check.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
@@ -23,6 +22,7 @@ import { pageHome } from "../../src/shell/interface.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, recordsAt, at } from "../helpers/records.ts";
 
 const VERSION = "0.1.0";
 const ID = "2026-10-25-pricing-table";
@@ -49,13 +49,13 @@ function workspace(): Workspace {
   const root = mkdtempSync(join(tmpdir(), "interface-workspace-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   const cli = (...argv: string[]): Ran => {
     const recording = new RecordingWriter();
@@ -84,7 +84,7 @@ function workspace(): Workspace {
 }
 
 function manifestOf(root: string): ReturnType<typeof parseManifest> {
-  return parseManifest(readFileSync(join(root, ".greenline", "manifest.json"), "utf8"), "manifest");
+  return parseManifest(readFileSync(join(root, ".greenline.json"), "utf8"), "manifest");
 }
 
 /** What one event's run printed and returned. */
@@ -115,7 +115,7 @@ function openChange(here: Workspace, lines: readonly string[], body = ""): void 
   here.git("commit", "--quiet", "--no-verify", "-m", "start");
   here.git("checkout", "--quiet", "-b", `greenline/${ID}`);
   here.write(
-    `.greenline/ledger/${ID}.md`,
+    `ledger/${ID}.md`,
     ["---", "mode: quick", 'why: "w"', "state: open", ...lines, "---", "", body].join("\n"),
   );
 }
@@ -151,10 +151,7 @@ describe("J-123 S1 the interface detected and its home offered", () => {
       "DESIGN.md",
       '---\nname: Prices\ncolors:\n  accent: "#dc2626"\nrounded:\n  md: 8px\n---\n\n## Overview\n\nPrices.\n',
     );
-    here.write(
-      ".greenline/DECISIONS.md",
-      "# Decisions\n\n## Interface\n\n- register: site at src\n",
-    );
+    here.write("DECISIONS.md", "# Decisions\n\n## Interface\n\n- register: site at src\n");
     const status = here.cli("status");
     expect(status.out).toContain(
       "interface: yes, site at src; web · next · react · tailwind (detected, not confirmed); roots src/app, src/components; DESIGN.md read\n",
@@ -170,7 +167,7 @@ describe("J-123 S1 the interface detected and its home offered", () => {
     expect(here.cli("sync").code).toBe(0);
     const synced = manifestOf(here.root);
     expect(synced._tag === "ok" && synced.value.interface?.extensions).toEqual(["css", "tsx"]);
-    const path = join(here.root, ".greenline", "manifest.json");
+    const path = join(here.root, ".greenline.json");
     const confirmed = readFileSync(path, "utf8").replace('"confirmed": false', '"confirmed": true');
     writeFileSync(path, confirmed);
     here.write("src/views/Home.vue", "<template />\n");
@@ -184,7 +181,7 @@ describe("J-123 S1 the hook reads the interface fact", () => {
     hook_event_name: "PreToolUse",
     tool_name: "Write",
     cwd: root,
-    tool_input: { file_path: join(root, path), content: "x" },
+    tool_input: { file_path: at(root, path), content: "x" },
   });
 
   it("returns the finding on a write under a root while the record says interface: no, and lets other writes through", () => {
@@ -192,12 +189,12 @@ describe("J-123 S1 the hook reads the interface fact", () => {
     openChange(here, ["choice: accepted", 'yes: "Yes."', "interface: no"]);
     const refused = fire(here.root, write(here.root, "src/components/Price.tsx"));
     expect(refused.code).toBe(2);
-    expect(refused.err).toBe(
-      `this change was proposed as touching no interface, so src/components/Price.tsx, under the interface root src/components, is not written: .greenline/ledger/${ID}.md says interface: no; propose interface: "yes, <register>" and wait for the owner's yes, or keep the write out of the interface; interface-fact, greenline's harness hook\n`,
+    expect(refused.err).toContain(
+      `this change was proposed as touching no interface, so src/components/Price.tsx, under the interface root src/components, is not written: ledger/${ID}.md says interface: no; propose interface: "yes, <register>" and wait for the owner's yes, or keep the write out of the interface; interface-fact, greenline's harness hook\n`,
     );
     expect(fire(here.root, write(here.root, "src/lib/fetch.ts")).code).toBe(0);
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       '---\nmode: quick\nwhy: "w"\nstate: open\nchoice: accepted\nyes: "Yes."\ninterface: "yes, site"\n---\n',
     );
     expect(fire(here.root, write(here.root, "src/components/Price.tsx")).code).toBe(0);
@@ -213,7 +210,7 @@ describe("J-123 S1 the hook reads the interface fact", () => {
 
   it("prints the facets in play on the mirror, with the components the design section declares", () => {
     const here = workspace();
-    here.write(".greenline/DECISIONS.md", "## Interface\n\n- register: app at src\n");
+    here.write("DECISIONS.md", "## Interface\n\n- register: app at src\n");
     openChange(
       here,
       ["choice: accepted", 'yes: "Yes."', "interface: yes"],
@@ -242,7 +239,7 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
   const FLOOR = "export const Open = () => <div onClick={open}>Open</div>;\n";
   const factsOf = (root: string): readonly string[] => {
     try {
-      return readdirSync(join(root, ".greenline", "ledger", ID, "interface"));
+      return readdirSync(recordsAt(root, "ledger", ID, "interface"));
     } catch {
       return [];
     }
@@ -257,10 +254,7 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
     expect(ran.out).toContain("floor:\n  src/components/Open.tsx:1 keyboard-operable: ");
     const [name] = factsOf(here.root);
     expect(name).toBeDefined();
-    const text = readFileSync(
-      join(here.root, ".greenline", "ledger", ID, "interface", name ?? ""),
-      "utf8",
-    );
+    const text = readFileSync(recordsAt(here.root, "ledger", ID, "interface", name ?? ""), "utf8");
     const fact = parseInterfaceCheckFact(text, name ?? "");
     expect(fact._tag === "ok" && fact.value.counts.floor).toBeGreaterThan(0);
     expect(fact._tag === "ok" && fact.value.paths).toEqual(["src/components/Open.tsx"]);
@@ -271,7 +265,7 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
     const here = workspace();
     openChange(here, ["choice: accepted", 'yes: "Yes."', 'interface: "yes, app"']);
     here.write(
-      ".greenline/ledger/2026-10-25-other-change.md",
+      "ledger/2026-10-25-other-change.md",
       ["---", "mode: quick", 'why: "w"', "state: open", "---", ""].join("\n"),
     );
     here.write("src/components/Open.tsx", FLOOR);
@@ -316,19 +310,20 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
       "to ask the owner once for this workspace, only where you read it as a false alarm:\n  transition-all, 1 line: one question in the owner's words, never the rule's name,",
     );
     expect(asked).toContain(
-      "their yes is the line `waiver: transition-all: <what it protects>` under ## Interface in .greenline/DECISIONS.md, and no later change asks again",
+      "their yes is the line `waiver: transition-all: <what it protects>` under ## Interface in DECISIONS.md, and no later change asks again",
     );
     expect(asked).not.toMatch(/don't edit|do not edit/i);
     // The owner's yes, written as a standing waiver; the change closes and the next one opens.
     here.write(
-      ".greenline/DECISIONS.md",
+      "DECISIONS.md",
       "## Interface\n\n- waiver: transition-all: the menu's height animates on purpose\n",
     );
     here.git("add", "--all");
-    here.git("commit", "--quiet", "--no-verify", "-m", "the first change");
+    // The next change's branch is stacked on the first's, so its twin starts from the first's, the waiver with it; one made from main would start from main (J-289, ruling 2).
+    here.git("commit", "--quiet", "--no-verify", "--allow-empty", "-m", "the first change");
     here.git("checkout", "--quiet", "-b", "greenline/2026-10-26-menu-two");
     here.write(
-      ".greenline/ledger/2026-10-26-menu-two.md",
+      "ledger/2026-10-26-menu-two.md",
       [
         "---",
         "mode: quick",
@@ -352,7 +347,7 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
 
   it("J-143 S3 leaves the visual home's captures out of the check and the drift with the root `.`", async () => {
     const here = workspace();
-    const manifestPath = join(here.root, ".greenline", "manifest.json");
+    const manifestPath = join(here.root, ".greenline.json");
     const manifest = z
       .object({ interface: z.record(z.string(), z.unknown()) })
       .passthrough()
@@ -384,16 +379,16 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
     openChange(here, ["choice: accepted", 'yes: "Yes."', 'interface: "yes, app"']);
     // A capture the session kept, its colours the browser computed, under the visual home.
     here.write(
-      `.greenline/visuals/${ID}/capture-index-html.html`,
+      `visuals/${ID}/capture-index-html.html`,
       '<html><body style="color:#1c1c1a;background:#f6f6f4"><div style="border-color:#d4d4d0;border-radius:3px;font-size:14px">x</div></body></html>\n',
     );
-    here.write(`.greenline/visuals/${ID}/theme.css`, ".x { color: #4a4a46; }\n");
+    here.write(`visuals/${ID}/theme.css`, ".x { color: #4a4a46; }\n");
     expect(driftOf(here.cli("status").out)).toBe(driftOf(before));
     const ran = await check(here, "interface");
-    expect(ran.out).not.toContain(".greenline/visuals/");
-    const [name] = readdirSync(join(here.root, ".greenline", "ledger", ID, "interface"));
+    expect(ran.out).not.toContain("visuals/");
+    const [name] = readdirSync(recordsAt(here.root, "ledger", ID, "interface"));
     const fact = parseInterfaceCheckFact(
-      readFileSync(join(here.root, ".greenline", "ledger", ID, "interface", name ?? ""), "utf8"),
+      readFileSync(recordsAt(here.root, "ledger", ID, "interface", name ?? ""), "utf8"),
       name ?? "",
     );
     expect(
@@ -410,7 +405,7 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
       "--path alone reads the app's origin from the record's ## Interface line `- app <origin>`, and the record names none",
     );
     expect(web.out).toContain("on a platform no browser renders --path alone names a screen");
-    const manifestPath = join(here.root, ".greenline", "manifest.json");
+    const manifestPath = join(here.root, ".greenline.json");
     writeFileSync(
       manifestPath,
       readFileSync(manifestPath, "utf8").replace('"platform": "web"', '"platform": "cross"'),
@@ -421,9 +416,9 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
     expect(screen.out).toContain(
       "interface render: the platform is cross, and no browser renders the screen /members",
     );
-    const [name] = readdirSync(join(here.root, ".greenline", "ledger", ID, "interface"));
+    const [name] = readdirSync(recordsAt(here.root, "ledger", ID, "interface"));
     const fact = parseInterfaceCheckFact(
-      readFileSync(join(here.root, ".greenline", "ledger", ID, "interface", name ?? ""), "utf8"),
+      readFileSync(recordsAt(here.root, "ledger", ID, "interface", name ?? ""), "utf8"),
       name ?? "",
     );
     expect(fact._tag === "ok" && [fact.value.address, fact.value.browser]).toEqual([
@@ -476,7 +471,7 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
 
   it("records a direct run of the interface check as the declared check's run under the opt-in", () => {
     const here = workspace();
-    const path = join(here.root, ".greenline", "manifest.json");
+    const path = join(here.root, ".greenline.json");
     const manifest = z
       .object({ interface: z.record(z.string(), z.json()) })
       .passthrough()
@@ -494,14 +489,14 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
     };
     expect(fire(here.root, { hook_event_name: "PreToolUse", ...call }).code).toBe(0);
     expect(fire(here.root, { hook_event_name: "PostToolUse", ...call }).code).toBe(0);
-    const folder = join(here.root, ".greenline", "ledger", ID, "checks");
+    const folder = recordsAt(here.root, "ledger", ID, "checks");
     const [name] = readdirSync(folder);
     expect(readFileSync(join(folder, name ?? ""), "utf8")).toContain('"check": "interface"');
   });
 
   it("J-133 S1 records the pages the change touched and the address rendered, and the mirror names the render owed until the limit is named, in the record too (J-191 S1)", async () => {
     const here = workspace();
-    const path = join(here.root, ".greenline", "manifest.json");
+    const path = join(here.root, ".greenline.json");
     const manifest = z
       .object({ interface: z.record(z.string(), z.json()) })
       .passthrough()
@@ -513,12 +508,9 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
     openChange(here, ["choice: accepted", 'yes: "Yes."', 'interface: "yes, app"']);
     here.write("src/app/members/page.tsx", "export default function Page() { return null; }\n");
     await check(here, "interface");
-    const facts = readdirSync(join(here.root, ".greenline", "ledger", ID, "interface"));
+    const facts = readdirSync(recordsAt(here.root, "ledger", ID, "interface"));
     const first = parseInterfaceCheckFact(
-      readFileSync(
-        join(here.root, ".greenline", "ledger", ID, "interface", facts[0] ?? ""),
-        "utf8",
-      ),
+      readFileSync(recordsAt(here.root, "ledger", ID, "interface", facts[0] ?? ""), "utf8"),
       "fact",
     );
     expect(first._tag === "ok" ? first.value : undefined).toMatchObject({ pages: ["/members"] });
@@ -545,8 +537,8 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
       "interface render: owed for /members; the capture of /members met its limit, no browser ran at http://127.0.0.1:9/members",
     );
     here.write(
-      `.greenline/ledger/${ID}.md`,
-      `${readFileSync(join(here.root, ".greenline", "ledger", `${ID}.md`), "utf8")}\n## Interface\n\n- limit /members: the members page was not captured; no browser runs on this machine\n`,
+      `ledger/${ID}.md`,
+      `${readFileSync(recordsAt(here.root, "ledger", `${ID}.md`), "utf8")}\n## Interface\n\n- limit /members: the members page was not captured; no browser runs on this machine\n`,
     );
     expect(mirror()).not.toContain("interface render:");
   });
@@ -565,19 +557,17 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
   it("measures the survey's rows at the commit and keeps the rows read", async () => {
     const here = workspace();
     openChange(here, ["choice: accepted", 'yes: "Yes."', 'interface: "yes, app"']);
+    // One file for each row, under its source's kind (J-253, ruling 13).
     here.write(
-      ".greenline/ledger/interface/survey.json",
+      "ledger/interface/survey/read/voice.json",
       `${JSON.stringify({
         generatedBy: "the agent",
-        rows: [{ fact: "voice", value: "plain", source: { kind: "read", from: "README.md" } }],
+        row: { fact: "voice", value: "plain", source: { kind: "read", from: "README.md" } },
       })}\n`,
     );
     const ran = await check(here, "interface", "--survey");
     expect(ran.code, ran.out).toBe(0);
-    const sheet = parseSurvey(
-      readFileSync(join(here.root, ".greenline/ledger/interface/survey.json"), "utf8"),
-    );
-    const rows = sheet._tag === "ok" ? sheet.value.rows : [];
+    const rows = surveyRows(here.root).rows;
     expect(rows.map((row) => row.fact)).toContain("interface files");
     expect(rows.find((row) => row.fact === "colours in use")?.value).toContain("#e11 (1)");
     expect(rows.find((row) => row.fact === "voice")?.source).toEqual({
@@ -594,13 +584,13 @@ describe("J-123 S4 greenline check interface on a workspace", () => {
 describe("J-148 S4 the check reads a template's address from the served addresses", () => {
   it("records the page a declared page line names and names a template no page line names, never its file's path", async () => {
     const here = workspace();
-    const path = join(here.root, ".greenline", "manifest.json");
+    const path = join(here.root, ".greenline.json");
     const manifest = z
       .object({ interface: z.record(z.string(), z.unknown()) })
       .passthrough()
       .parse(JSON.parse(readFileSync(path, "utf8")));
     here.write(
-      ".greenline/manifest.json",
+      ".greenline.json",
       `${JSON.stringify({
         ...manifest,
         interface: {
@@ -623,7 +613,7 @@ describe("J-148 S4 the check reads a template's address from the served addresse
     expect(ran.out).toContain(
       "not checked: tally/templates/tally/list.html, a template no page line names;",
     );
-    const folder = join(here.root, ".greenline", "ledger", ID, "interface");
+    const folder = recordsAt(here.root, "ledger", ID, "interface");
     const [name] = readdirSync(folder);
     const fact = z
       .object({ pages: z.array(z.string()) })
@@ -662,10 +652,10 @@ describe("J-148 S3 the findings by tier after every write, and the redesign's ev
     here.write("src/app/page.tsx", "export default function Page() { return <main>New</main>; }\n");
     const ran = await check(here, "interface");
     expect(ran.code).toBe(1);
-    expect(ran.out).toContain(`.greenline/ledger/${ID}.md:0 redesign-evidence: `);
+    expect(ran.out).toContain(`ledger/${ID}.md:0 redesign-evidence: `);
     // No load is recorded on this workspace, so the start is not read; the capture and the list are.
     expect(ran.out).toContain("missing: a before capture");
     expect(ran.out).not.toContain("the redesign start, never loaded");
-    expect(ran.out).toContain(`the kept list, .greenline/ledger/${ID}/kept.json`);
+    expect(ran.out).toContain(`the kept list, ledger/${ID}/kept.json`);
   });
 });

@@ -1,3 +1,4 @@
+import { local, at } from "../helpers/records.ts";
 import {
   mkdirSync,
   existsSync,
@@ -19,7 +20,7 @@ function tree(root: string): ReadonlyMap<string, string> {
   function visit(directory: string): void {
     for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
       const path = join(directory, entry.name);
-      entries.set(path, entry.isDirectory() ? "directory" : readFileSync(join(root, path), "utf8"));
+      entries.set(path, entry.isDirectory() ? "directory" : readFileSync(at(root, path), "utf8"));
       if (entry.isDirectory()) visit(path);
     }
   }
@@ -41,9 +42,9 @@ it.each([
     try {
       expect(runCli(["init", "--yes"], new RecordingWriter().writer, "test", env)).toBe(0);
       writeFileSync(
-        join(root, ".greenline/manifest.json"),
+        join(root, ".greenline.json"),
         JSON.stringify({
-          schemaVersion: 6,
+          format: 1,
           targets: ["codex", "claude-code"],
           skills: { [field]: ["grilling", "griling", "GRILLING"] },
         }),
@@ -62,13 +63,13 @@ it.each([
             {
               code: "GL0102",
               severity: "error",
-              path: ".greenline/manifest.json",
+              path: ".greenline.json",
               message: `skills.${field}[1]: Unknown skill 'griling'; see the installed skill list in AGENTS.md.`,
             },
             {
               code: "GL0102",
               severity: "error",
-              path: ".greenline/manifest.json",
+              path: ".greenline.json",
               message: `skills.${field}[2]: Unknown skill 'GRILLING'; see the installed skill list in AGENTS.md.`,
             },
           ],
@@ -91,14 +92,14 @@ it.each(["init", "sync"])(
     try {
       expect(runCli(["init", "--yes"], new RecordingWriter().writer, "test", env)).toBe(0);
       writeFileSync(
-        join(root, ".greenline/manifest.json"),
+        join(root, ".greenline.json"),
         JSON.stringify({
-          schemaVersion: 6,
+          format: 1,
           targets: ["codex"],
           skills: { include: ["no-such-include"], exclude: ["no-such-exclude"] },
         }),
       );
-      writeFileSync(join(root, ".greenline/tmp/.write.lock"), "another writer owns this lock\n");
+      writeFileSync(local(root, "workspaceLock"), "another writer owns this lock\n");
       const before = tree(root);
       const writer = new RecordingWriter();
       expect(runCli([command, "--json"], writer.writer, "test", env)).toBe(1);
@@ -111,14 +112,14 @@ it.each(["init", "sync"])(
           {
             code: "GL0102",
             severity: "error",
-            path: ".greenline/manifest.json",
+            path: ".greenline.json",
             message:
               "skills.include[0]: Unknown skill 'no-such-include'; see the installed skill list in AGENTS.md.",
           },
           {
             code: "GL0102",
             severity: "error",
-            path: ".greenline/manifest.json",
+            path: ".greenline.json",
             message:
               "skills.exclude[0]: Unknown skill 'no-such-exclude'; see the installed skill list in AGENTS.md.",
           },
@@ -154,10 +155,15 @@ it("D11 sync accepts an available optional skill before it is installed and pres
   try {
     expect(runCli(["init", "--yes"], new RecordingWriter().writer, "test", env)).toBe(0);
     expect(existsSync(join(root, ".agents/skills/architecture-map/SKILL.md"))).toBe(false);
+    // The pair and the lock's digest stay, so the lock the artifacts hold still owns the files.
+    const { pair, version, lock } = JSON.parse(readFileSync(join(root, ".greenline.json"), "utf8"));
     writeFileSync(
-      join(root, ".greenline/manifest.json"),
+      join(root, ".greenline.json"),
       JSON.stringify({
-        schemaVersion: 6,
+        format: 1,
+        pair,
+        version,
+        lock,
         targets: ["codex"],
         skills: { include: ["architecture-map"], exclude: ["grilling"] },
       }),
@@ -167,9 +173,10 @@ it("D11 sync accepts an available optional skill before it is installed and pres
     expect(JSON.parse(writer.out).diagnostics).toEqual([]);
     expect(existsSync(join(root, ".agents/skills/architecture-map/SKILL.md"))).toBe(true);
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).not.toContain("| grilling |");
-    expect(JSON.parse(readFileSync(join(root, ".greenline/manifest.json"), "utf8")).skills).toEqual(
-      { include: ["architecture-map"], exclude: ["grilling"] },
-    );
+    expect(JSON.parse(readFileSync(join(root, ".greenline.json"), "utf8")).skills).toEqual({
+      include: ["architecture-map"],
+      exclude: ["grilling"],
+    });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

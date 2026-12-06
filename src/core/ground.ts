@@ -13,6 +13,7 @@
  */
 import { z } from "zod";
 import { parseJson, type JsonValue } from "./contract.ts";
+import { STORE } from "./store.ts";
 
 /** The ground a record states: in place on a branch, or a worktree at a path. */
 export type Ground =
@@ -191,16 +192,26 @@ export interface LocalGround {
  * the ground this line names before the first edit (J-143 S1).
  * @param setting the manifest's `ground`, undefined where it sets none
  * @param local the branch HEAD names and whether the proposal offers the two grounds, undefined where unread
+ * @param personal true on a personal install, which offers the branch alone (J-251, ruling 8)
  * @returns the line, unindented
  */
-export function groundSettingLine(setting: GroundSetting | undefined, local?: LocalGround): string {
+export function groundSettingLine(
+  setting: GroundSetting | undefined,
+  local?: LocalGround,
+  personal = false,
+): string {
+  // A personal install's files are untracked, so a new worktree holds none of them (J-251, ruling 8).
+  if (personal && setting === "worktree")
+    return "ground: no change open; the standing choice is worktree, and a personal install offers none, since a new worktree holds none of its files, so the proposal states a branch";
   if (setting !== undefined)
     return `ground: no change open; the manifest's standing choice is ${setting}, stated at the proposal`;
   if (local === undefined || local.branch === undefined)
     return "ground: no change open; the proposal offers it";
-  return local.offered
-    ? "ground: no change open; the proposal offers a branch of its own, greenline/<id>, or a worktree"
-    : `ground: no change open; the local facts give branch ${local.branch}, stated before the first edit`;
+  if (!local.offered)
+    return `ground: no change open; the local facts give branch ${local.branch}, stated before the first edit`;
+  return personal
+    ? "ground: no change open; the proposal offers a branch of its own, greenline/<id>, and no worktree, since a personal install's files are untracked and a new worktree holds none of them"
+    : "ground: no change open; the proposal offers a branch of its own, greenline/<id>, or a worktree";
 }
 
 /** One checkout `git worktree list --porcelain` names. */
@@ -252,7 +263,7 @@ export function predatesLine(branch: string, base: string): string {
 
 /** The branch's fact and the way back, which both readers of a branch cut before the install print. */
 function predatesWayBack(branch: string, base: string): string {
-  return `this branch predates the practice: ${branch} holds no .greenline/manifest.json where ${base} holds one, so greenline's instructions and hooks hold nothing here; switch to ${base} or merge it into ${branch}, \`git switch ${base}\` or \`git merge ${base}\``;
+  return `this branch predates the practice: ${branch} holds no ${STORE.settings} where ${base} holds one, so greenline's instructions and hooks hold nothing here; switch to ${base} or merge it into ${branch}, \`git switch ${base}\` or \`git merge ${base}\``;
 }
 
 /**
@@ -263,12 +274,14 @@ function predatesWayBack(branch: string, base: string): string {
  * branch's fact and the way back, then that a switch or a merge brings the
  * practice's files to the tree and not to the running session, since a
  * harness loads its hooks at a session's start, so the owner starts a new
- * session once it is done and nothing is edited until then. The hooks
- * print `predatesLine` instead: a hook that prints runs in the session.
+ * session once it is done and no code is edited until then; a record the
+ * owner said yes to opens first, being no edit of the code, so the new
+ * session carries on from it (J-276, ruling 10). The hooks print
+ * `predatesLine` instead: a hook that prints runs in the session.
  * @param branch the branch HEAD names, or `HEAD` when it is detached
  * @param base the default branch, which holds the manifest
  * @returns the line, unindented
  */
 export function predatesStatusLine(branch: string, base: string): string {
-  return `${predatesWayBack(branch, base)}; either brings the practice's files to the tree but not to the running session, since a harness loads its hooks at a session's start, so once it is done the owner starts a new session, where the practice stands again, and nothing is edited until then`;
+  return `${predatesWayBack(branch, base)}; either brings the practice's files to the tree but not to the running session, since a harness loads its hooks at a session's start, so once it is done the record the owner said yes to opens, a record being no edit of the code, and the owner starts a new session, where the practice stands again and the work carries on from that record; no code is edited until then`;
 }

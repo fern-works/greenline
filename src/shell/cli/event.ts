@@ -1,3 +1,5 @@
+import { othersAtShell, othersAtWrite } from "../others.ts";
+import { installLayoutOf, surfaceOfLayout } from "../personal.ts";
 import { lockedChanged, lockRefusal, patchWrite, textAfter } from "../../core/design-lock.ts";
 import { DESIGN_FILE } from "../../core/design-file.ts";
 import { unlocks } from "../../core/record-interface.ts";
@@ -43,9 +45,13 @@ import {
   cardAnswers,
   journalOwner,
   noteOwnerWords,
+  noteProposals,
+  noteOpeningWaits,
+  noteTurnWaits,
   ownerJournal,
+  ownerTurn,
   ownerWords,
-  turnWords,
+  spendOffers,
   yesJournal,
 } from "../owner-words.ts";
 import { dealWordsRefusal, namesReroll } from "../../core/deal-ask.ts";
@@ -75,6 +81,7 @@ import {
   agentsCounted,
   checkStandings,
   mirrorText,
+  recordWait,
   startMissedLine,
   type MirrorInput,
 } from "../../core/mirror.ts";
@@ -122,20 +129,53 @@ import {
   type SessionModelFacts,
 } from "../skill-loads.ts";
 import { NO_PROCEED, type Manifest } from "../../core/manifest.ts";
+import { mismatchReason } from "../../core/pair.ts";
+import { pairStateHere, recordAnchor } from "../pairing.ts";
 import type { RecordFacts } from "../../core/git-hooks.ts";
-import { headCommit, workingTreeId } from "../code-tree.ts";
+import { headCommit, recordedWorkingTree, usePracticePayload } from "../code-tree.ts";
 import { atomicWriteFile } from "../fs/io.ts";
-import { commonGitDirectory, findGitRoot } from "../git.ts";
+import { commonGitDirectory } from "../git.ts";
+import {
+  findGitRoot,
+  folderTwinOf,
+  recordsHere,
+  recordsPath,
+  recordsRoot,
+  placeOf,
+  localPath,
+} from "../store.ts";
+import { writerHeld } from "../writer.ts";
+import {
+  checkoutMoved,
+  folderBuilt,
+  checkoutTwin,
+  followsCode,
+  heldFollowOf,
+  openingText,
+  readRecordsAsSaved,
+  refusalFolderLine,
+  type StartLaying,
+} from "../records.ts";
+import { fetchOwed, sessionFollow } from "../transport.ts";
+import {
+  noteRemoteNamed,
+  noteRemoteOpening,
+  remoteOpeningKeys,
+  remoteSinceOpening,
+  type RemoteSince,
+} from "../turn-remote.ts";
+import { inRecords, inWorkFolder } from "../guard.ts";
 import {
   checksFolder,
   committedRecord,
   gitHooksState,
+  commitFactLines,
   hooksNotInstalled,
   lockedRevision,
   branchFacts,
   merging,
   predatingBranch,
-  recordFinished,
+  eventsClosed,
   shownPatchOwed,
   stoppedHere,
   workingRecord,
@@ -146,7 +186,10 @@ import {
   closePinLine,
   LINKS_FILE,
   NO_REMAKE_OFFER,
+  VISUAL_EXTENSIONS,
+  type DrawnFile,
 } from "../../core/visuals.ts";
+import { sha256Hex } from "../../commons/hash.ts";
 import type { ShellWrites } from "../interface-check.ts";
 import { interfaceRootOf } from "../../core/interface-detection.ts";
 import {
@@ -167,6 +210,7 @@ import {
   guardOf,
   ledgerRefusalOf,
   ledgerShellRefusalOf,
+  ownersActHeld,
   syncRefusal,
   writtenIn,
 } from "../guard.ts";
@@ -241,29 +285,35 @@ import {
   loadsOfEvent,
   logSessionError,
   markLoadsNoted,
+  mirroredWaits,
   nameChange,
   noteLoads,
+  readyTicketsText,
   recordStep,
   recordsWritten,
   startTurn,
   stopCommitText,
+  doneElsewhereText,
+  openOnTwinsText,
+  stoppedElsewhereText,
   stoppedHeldText,
   stoppedWaitText,
   takeLoadsNoted,
 } from "../skill-loads.ts";
 import type { CliWriter } from "./output.ts";
+import { RECORDS } from "../../core/store.ts";
 
 /**
  * `greenline event [<kind>] --harness <name> [--native <event>]`
  * (`docs/SPEC.md` §4): the one entry point every harness adapter pipes its
  * events into, the harness's JSON on stdin. It normalises the event, appends
- * it to the open change's raw log, `.greenline/tmp/<id>/events.jsonl`, in
+ * it to the open change's raw log, `events.jsonl` in the change's working folder, in
  * the checkout the tool call acts in, a worktree of the change's own among
  * them (J-215 S1, `actingCheckout`),
  * matches a shell command against the declared checks and writes a matched
  * run whole as a hook-recorded run beside the change's check facts, prints
  * the status mirror at a session's and a turn's start, keeps the change's
- * links file to its visuals, `.greenline/ledger/<id>/visuals.json`, after
+ * links file to its visuals, `ledger/<id>/visuals.json`, after
  * each tool (J-110 S1), and refuses two acts: a write-class tool's path
  * outside the homes while the record lacks the owner's yes, a `standing`
  * choice the manifest's `proceed` does not admit lacking it, or while no
@@ -299,6 +349,83 @@ export interface EventEnvironment {
    * zsh's equals expansion refuses. Absent, a shell line is read whole.
    */
   readonly zsh?: boolean | undefined;
+  /** Start greenline detached with these arguments and never wait (J-249, rulings 12 to 14); nothing is started where left out. */
+  readonly start?: (args: readonly string[]) => void;
+}
+
+/** The records folder at a hook's event: the line a start prints, and why the event reads the records as last saved, where it does (J-274, ruling 4). */
+interface RecordsAtHook {
+  readonly line: string;
+  readonly laying: StartLaying | undefined;
+}
+
+/** The events that open a session's, a turn's or a subagent's context, whose readings a start's build or follow could race. */
+const STARTS: ReadonlySet<EventKind> = new Set(["session-start", "turn-start", "agent-start"]);
+
+/**
+ * The records folder at a hook (J-249, rulings 12 to 14), read by file reads
+ * and no git process: a folder that does not stand is named in one line and
+ * built by nothing here, its build started detached at a session's start,
+ * whose line says it lays it; a folder on another twin than the code's HEAD
+ * names, or one whose code folder the store's map does not name, starts the
+ * follower detached; a session's start whose picture of the other twins is
+ * old starts the follow that fetches; and a session's end starts its
+ * snapshot detached. A start that lays the folder, starts its follow or
+ * finds greenline's writer at work reads the records as last saved, not the
+ * folder's records, and its opening names no difference of the folder; a
+ * start whose folder stands on another twin says so in one line, since a
+ * held follow leaves it there at every start (J-274, ruling 4; the run
+ * j258c-states-stop-2, whose session start read the folder its own build
+ * was laying and asked for a save the stop had made).
+ * @param root the code checkout's root
+ * @param kind the event's kind
+ * @param start the detached starter
+ * @returns the line to print at a session's or a turn's start, or "", and why the event reads the records as last saved
+ */
+function recordsAtHook(
+  root: string,
+  kind: EventKind,
+  start: ((args: readonly string[]) => void) | undefined,
+): RecordsAtHook {
+  const here = recordsHere(root);
+  const opens = STARTS.has(kind);
+  // The follow a session's event starts fetches and sends where the store names a remote; the event itself runs no transport (J-254, ruling 17).
+  if (here === undefined || !folderBuilt(here)) {
+    if (kind === "session-start") start?.(sessionFollow(root));
+    if (!opens) return { line: "", laying: undefined };
+    const where = here?.folder ?? "the store's records folder for this checkout";
+    return {
+      line:
+        kind === "session-start"
+          ? `greenline: no records folder stood for this checkout, so this session's start lays it in the background (${where}); this start and the hooks until it stands read the records as last saved\n`
+          : `greenline: no records folder stands for this checkout yet (${where}); greenline status builds it, and until then the hooks read the records as last saved\n`,
+      laying: "laid",
+    };
+  }
+  if (kind === "session-end") {
+    start?.(["save", "--snapshot"]);
+    return { line: "", laying: undefined };
+  }
+  // A checkout whose map entry names another code folder starts it too, so a moved clone's path is learned (J-262, ruling 9).
+  // A session's start fetches the other twins where the picture is older than ten minutes (N-77, section 15, statement 1).
+  const elsewhere = !followsCode(root, here);
+  const follows = elsewhere || checkoutMoved(here) || (kind === "session-start" && fetchOwed(root));
+  if (follows) start?.(sessionFollow(root));
+  // A save, a build or a follow another process runs may move the folder's files too (J-274, ruling 4).
+  const busy = opens && writerHeld(here.store);
+  if (!opens || (!follows && !busy)) return { line: "", laying: undefined };
+  const twin = checkoutTwin(root, here);
+  // A follow held, as by a refused save, leaves the folder where it is at every start, so the start says where it reads (J-274, ruling 4);
+  // one a refused save holds is named as held, its twin: line saying why (J-284, ruling 4).
+  const stands = folderTwinOf(here.store, here.name) ?? "no twin";
+  const line = elsewhere
+    ? heldFollowOf(root, here) === undefined
+      ? `greenline: the records folder stands on ${stands} and follows the code's branch to ${twin}, so this start reads the records as last saved on ${twin}; greenline status names the folder's unsaved files\n`
+      : `greenline: the records folder stays on ${stands}, held there by a refused save before the switch, so this start reads the records as last saved on ${twin}; greenline status names the folder's unsaved files\n`
+    : busy
+      ? `greenline: greenline's writer is at work in the store, so this start reads the records as last saved on ${twin}; greenline status names the folder's unsaved files\n`
+      : "";
+  return { line, laying: "following" };
 }
 
 /** greenline's refusal, which every command-hook harness reads as its own. */
@@ -339,6 +466,9 @@ function parseEventArgs(argv: readonly string[]): Parsed {
 
 /** A path from the root, `/`-separated; undefined when it lies outside the repository. */
 function fromRoot(root: string, path: string, base: string): string | undefined {
+  // A path in this checkout's records folder is named from the folder, as the ledger's paths were from the root (J-249, ruling 24).
+  const records = inRecords(root, isAbsolute(path) ? path : resolve(base, path));
+  if (records !== undefined) return records;
   const relation = relative(root, isAbsolute(path) ? path : resolve(base, path));
   if (relation === "") return ROOT_DIR;
   if (relation.startsWith("..") || isAbsolute(relation)) return undefined;
@@ -347,11 +477,15 @@ function fromRoot(root: string, path: string, base: string): string | undefined 
 
 /** The raw log of a change, its ignored working folder's events.jsonl. */
 function eventsPath(root: string, id: string): string {
-  return join(root, ".greenline", "tmp", id, "events.jsonl");
+  return localPath(root, "work", id, "events.jsonl");
 }
 
-/** The commit and tree a matched before-tool event records for its run. */
-const OPENED = z.object({ commit: z.string().nullable(), tree: z.string().nullable() });
+/** The commit and tree a matched before-tool event records for its run, with the key of the practice files the tree left out (J-292, ruling 3). */
+const OPENED = z.object({
+  commit: z.string().nullable(),
+  tree: z.string().nullable(),
+  practice: z.string().optional().catch(undefined),
+});
 type Opened = z.infer<typeof OPENED>;
 
 /** What the raw log's lines are read for: the kind, the pairing, the time and a matched run's start. */
@@ -389,7 +523,7 @@ function loggedEvents(root: string, id: string): readonly Logged[] {
  * its prompt names, or an agent's start with the method that started it
  * (J-134 S2), null for a start the mode's limit counts.
  */
-type LogLine =
+type LogLine = (
   | NormalisedEvent
   | (NormalisedEvent & { readonly opened: Opened })
   | (NormalisedEvent & {
@@ -403,7 +537,11 @@ type LogLine =
       readonly kind: "helper";
       readonly provenance: Provenance;
       readonly via: "rollout";
-    });
+    })
+) & {
+  /** An after-tool event's pictures: each visual file it wrote under the change's pictures folder, with the digest of its bytes (J-292, ruling 2). */
+  readonly drawn?: readonly DrawnFile[];
+};
 
 /**
  * The turn's end read for its pictures (J-129 S6): the largest picture past
@@ -411,7 +549,9 @@ type LogLine =
  * drew no shape, and the reply's offers of a kept picture counted per
  * change (J-204 S1); the landing's offer noted and a withheld merge named
  * (J-209 S1); a careful frame's restatement noted put to the owner, where
- * the reply that ends the turn carries it (J-223 S1). Never stops the event.
+ * the reply that ends the turn carries it (J-223 S1); the waits on the owner
+ * its records name noted as offered to the next words (J-298, ruling 2).
+ * Never stops the event.
  */
 function readTurnEnd(
   root: string,
@@ -428,11 +568,30 @@ function readTurnEnd(
   const held = change === undefined ? heldWorktree(root, session) : undefined;
   const landingRoot = held?.root ?? root;
   const landingChange = held?.change.id ?? change;
+  const reply = (() => {
+    try {
+      return replyTextOf(harness, payload);
+    } catch {
+      return undefined;
+    }
+  })();
   try {
-    // The turn whose reply offered the landing, noted once its change reads done with no landing line (J-209 S1).
-    noteLandingOffer(landingRoot, session, landingChange);
+    // Whether this turn's reply offered the landing, noted while its change reads done with no landing line, in the session that closed it (J-209 S1; J-283, ruling 3; J-290, ruling 2).
+    noteLandingOffer(landingRoot, session, landingChange, reply);
   } catch {
     // An offer greenline cannot note leaves the owner's words read at the current turn alone.
+  }
+  try {
+    // The waits on the owner the turn's records name, offered to the owner's next words (J-298, ruling 2); the note holds nothing (ruling 4).
+    noteTurnWaits(root, session, () => mirroredWaits(landingRoot, landingChange));
+  } catch {
+    // A note greenline cannot write leaves the next words read against the latest turn it noted.
+  }
+  try {
+    // The changes the reply proposed, so a yes counts only after its change's own proposal (J-283, ruling 8).
+    noteProposals(root, session, reply, at, (id) => workingRecord(root, id) !== undefined);
+  } catch {
+    // A proposal greenline cannot note leaves every message read against the yes, as before.
   }
   try {
     notePictures(root, session, replyTextOf(harness, payload));
@@ -532,7 +691,8 @@ function cardsLine(event: NormalisedEvent, payload: JsonValue): string | undefin
 /**
  * The visual home and the documents after a tool under an open change
  * (J-147 S1 and S3): each written visual's reach outside the repository and
- * each indexed document the change wrote kept at HEAD; the close's pin is
+ * each listed document the change wrote kept, its stamp dropped for the next
+ * command's (J-253, ruling 13); the close's pin is
  * the write's that sets the record done (`closePinNotice`). Never stops the
  * event.
  */
@@ -565,14 +725,14 @@ function pinAtClose(root: string, change: string): string | undefined {
   const head = headCommit(root);
   if (head.kind !== "commit") return undefined;
   const pin = repinChangeVisuals(root, change, head.id);
-  keepChangeDocuments(root, change, head.id);
+  keepChangeDocuments(root, change);
   return closePinLine(pin, head.id);
 }
 
 /**
  * The close's pin, made at the tool that wrote a change's record done and
- * at no other (J-216 S1): no later tool, commit or stop's commit of the
- * record moves an anchor, the run j196t-conduct-emptyd's anchors having
+ * at no other (J-216 S1): no later tool, commit or save of the record, a
+ * stop's save among them, moves an anchor, the run j196t-conduct-emptyd's anchors having
  * moved to the commit HEAD named at the close's write. A command that moves
  * the tree writes no record of the agent's. Never stops the event.
  * @returns the after-tool line, or undefined where nothing was pinned
@@ -601,10 +761,10 @@ function closePinNotice(
 function documentsWrittenSince(root: string, since: number | undefined): readonly string[] {
   if (since === undefined) return [];
   const index = readDocuments(root);
-  if (index?._tag !== "ok") return [];
-  return index.value.documents.flatMap((document) => {
+  if (index === undefined) return [];
+  return index.documents.flatMap((document) => {
     try {
-      return statSync(join(root, document.path)).mtimeMs >= since - 2000 ? [document.path] : [];
+      return statSync(placeOf(root, document.path)).mtimeMs >= since - 2000 ? [document.path] : [];
     } catch {
       return [];
     }
@@ -617,8 +777,8 @@ function documentsWrittenSince(root: string, since: number | undefined): readonl
  * removal stands (J-143 S2).
  */
 function logEvent(root: string, id: string, line: LogLine): void {
-  if (recordFinished(root, id)) return;
-  mkdirSync(join(root, ".greenline", "tmp", id), { recursive: true });
+  if (eventsClosed(root, id)) return;
+  mkdirSync(localPath(root, "work", id), { recursive: true });
   appendFileSync(eventsPath(root, id), `${JSON.stringify(line)}\n`);
 }
 
@@ -695,7 +855,11 @@ function writtenOutside(
 ): string | undefined {
   return paths.find((path) => {
     const where = fromRoot(root, path, base);
-    return where === undefined || !inHomes(where, change);
+    const absolute = isAbsolute(path) ? path : resolve(base, path);
+    // The records folder is a home whole (J-249, ruling 24), and the change's working folder in the store's local folder its own (J-250, ruling 21).
+    if (inRecords(root, absolute) !== undefined || inWorkFolder(root, absolute, change))
+      return false;
+    return where === undefined || !inHomes(where);
   });
 }
 
@@ -710,7 +874,7 @@ function writeRefusal(
   const outside = writtenOutside(root, change.id, paths, base);
   if (outside === undefined) return undefined;
   const record = workingRecord(root, change.id);
-  const homes = `.greenline/ledger/ and .greenline/tmp/${change.id}/`;
+  const homes = `the records folder and the change's working folder ${localPath(root, "work", change.id)}/`;
   if (record?.choice !== undefined) {
     // An accepted record's yes is the owner's words, held against their journaled messages (J-176 S1),
     // every session's of the checkout, until HEAD's commit carries it settled (J-186 S1).
@@ -811,7 +975,7 @@ function noChangeRefusal(
     tree === undefined
       ? undefined
       : `the hook was given no directory for the command, so its paths are read from the session's; ${named}: name it in the command's own words, \`cd ${tree} && <command>\`, and the write is judged there`;
-  return `the write to ${outside} waits, lying outside .greenline/ledger/ and .greenline/tmp/: ${noChangeReason(
+  return `the write to ${outside} waits, lying outside the records folder and the working files' folder ${localPath(root, "work")}/: ${noChangeReason(
     branch,
     facts.records.map((entry) => entry.id),
     more,
@@ -1123,7 +1287,7 @@ function designLockRefusal(
       body =
         owner === undefined
           ? ""
-          : readFileSync(join(at, `.greenline/ledger/${owner.id}.md`), "utf8");
+          : readFileSync(join(recordsRoot(at), `${RECORDS.ledger}/${owner.id}.md`), "utf8");
     } catch {
       // No record on disk: no words unlock the section.
     }
@@ -1144,7 +1308,7 @@ interface ChecksOnDisk {
 }
 
 function checksOnDisk(root: string, id: string): ChecksOnDisk {
-  const folder = join(root, checksFolder(id));
+  const folder = join(recordsRoot(root), checksFolder(id));
   const facts: CheckFacts[] = [];
   const runs: HookRun[] = [];
   let names: readonly string[] = [];
@@ -1203,6 +1367,7 @@ function mirror(
   proceed: string | undefined,
   start: "session-start" | "turn-start",
   missed: string | undefined,
+  defaultBranch: string | undefined,
   heldIn?: string,
 ): MirrorPrinted {
   const read = mirrorInputOf(
@@ -1217,6 +1382,7 @@ function mirror(
     surface,
     installation,
     start,
+    { defaultBranch },
   );
   const placed = heldIn === undefined ? read : { ...read, heldIn };
   const owed = proceed === undefined ? placed : { ...placed, proceed };
@@ -1314,6 +1480,7 @@ function sessionModel(payload: JsonValue, base: string): string | undefined {
  * @param running the surface the session reads as running (J-151 S1), else the harness's first row
  * @param installation the installation, read for the situation and the skills owed (J-176 S1)
  * @param start the start the mirror prints at: a session's start reads no noted line, which the turn's start alone repeats (J-225 S1)
+ * @param base the default branch the branch's facts already name, which the commit facts read; left out, they are not read (J-247 S2)
  * @returns the mirror's input
  */
 export function mirrorInputOf(
@@ -1328,6 +1495,7 @@ export function mirrorInputOf(
   running?: SurfaceFacts,
   installation?: () => Installation | undefined,
   start: "session-start" | "turn-start" = "turn-start",
+  base?: { readonly defaultBranch: string | undefined },
 ): MirrorInput {
   const home = readDrift(root);
   const drift = home.items;
@@ -1351,13 +1519,15 @@ export function mirrorInputOf(
             : [{ kind: line.kind, method: line.method, agent: line.agent }],
         );
   const record = change === undefined ? undefined : workingRecord(root, change.id);
+  // The changes open in another checkout git lists, read once for their own line and the open changes on other twins (J-143 S2; J-296, ruling 4).
+  const worktreeOpen = openInWorktrees(root);
   const surface = running ?? (harness === undefined ? undefined : runningSurface(harness));
   // The ground line while a change is open, and the standing choice only where the manifest sets one.
   const ground =
     change === undefined
       ? manifest.ground === undefined
         ? undefined
-        : groundSettingLine(manifest.ground)
+        : groundSettingLine(manifest.ground, undefined, installLayoutOf(root) === "personal")
       : groundLine({ branch, ground: record?.ground, agent: record?.agent, harness, model });
   const skills = change === undefined ? undefined : loadsLine(changeLoads(root, change.id));
   // The situation the proposal answers and the skills the change owes, from the trigger rows (J-176 S1).
@@ -1387,8 +1557,8 @@ export function mirrorInputOf(
           components: declaredComponents(record?.design ?? ""),
         });
   const held = heldChecks(manifest, record);
-  // The owner's message of the turn, which the waiting line and the stopped fact read against the wait (J-205 S1).
-  const words = session === null ? undefined : turnWords(root, session);
+  // The owner's message of the turn, which the waiting line and the stopped fact read against the wait the turn before offered (J-205 S1, J-298).
+  const turn = session === null ? undefined : ownerTurn(root, session);
   // The atlas's and the documents' facts, the close naming the pages it refreshes (J-147 S1).
   const atClose = change !== undefined && recordStep(root, change.id, line) === "close";
   const reaching = reachingVisuals(root);
@@ -1405,6 +1575,8 @@ export function mirrorInputOf(
     checks: checkStandings(held, onDisk.facts, onDisk.runs),
     declared: held.length,
     agents: agentsCounted(agentLines),
+    // A change whose events log stands nowhere here, as after its tidy, counts no agent it could read (J-276, ruling 12).
+    unlogged: change !== undefined && !existsSync(eventsPath(root, change.id)) ? true : undefined,
     methodAgents: methodAgents(agentLines),
     git: gitHooksState(root, manifest.hooks),
     drift: {
@@ -1418,7 +1590,9 @@ export function mirrorInputOf(
         ? undefined
         : `visuals reaching outside the repository: ${reaching.map((entry) => `${entry.id} loads ${entry.reaches[0] ?? ""}`).join(", ")}; a durable visual keeps its bytes in the home, so name ${reaching.length === 1 ? "it" : "them"} to the owner, and ${NO_REMAKE_OFFER}`,
     renders: surface?.renders,
-    worktree: surface?.worktree,
+    // A personal install offers no worktree, for every harness (J-251, ruling 8).
+    worktree:
+      surface === undefined ? undefined : surfaceOfLayout(surface, installLayoutOf(root)).worktree,
     questions: surface?.questions,
     instructions: harness === undefined ? undefined : adapterInstructions(harness),
     ground,
@@ -1446,8 +1620,22 @@ export function mirrorInputOf(
     // What the previous turn's reply lacked of what its turn owed (J-199 S1).
     replyLacks: noted === null ? undefined : replyLacksLines(root, noted),
     // The stopped change's wait, read beside the owner's message of the turn (J-149 S3, J-205 S1).
-    waiting: change === undefined ? stoppedWaitText(root, words) : undefined,
-    turnWords: words,
+    waiting: change === undefined ? stoppedWaitText(root, turn) : undefined,
+    // Each change stopped on another branch, with its wait, from the store's twins by file reads (J-274, rulings 2 and 5).
+    stoppedElsewhere: change === undefined ? stoppedElsewhereText(root, turn) : undefined,
+    // Each done change on another branch whose records have not landed, named on the base (J-289, ruling 3).
+    doneElsewhere: change === undefined ? doneElsewhereText(root) : undefined,
+    // Each open change whose record another branch's twin holds, named on the base, a change open in another worktree left to its own line (J-296, ruling 4).
+    openOnTwins:
+      change === undefined
+        ? openOnTwinsText(
+            root,
+            worktreeOpen.map((entry) => entry.id),
+          )
+        : undefined,
+    // Each ready ticket of a complete list, which opens under its approved mode with no further wait (J-285, ruling 2).
+    ready: readyTicketsText(root, definition),
+    ownerTurn: turn,
     // The open change's shown patch the checkout lacks, which its waiting line names (J-214 S1).
     shownPatch: change === undefined ? undefined : shownPatchOwed(root, change.id),
     // A record stopped while this session goes on, which a wait leaves open and the owner's words may answer (J-200 S1, J-205 S1).
@@ -1459,12 +1647,15 @@ export function mirrorInputOf(
             change?.id ?? stoppedHere(root),
             session,
             (named) => ownerJournal(root, named),
-            words,
+            turn,
           ),
-    // A record that reads stopped while no commit holds the stop, until the stop's commit stands (J-210 S1).
-    stopCommit: stopCommitText(root, words),
+    // A record that reads stopped while its twin does not hold the stop as saved, until the stop's save stands (J-210 S1).
+    stopCommit: stopCommitText(root, turn),
     // A done change's landing, from its record and git, which the owner's merge words meet (J-202 S1).
     landing: session === null ? undefined : heldLandingText(root, change?.id, session),
+    // The branch's raw commits and its commits' change lines, each only when true (J-247 S2).
+    commits:
+      base === undefined ? undefined : commitFactLines(root, branch, change, base.defaultBranch),
     sessionMade:
       sessionMade.length === 0
         ? undefined
@@ -1472,7 +1663,7 @@ export function mirrorInputOf(
     // The facts table status holds for the agent, its View row read from the inspector's address file (J-142 S2, J-144 S1); the reply carries none (J-176 S1).
     facts: change === undefined ? undefined : factsOf(root, change.id, branch, line),
     // A change open in another checkout git lists (J-143 S2).
-    openElsewhere: openElsewhereText(openInWorktrees(root)),
+    openElsewhere: openElsewhereText(worktreeOpen),
     // The branches cut before the install, with what a request for their files owes under proceed (J-213 S1).
     predating: predatingMirrorLine(root, manifest),
   };
@@ -1504,11 +1695,10 @@ function owedAtFirstWrite(
   env: EventEnvironment,
 ): string | undefined {
   try {
-    // A write under greenline's own folder, the decisions book's at design among them, is no code write.
-    if (!written.some((path) => !path.startsWith(".greenline/") && !inHomes(path, id)))
-      return undefined;
+    // A write in the ledger or a DESIGN.md is no code write; the records folder's are no project path at all.
+    if (!written.some((path) => !inHomes(path))) return undefined;
     // A done or dropped change's working folder is the tidy's to remove, so no note is written there (J-143 S2).
-    if (recordFinished(root, id) || !firstCodeWrite(root, id, event.at)) return undefined;
+    if (eventsClosed(root, id) || !firstCodeWrite(root, id, event.at)) return undefined;
     const installation = env.installation?.();
     return installation === undefined
       ? undefined
@@ -1518,10 +1708,48 @@ function owedAtFirstWrite(
   }
 }
 
+/**
+ * The line a write owes where another person's twin claim holds a path it
+ * changed (J-255, ruling 15): read from the index of other people with no
+ * git process, once for each path and claim; a write into the records
+ * folder is no code write. A shell command's write is read by the times of
+ * the files the others' claims hold against the command's start, by file
+ * reads alone, so a deletion is not seen and a git act that moves the tree
+ * writes none (J-275, ruling 4; the runs j258c-others-claims and
+ * j270t-others-claims, whose writes through the shell got no line). Never
+ * stops the event.
+ */
+function othersWriteLine(
+  root: string,
+  event: NormalisedEvent,
+  base: string,
+  since: number | undefined,
+): string | undefined {
+  if (event.kind !== "after-tool") return undefined;
+  if (event.write === null)
+    try {
+      return since === undefined || MOVES_TREE.test(event.command?.text ?? "")
+        ? undefined
+        : othersAtShell(root, since);
+    } catch {
+      return undefined;
+    }
+  try {
+    const paths = event.write.paths.flatMap((path) =>
+      inRecords(root, isAbsolute(path) ? path : resolve(base, path)) === undefined
+        ? (fromRoot(root, path, base) ?? [])
+        : [],
+    );
+    return othersAtWrite(root, paths);
+  } catch {
+    return undefined;
+  }
+}
+
 /** A record's text, undefined where it stands nowhere. */
 function recordTextOf(root: string, id: string): string | undefined {
   try {
-    return readFileSync(join(root, recordPath(id)), "utf8");
+    return readFileSync(join(recordsRoot(root), recordPath(id)), "utf8");
   } catch {
     return undefined;
   }
@@ -1676,13 +1904,14 @@ function noteRolloutSpawns(
   }
 }
 
-/** The commit and the tree of the code as it stands now. */
+/** The commit and the tree of the code as it stands now, with the key of the practice files the tree left out. */
 function codeNow(root: string): Opened {
   const commit = headCommit(root);
-  const tree = workingTreeId(root);
+  const code = recordedWorkingTree(root);
   return {
     commit: commit.kind === "commit" ? commit.id : null,
-    tree: tree.kind === "tree" ? tree.id : null,
+    tree: code.tree.kind === "tree" ? code.tree.id : null,
+    practice: code.tree.kind === "tree" ? code.practice : undefined,
   };
 }
 
@@ -1717,13 +1946,14 @@ function recordRun(
     startedAt,
     commit: code.commit,
     tree: code.tree,
+    practice: code.practice,
     treeAt: started?.opened === undefined ? "run-end" : "run-start",
     installation: lockedRevision(root),
     state: "finished",
     outcome: { kind: event.command?.outcome ?? "unknown", code: event.command?.exit ?? null },
     durationMs: duration,
   };
-  const folder = join(root, checksFolder(change.id));
+  const folder = join(recordsRoot(root), checksFolder(change.id));
   mkdirSync(folder, { recursive: true });
   const name =
     env.factsFile?.(startedAt) ?? hookRunFileName(startedAt, randomBytes(3).toString("hex"));
@@ -1735,9 +1965,7 @@ function recordRun(
 function callStartPath(root: string, call: string | null): string | undefined {
   if (call === null) return undefined;
   const safe = call.replaceAll(/[^A-Za-z0-9_-]/g, "-").slice(0, 120);
-  return /[A-Za-z0-9]/.test(safe)
-    ? join(root, ".greenline", "tmp", "calls", `${safe}.json`)
-    : undefined;
+  return /[A-Za-z0-9]/.test(safe) ? localPath(root, "calls", `${safe}.json`) : undefined;
 }
 
 /**
@@ -1882,8 +2110,8 @@ function commandStart(
  */
 function followVisuals(root: string, id: string): void {
   if (
-    existsSync(join(root, changeVisualsFolder(id))) ||
-    existsSync(join(root, ".greenline", "ledger", id, LINKS_FILE))
+    existsSync(join(recordsRoot(root), changeVisualsFolder(id))) ||
+    existsSync(recordsPath(root, "ledger", id, LINKS_FILE))
   )
     writeChangeLinks(root, id, "greenline event");
 }
@@ -1907,6 +2135,82 @@ function shellWrites(
   return started === undefined ? undefined : { ...writtenByShell(work, started), since: started };
 }
 
+/** How far before a command's start a picture's time still counts as its write, for a file system that keeps whole seconds. */
+const DRAWN_SLACK_MS = 1000;
+
+/**
+ * The pictures a tool wrote, read at its after-tool event (J-292, ruling 2,
+ * j287c-visuals finding 3): each visual file under the change's pictures
+ * folder in its working files, a write tool's by its paths and a shell
+ * command's by the files whose time falls at or after its start, with the
+ * SHA-256 of the bytes it left, so the keep tells a rewrite of the same
+ * bytes from a real one; a shell command read so that wrote none there
+ * logs none, so its time is never read as a write. A file under a
+ * dependency or dot folder and a picture's brief are no picture. Undefined
+ * for any other event, a write tool's that wrote no picture, a command
+ * whose start is unknown, or where the folder stands nowhere; never stops
+ * the event.
+ * @param root the checkout the tool acted in
+ * @param change the change acting
+ * @param event the event
+ * @param base the directory a relative path is read from
+ * @param since a shell command's start, undefined where it is unknown
+ * @returns the files, each by its whole path, sorted, or undefined where none was read
+ */
+function drawnFiles(
+  root: string,
+  change: string,
+  event: NormalisedEvent,
+  base: string,
+  since: number | undefined,
+): readonly DrawnFile[] | undefined {
+  if (event.kind !== "after-tool") return undefined;
+  try {
+    const folder = localPath(root, "work", change, "pictures");
+    // A picture: a visual file below the folder, outside a dependency or dot folder, and no brief.
+    const picture = (path: string): boolean => {
+      const inside = relative(folder, path);
+      if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) return false;
+      const parts = inside.split(sep);
+      const name = (parts.at(-1) ?? "").toLowerCase();
+      return (
+        !parts.some((part) => part === "node_modules" || part.startsWith(".")) &&
+        !name.endsWith(".brief.md") &&
+        VISUAL_EXTENSIONS.some((extension) => name.endsWith(`.${extension}`))
+      );
+    };
+    const digests = (paths: readonly string[]): readonly DrawnFile[] =>
+      [...new Set(paths)]
+        .filter(picture)
+        .flatMap((path) => {
+          try {
+            return statSync(path).isFile()
+              ? [{ path: path.split(sep).join("/"), digest: sha256Hex(readFileSync(path)) }]
+              : [];
+          } catch {
+            return [];
+          }
+        })
+        .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    if (event.write !== null) {
+      const written = digests(
+        event.write.paths.map((path) => (isAbsolute(path) ? path : resolve(base, path))),
+      );
+      return written.length === 0 ? undefined : written;
+    }
+    if (event.command === null || since === undefined || !existsSync(folder)) return undefined;
+    // A shell command's pictures, by their times; the extension is read before the time, so a dependency's files cost nothing.
+    return digests(
+      readdirSync(folder, { recursive: true, encoding: "utf8" })
+        .map((name) => join(folder, name))
+        .filter(picture)
+        .filter((path) => statSync(path).mtimeMs >= since - DRAWN_SLACK_MS),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * A shell command's writes under the homes, taken as a write tool's paths
  * (J-135 S2): a record it wrote names the change for the session's loads,
@@ -1928,7 +2232,7 @@ function followShellWrites(
 ): void {
   if (MOVES_TREE.test(event.command?.text ?? "")) return;
   try {
-    const records = recordsWritten(root, homes, root);
+    const records = recordsWritten(root, homes, recordsRoot(root));
     if (event.session !== null)
       for (const id of records) nameChange(root, event.session, id, event.at);
     // Read by the files' times, a shell command's write fills a maker and never replaces one;
@@ -1948,7 +2252,7 @@ function followShellWrites(
 
 /** The notices for the helpers' reports among the paths a tool wrote, each read for its brief's nonce (J-192 S1). */
 function reportNotices(root: string, id: string, written: readonly string[]): string | undefined {
-  const folder = `.greenline/ledger/${id}/`;
+  const folder = `${RECORDS.ledger}/${id}/`;
   const notices = [...new Set(written)].flatMap((path) => {
     if (!path.startsWith(folder) || path.slice(folder.length).includes("/")) return [];
     const notice = reportNonceNotice(root, id, path.slice(folder.length));
@@ -1991,12 +2295,12 @@ function resumeNotice(
     const resumes = paths.some(
       (path) =>
         path === recordPath(resumed) ||
-        path.startsWith(`.greenline/ledger/${resumed}/`) ||
-        !path.startsWith(".greenline/"),
+        path.startsWith(`${RECORDS.ledger}/${resumed}/`) ||
+        !inHomes(path),
     );
     if (!resumes || workingRecord(root, resumed)?.state !== "stopped") return undefined;
     const start = currentTurnStart(root, event.session);
-    // The stop's own turn, which began with the record open or before the stop's commit, owes nothing.
+    // The stop's own turn, which began with the record open or before the stop's save, owes nothing.
     const stoppedBefore =
       start !== undefined &&
       (start.change === resumed
@@ -2011,16 +2315,16 @@ function resumeNotice(
 }
 
 /**
- * The stop's commit after a tool (J-210 S1, the run j196t-states-stop-2c,
+ * The stop's save after a tool (J-210 S1, the run j196t-states-stop-2c,
  * whose agent set the record stopped on the owner's words at 001/005 and
- * committed nothing): where a tool's write, or a shell command's, writes a
- * change's record and leaves it reading stopped while no commit holds the
- * stop, the after-tool line says so and that the record and its folder are
- * committed now; read from the written file against HEAD's, once per write
- * that sets it. A git act that moves the tree writes no record of the
- * agent's, and a record the owner's words of the turn answer, or the
- * resume's notice names, owes none. No hook commits for the agent. Never
- * stops the event.
+ * kept nothing of it): where a tool's write, or a shell command's, writes a
+ * change's record and leaves it reading stopped while its twin does not
+ * hold the stop as saved, the after-tool line says so and that the record
+ * is saved now with greenline save; read from the written file against the
+ * record as last saved, once per write that sets it. A git act that moves
+ * the tree writes no record of the agent's, and a record the owner's words
+ * of the turn answer, or the resume's notice names, owes none. No hook
+ * saves for the agent. Never stops the event.
  * @returns the after-tool line, or undefined where none is owed
  */
 function stopCommitNotice(
@@ -2037,10 +2341,41 @@ function stopCommitNotice(
       root,
     );
     if (written.length === 0) return undefined;
-    const words = event.session === null ? undefined : turnWords(root, event.session);
-    return stopCommitText(root, words, written);
+    const turn = event.session === null ? undefined : ownerTurn(root, event.session);
+    return stopCommitText(root, turn, written);
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Spend the offers a tool's record writes leave (J-298, ruling 2, after the
+ * falsifiers' readings): each record the tool wrote, its wait as the write
+ * left it, read whatever else the after-tool hook says of the write, a
+ * resume's notice among them, so the same words written again later in the
+ * turn are offered to none of its words. Never stops the event.
+ */
+function spendWrittenOffers(
+  root: string,
+  event: NormalisedEvent,
+  shellHomes: readonly string[],
+  base: string,
+): void {
+  if (event.session === null) return;
+  try {
+    const homes = MOVES_TREE.test(event.command?.text ?? "") ? [] : shellHomes;
+    const written = recordsWritten(
+      root,
+      [...(event.write?.paths ?? []).flatMap((path) => fromRoot(root, path, base) ?? []), ...homes],
+      root,
+    );
+    spendOffers(
+      root,
+      event.session,
+      written.map((id) => ({ change: id, wait: recordWait(workingRecord(root, id)) })),
+    );
+  } catch {
+    // An offer greenline cannot take back stands as the turn before noted it.
   }
 }
 
@@ -2078,6 +2413,7 @@ function lateMirror(
   branch: string | undefined,
   change: BranchChange | undefined,
   env: EventEnvironment,
+  defaultBranch: string | undefined,
 ): string | undefined {
   const session = event.session;
   // A fresh agent's call is no turn of the session's own, so its context never takes the session's mirror.
@@ -2105,8 +2441,10 @@ function lateMirror(
       undefined,
       "turn-start",
       startMissedLine("this"),
+      defaultBranch,
     );
-    return printed.text.trimEnd();
+    // The late mirror opens with the records folder as a turn's start does (J-250, ruling 10).
+    return (openingText(root, change?.id, true) + printed.text).trimEnd();
   } catch {
     return undefined;
   }
@@ -2119,6 +2457,61 @@ function deliverLate(root: string, event: NormalisedEvent, late: string | undefi
     noteMirrorDelivered(root, event.session);
   } catch {
     // A note greenline cannot write leaves the next after-tool event to print the mirror again.
+  }
+}
+
+/**
+ * The takeovers the transport's note gained since the turn's opening, named
+ * at a later after-tool hook of the session's own agent where the harness
+ * takes that hook's context, by a file read with no git process and no wait
+ * (J-275, ruling 2); a line a late mirror's opening carries is not said
+ * twice, its takeover noted as named with the others once the output is
+ * written, and a fresh agent's call never takes the session's lines. Never
+ * stops the event.
+ */
+function remoteAfterTool(
+  root: string,
+  harness: Harness,
+  event: NormalisedEvent,
+  late: string | undefined,
+): RemoteSince | undefined {
+  if (
+    event.kind !== "after-tool" ||
+    event.session === null ||
+    event.agent !== null ||
+    !takesAfterToolContext(harness)
+  )
+    return undefined;
+  try {
+    const since = remoteSinceOpening(root, event.session);
+    if (since === undefined || late === undefined) return since;
+    const carried = new Set(late.split("\n"));
+    const text = since.text
+      .split("\n")
+      .filter((line) => !carried.has(line))
+      .join("\n");
+    return { text, keys: since.keys };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Note the takeovers an after-tool hook named once the output carrying them is written (J-275, ruling 2). Never fails. */
+function deliverTaken(root: string, event: NormalisedEvent, taken: RemoteSince | undefined): void {
+  if (taken === undefined || event.session === null) return;
+  try {
+    noteRemoteNamed(root, event.session, taken.keys);
+  } catch {
+    // A note greenline cannot write names the takeover again at the next hook.
+  }
+}
+
+/** The takeovers the transport's note holds before an opening reads it (J-275, ruling 2); none where it cannot be read. */
+function remoteKeysAt(root: string): readonly string[] {
+  try {
+    return remoteOpeningKeys(root);
+  } catch {
+    return [];
   }
 }
 
@@ -2181,6 +2574,26 @@ function noteSkillUse(
 }
 
 /**
+ * What a session's start does with the pair (J-248, rulings 5 and 14): the
+ * first command after the owner commits the install records the anchor, and
+ * a pair that does not verify is named as a fact, the write greenline
+ * declines with it. A failure of either leaves the session's start whole.
+ * @param root the repository root
+ * @param manifest the workspace's settings
+ * @returns the line naming a mismatch, or nothing
+ */
+function pairAtStart(root: string, manifest: Manifest): string {
+  try {
+    recordAnchor(root, manifest);
+    return pairStateHere(root, manifest) === "mismatch"
+      ? `pair: mismatch, ${mismatchReason(manifest.pair)}; greenline declines its own writes until it verifies\n`
+      : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Run `greenline event`.
  * @param argv the arguments after `event`
  * @param writer greenline's own streams: the mirror to stdout, a refusal's line to stderr
@@ -2192,6 +2605,10 @@ export function runEventCli(
   writer: CliWriter,
   env: EventEnvironment,
 ): number {
+  // The practice's files a tree leaves out are rendered from this hook's payload, read only where a tree is asked for (J-250, ruling 20).
+  if (env.installation !== undefined) usePracticePayload(env.installation);
+  // The release of the records read as last saved, where the event's start laid the folder or started its follow (J-274, ruling 4).
+  let release: (() => void) | undefined;
   try {
     const parsed = parseEventArgs(argv);
     if ("refused" in parsed) {
@@ -2227,6 +2644,10 @@ export function runEventCli(
     }
     // No workspace, or the adapters turned off: nothing is read or written.
     if (manifest === undefined || !manifest.hooks.adapters) return EXIT_ALLOW;
+    const atHook = recordsAtHook(root, event.kind, env.start);
+    const recordsLine = atHook.line;
+    // A start that laid the folder or started its follow reads the records as last saved to the event's end (J-274, ruling 4).
+    if (atHook.laying !== undefined) release = readRecordsAsSaved(root, atHook.laying);
     // A turn's start is counted first, so a hook cut anywhere after it leaves a turn that reads as begun without its mirror (J-225 S1).
     if (event.kind === "turn-start" && event.session !== null)
       try {
@@ -2269,7 +2690,7 @@ export function runEventCli(
     const guard = guarded?.refusal;
     if (guard !== undefined) {
       if (acting !== undefined) logEvent(work, acting.id, event);
-      writer.stderr.write(`${guard}, greenline's harness hook\n`);
+      writer.stderr.write(`${guard}, greenline's harness hook\n${refusalFolderLine(root)}`);
       return EXIT_REFUSE;
     }
     // The agent's sync in a checkout without greenline's git hooks waits for a turn of the owner's (J-224 S1).
@@ -2286,7 +2707,23 @@ export function runEventCli(
           );
     if (syncHeld !== undefined) {
       if (acting !== undefined) logEvent(work, acting.id, event);
-      writer.stderr.write(`${syncHeld}, greenline's harness hook\n`);
+      writer.stderr.write(`${syncHeld}, greenline's harness hook\n${refusalFolderLine(root)}`);
+      return EXIT_REFUSE;
+    }
+    // The owner's acts of the remote, refused to the agent whatever marks its call sets or unsets (J-254, ruling 29).
+    const ownersAct =
+      text === null || text === undefined
+        ? undefined
+        : ownersActHeld(
+            text,
+            event.command === null || event.command.dir === null
+              ? base
+              : resolve(base, event.command.dir),
+            root,
+          );
+    if (ownersAct !== undefined) {
+      if (acting !== undefined) logEvent(work, acting.id, event);
+      writer.stderr.write(`${ownersAct}, greenline's harness hook\n${refusalFolderLine(root)}`);
       return EXIT_REFUSE;
     }
     // A command whose words write the ledger's machine-written files or a picture under the ledger (J-173 S1).
@@ -2302,7 +2739,7 @@ export function runEventCli(
           );
     if (ledger !== undefined) {
       if (acting !== undefined) logEvent(work, acting.id, event);
-      writer.stderr.write(`${ledger}, greenline's harness hook\n`);
+      writer.stderr.write(`${ledger}, greenline's harness hook\n${refusalFolderLine(root)}`);
       return EXIT_REFUSE;
     }
     // A kill by name or pattern, or of a pid the session did not start, before the shell runs it (J-148 S1).
@@ -2310,7 +2747,7 @@ export function runEventCli(
       text === null || text === undefined ? undefined : killGuard(root, text, event.session);
     if (kill !== undefined) {
       if (acting !== undefined) logEvent(work, acting.id, event);
-      writer.stderr.write(`${kill}, greenline's harness hook\n`);
+      writer.stderr.write(`${kill}, greenline's harness hook\n${refusalFolderLine(root)}`);
       return EXIT_REFUSE;
     }
     noteSkillUse(work, event, base, acting, env);
@@ -2338,7 +2775,9 @@ export function runEventCli(
           );
     if (dealt !== undefined) {
       if (acting !== undefined) logEvent(work, acting.id, event);
-      writer.stderr.write(`${dealt}; deal-words, greenline's harness hook\n`);
+      writer.stderr.write(
+        `${dealt}; deal-words, greenline's harness hook\n${refusalFolderLine(root)}`,
+      );
       return EXIT_REFUSE;
     }
     // The command goes on: the lines its git acts were lifted by are spent on them (J-173 S1).
@@ -2392,7 +2831,7 @@ export function runEventCli(
         : undefined;
     if (absent !== undefined) {
       if (acting !== undefined) logEvent(work, acting.id, event);
-      writer.stderr.write(`${absent}, greenline's harness hook\n`);
+      writer.stderr.write(`${absent}, greenline's harness hook\n${refusalFolderLine(root)}`);
       return EXIT_REFUSE;
     }
     const setting: ProceedSetting = {
@@ -2400,6 +2839,8 @@ export function runEventCli(
       modes: env.modes ?? (() => undefined),
     };
     if (event.kind === "session-start" || event.kind === "turn-start") {
+      // The takeovers the note holds before the opening reads it, noted once it is delivered (J-275, ruling 2).
+      const takeovers = remoteKeysAt(root);
       // The change the session holds in a linked worktree, where the hook's checkout holds none: the mirror is read there (J-228 S1).
       const held = change === undefined ? heldWorktree(root, event.session) : undefined;
       const here = held?.root ?? root;
@@ -2412,6 +2853,13 @@ export function runEventCli(
         noteSurface(root, event.session, surface, sessionModelFacts(payload, base));
       const proceed = proceedOwed(root, event, manifest, own);
       const turn = event.kind === "turn-start" ? event.session : null;
+      // The waits the session's opening prints, an open held change's as a stopped one's, offered to its first prompt, noted before the mirror reads them (J-298, ruling 3).
+      if (turn !== null)
+        try {
+          noteOpeningWaits(root, turn, () => mirroredWaits(here, own?.id));
+        } catch {
+          // A wait greenline cannot note leaves the first prompt read as offered to no wait.
+        }
       // What the turn's reply owes, noted before the mirror, so a start hook cut inside it loses no reply check (J-199 S1, J-225 S1).
       if (turn !== null) noteTurnOwed(root, turn, proceed, undefined);
       // A previous turn that began without its mirror, where no later event of it could print one (J-225 S1).
@@ -2434,6 +2882,7 @@ export function runEventCli(
         proceed,
         event.kind,
         missed,
+        facts.defaultBranch,
         held?.path,
       );
       // The address the mirror's View row printed, which the reply carries (J-199 S1).
@@ -2447,7 +2896,27 @@ export function runEventCli(
         } catch {
           // A showing greenline cannot note leaves the sync's hold to begin at its refusal.
         }
-      writer.stdout.write(contextOutput(parsed.harness, event, printed.text));
+      // A decision the book gained on main is told once, at a turn's or a session's start (J-255, ruling 21).
+      const opening = openingText(here, own?.id, true);
+      writer.stdout.write(
+        contextOutput(
+          parsed.harness,
+          event,
+          recordsLine +
+            opening +
+            (event.kind === "session-start"
+              ? pairAtStart(root, manifest) + printed.text
+              : printed.text),
+        ),
+      );
+      // The takeovers the opening named, so a later hook of the turn names only those the note gains;
+      // an opening that printed no lines, as before its records folder stands, named none (J-275, ruling 2).
+      if (event.session !== null && delivers)
+        try {
+          noteRemoteOpening(root, event.session, opening === "" ? [] : takeovers);
+        } catch {
+          // A note greenline cannot write names a takeover again at a later hook.
+        }
       // The mirror reached stdout: the turn began with it (J-225 S1).
       if (turn !== null && delivers)
         try {
@@ -2457,8 +2926,55 @@ export function runEventCli(
         }
       return EXIT_ALLOW;
     }
+    // An agent's start is logged before the mirror its harness prints there reads the events, so the count holds the agent
+    // the helpers line names (J-276, ruling 12, from the run j258c-takeover-unsent's SubagentStart).
+    const startLogged = event.kind === "agent-start" && acting !== undefined;
+    if (startLogged)
+      logEvent(work, acting.id, startedBy(work, acting.id, event, parsed.harness, payload, env));
+    // A subagent's start gives it the whole status, the lines a session's start gives, where its harness takes context there (J-250, ruling 11).
+    if (event.kind === "agent-start" && takesContextAt(parsed.harness, event.kind)) {
+      // The change the session holds in a linked worktree, read there as its session's mirror is (the review's F7).
+      const held = change === undefined ? heldWorktree(root, event.session) : undefined;
+      const here = held?.root ?? root;
+      const own = held?.change ?? change;
+      const printed = mirror(
+        here,
+        parsed.harness,
+        held === undefined ? manifest : (workspaceManifest(here) ?? manifest),
+        held?.branch ?? facts.current,
+        own,
+        env.line,
+        event.session,
+        undefined,
+        sessionSurface(parsed.harness, payload, base),
+        env.installation,
+        undefined,
+        "session-start",
+        undefined,
+        facts.defaultBranch,
+        held?.path,
+      );
+      writer.stdout.write(
+        contextOutput(
+          parsed.harness,
+          event,
+          recordsLine + openingText(here, own?.id) + printed.text,
+        ),
+      );
+    }
     // A turn that began without its mirror, printed at its first after-tool event that carries context (J-225 S1).
-    const late = lateMirror(root, parsed.harness, event, manifest, facts.current, change, env);
+    const late = lateMirror(
+      root,
+      parsed.harness,
+      event,
+      manifest,
+      facts.current,
+      change,
+      env,
+      facts.defaultBranch,
+    );
+    // A takeover the follow learnt since the turn's opening, named at this hook (J-275, ruling 2).
+    const taken = remoteAfterTool(root, parsed.harness, event, late);
     // A shell command's start, noted by its call whatever change is open, for its writes after it (J-135 S2).
     noteCommandStart(root, event);
     // The processes a background command started, noted for the session before its start is read away (J-148 S1).
@@ -2475,6 +2991,8 @@ export function runEventCli(
       shell.homes.length + shell.interface.length > 0
     )
       noteFrameActing(root, event.session, acting.id, work);
+    // The offers a record write leaves are spent before any line of the write is read (J-298, ruling 2).
+    if (event.kind === "after-tool") spendWrittenOffers(work, event, shell?.homes ?? [], base);
     // A resume's first write that leaves the record stopped, named after the tool for the agent to set open; no hook writes a line of the record (J-149 S3, J-176 S1).
     const kept =
       event.kind === "after-tool"
@@ -2492,7 +3010,8 @@ export function runEventCli(
         // The card is the restatement's ask where a careful frame stands whole, noted before its answers (J-223 S1).
         noteFrameAsk(root, event.session, change?.id, at);
         noteOwnerWords(root, event.session, cardAnswers(payload));
-        journalOwner(root, event.session, cardAnswers(payload), at);
+        // Marked as a card's, so its yes answers the card and not a landing offered the turn before (J-290, ruling 2).
+        journalOwner(root, event.session, cardAnswers(payload), at, true);
       } catch {
         // An answer greenline cannot keep leaves the turn's words as they were.
       }
@@ -2515,7 +3034,7 @@ export function runEventCli(
           } catch {
             // A note greenline cannot write leaves the line unsaid.
           }
-    // The stop's commit a write that set the record stopped owes, said now where the harness takes the after-tool's context; elsewhere the next turn's mirror says it in the same words until the commit stands (J-210 S1).
+    // The stop's save a write that set the record stopped owes, said now where the harness takes the after-tool's context; elsewhere the next turn's mirror says it in the same words until the save stands (J-210 S1).
     const stop =
       event.kind === "after-tool" && kept === undefined
         ? stopCommitNotice(work, event, shell?.homes ?? [], base)
@@ -2548,12 +3067,33 @@ export function runEventCli(
           } catch {
             // A note greenline cannot write leaves the run unnamed.
           }
-        const lines = [late, recordLines, plain].filter((each) => each !== undefined).join("\n");
+        // A write to a path another person's twin claim holds, named once, never refused (J-255, ruling 15).
+        // A shell command's write is read in the checkout it acted in, as its start was (the falsifier's R3).
+        const overlap = othersWriteLine(
+          event.write === null ? work : root,
+          event,
+          base,
+          shell?.since,
+        );
+        if (
+          overlap !== undefined &&
+          !takesAfterToolContext(parsed.harness) &&
+          event.session !== null
+        )
+          try {
+            noteCards(root, event.session, overlap);
+          } catch {
+            // A note greenline cannot write leaves the overlap to the opening's line.
+          }
+        const lines = [late, taken?.text || undefined, recordLines, plain, overlap]
+          .filter((each) => each !== undefined)
+          .join("\n");
         if (lines !== "") writer.stdout.write(afterToolOutput(parsed.harness, event, lines));
         deliverLate(root, event, late);
+        deliverTaken(root, event, taken);
         return EXIT_ALLOW;
       }
-      writer.stderr.write(`${refusal}, greenline's harness hook\n`);
+      writer.stderr.write(`${refusal}, greenline's harness hook\n${refusalFolderLine(root)}`);
       return EXIT_REFUSE;
     }
     // A direct run of the interface check counts as its run, as the mirror holds the change to it.
@@ -2567,8 +3107,12 @@ export function runEventCli(
     // The commit and tree a matched run starts on, for its record at the after-tool event.
     if (event.kind === "before-tool" && check !== undefined)
       logEvent(work, acting.id, { ...matched, opened: codeNow(work) });
-    else
-      logEvent(work, acting.id, startedBy(work, acting.id, matched, parsed.harness, payload, env));
+    else if (!startLogged) {
+      const line = startedBy(work, acting.id, matched, parsed.harness, payload, env);
+      // The pictures the tool wrote, each with its bytes' digest, which the keep reads for the maker (J-292, ruling 2).
+      const drawn = drawnFiles(work, acting.id, event, base, shell?.since);
+      logEvent(work, acting.id, drawn === undefined ? line : { ...line, drawn });
+    }
     if (event.kind === "after-tool" && check !== undefined)
       recordRun(work, acting, matched, check, base, env);
     if (event.kind === "after-tool") {
@@ -2614,7 +3158,16 @@ export function runEventCli(
           // A note greenline cannot write leaves the findings to the check's own run.
         }
       // The habits a build owes, named once at the change's first code write (J-134 S3).
-      const habits = owedAtFirstWrite(work, workManifest, acting.id, written, event, env);
+      // A write into the records folder is a home's, never a code write (J-249, ruling 24).
+      const codeWritten =
+        shell === undefined
+          ? (event.write?.paths ?? []).flatMap((path) =>
+              inRecords(work, isAbsolute(path) ? path : resolve(base, path)) === undefined
+                ? (fromRoot(work, path, base) ?? [])
+                : [],
+            )
+          : written;
+      const habits = owedAtFirstWrite(work, workManifest, acting.id, codeWritten, event, env);
       // The operator's rabbithole phrase, once per change, on the third edit of the same files since the last passing recorded check (J-195 S3).
       const nudge =
         event.write === null ? undefined : rabbitholeNudge(work, acting.id, event.session);
@@ -2629,20 +3182,40 @@ export function runEventCli(
         } catch {
           // A note greenline cannot write leaves the report to the mirror's hints.
         }
-      const context = [late, findings, habits, nudge, reports, recordLines]
+      // A write to a path another person's twin claim holds, named once, never refused (J-255, ruling 15).
+      const overlap = othersWriteLine(work, event, base, shell?.since);
+      if (overlap !== undefined && !takesAfterToolContext(parsed.harness) && event.session !== null)
+        try {
+          noteCards(root, event.session, overlap);
+        } catch {
+          // A note greenline cannot write leaves the overlap to the opening's line.
+        }
+      const context = [
+        late,
+        taken?.text || undefined,
+        findings,
+        habits,
+        nudge,
+        reports,
+        recordLines,
+        overlap,
+      ]
         .filter((text) => text !== undefined)
         .join("\n");
       if (context !== "") writer.stdout.write(afterToolOutput(parsed.harness, event, context));
       deliverLate(root, event, late);
+      deliverTaken(root, event, taken);
     }
     const refusal = writesRefusal(root, facts, change, event, base, setting, payload);
     if (refusal === undefined) return EXIT_ALLOW;
-    writer.stderr.write(`${refusal}, greenline's harness hook\n`);
+    writer.stderr.write(`${refusal}, greenline's harness hook\n${refusalFolderLine(root)}`);
     return EXIT_REFUSE;
   } catch (error) {
     writer.stderr.write(
       `greenline event: greenline's own error, so the tool goes on: ${error instanceof Error ? error.message : String(error)}\n`,
     );
     return EXIT_ALLOW;
+  } finally {
+    release?.();
   }
 }

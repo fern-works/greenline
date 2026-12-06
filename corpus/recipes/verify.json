@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Verify\n\nVerify proves a change's claims with fresh evidence: each item of its acceptance is restated so it can fail, measured against the state before the change, and given one verdict.",
           "kind": "scope",
           "reason": "The title and the opening paragraph in the step skill's own voice: what verify proves and when (where the mode reaches it, or asked for by name), what it reads first, that a failed item goes back to the build and its cause to diagnosing-bugs, and verify-this's bounds on explaining and on outward acts; it replaces verify-this's scope paragraph, which named the ticket at verifying and the stages around it; S17 renamed the starts diagnosing-bugs' to find to diagnose's to find (R22 of 2026-10-08, \"yes amend, with one change\"), so the pointer names the new name. Since J-93 S2 the front names the recorder and the homes by their nouns, their commands and paths on verify's references page.",
@@ -40,7 +47,7 @@
         },
         {
           "passage": "written",
-          "text": "## Handoff\n\nConsumes: the change record's front matter and its acceptance, the plan section's acceptance criteria, the ticket's entry in the plan directory's tickets.md, or the frame section where the mode skipped the plan; the change's commits by their trailer and the checks greenline check recorded under .greenline/ledger/<id>/checks/\nProduces: the verify section of .greenline/ledger/<id>.md, one line at the inline depth, every item with its verdict VERIFIED, NOT VERIFIED or INCONCLUSIVE and its evidence at the written depth, citing the agent's report .greenline/ledger/<id>/verify-1.md at the independent depth; the relied-on evidence under .greenline/ledger/<id>/verify/<claim-slug>/; each NOT VERIFIED item back to the build step; the reply alone when asked for by name with no change open\nNext: the next step of the change's mode",
+          "text": "## Handoff\n\nConsumes: the change record's front matter and its acceptance, the plan section's acceptance criteria, the ticket's entry in the plan directory's tickets.md, or the frame section where the mode skipped the plan; the change's commits by their trailer and the checks greenline check recorded under ledger/<id>/checks/\nProduces: the verify section of ledger/<id>.md, one line at the inline depth, every item with its verdict VERIFIED, NOT VERIFIED or INCONCLUSIVE and its evidence at the written depth, citing the agent's report ledger/<id>/verify-1.md at the independent depth; the relied-on evidence under ledger/<id>/verify/<claim-slug>/; each NOT VERIFIED item back to the build step; the reply alone when asked for by name with no change open\nNext: the next step of the change's mode",
           "kind": "pointer",
           "reason": "The step skill's handoff: what verify consumes, the verify section, the report and the evidence it produces at each depth, and the next step of the change's mode, never a fixed skill. Since J-93 S2 no mode loops verify.",
           "gist": "The handoff names verify's outputs and the mode's next step"
@@ -254,9 +261,9 @@
         },
         {
           "passage": "written",
-          "text": "For a change, every probe, scratch script and before-and-after copy goes under the change's working folder, `<working folder>` in this skill's pages, never the host's temporary directory, and a check's facts cite paths inside the repository. The working files are deleted at close, so promote the relied-on instruments and results together, before the verdict is written, to the claim's evidence in the change's folder; an evidence reference into the working files never resolves. Asked for by name with no change open, the artifacts stay outside the repository and no repository file changes.",
+          "text": "For a change, every probe, scratch script and before-and-after copy goes in the change's working folder, `<working folder>` in this skill's pages, never the host's temporary directory, and a check's facts cite paths inside the repository. The working files are deleted at close, so promote the relied-on instruments and results together, before the verdict is written, to the claim's evidence in the change's folder; an evidence reference into the working files never resolves. Asked for by name with no change open, the artifacts stay outside the repository and no repository file changes.",
           "kind": "home",
-          "reason": "A change's probes, scratch scripts and before-and-after copies go under the change's working folder, never the host's temporary directory, so a check's facts cite repository paths. The relied-on instruments and results are promoted to the change's folder before the section is written, since close deletes the working files, as verify-this promoted them before handoff; with no change open they stay outside the repository. Since J-93 S2 the front names the recorder and the homes by their nouns, their commands and paths on verify's references page.",
+          "reason": "A change's probes, scratch scripts and before-and-after copies go in the change's working folder, never the host's temporary directory, so a check's facts cite repository paths. The relied-on instruments and results are promoted to the change's folder before the section is written, since close deletes the working files, as verify-this promoted them before handoff; with no change open they stay outside the repository. Since J-93 S2 the front names the recorder and the homes by their nouns, their commands and paths on verify's references page.",
           "gist": "Probes stay in working files; relied-on evidence moves before close deletes them"
         },
         {
@@ -375,7 +382,7 @@
               "find": "/tmp",
               "replace": "<working folder>/control-cli/",
               "kind": "home",
-              "reason": "The change's working files, `.greenline/tmp/<id>/`, hold a capture while it is made, and the claim's evidence in the change's folder, `.greenline/ledger/<id>/verify/<claim-slug>/`, the capture a verdict relies on, as verify's artifact layout promotes it, since close deletes the working files; with no change open the capture stays outside the repository. Since J-93 S2 the working folder's path stands on verify's references page.",
+              "reason": "The change's working files, the change's working folder, hold a capture while it is made, and the claim's evidence in the change's folder, `ledger/<id>/verify/<claim-slug>/`, the capture a verdict relies on, as verify's artifact layout promotes it, since close deletes the working files; with no change open the capture stays outside the repository. Since J-93 S2 the working folder's path stands on verify's references page.",
               "gist": "Captures sit in working files; relied-on ones move to the claim's evidence"
             }
           ],
@@ -465,7 +472,7 @@
               "find": "/tmp",
               "replace": "<working folder>/control-ui",
               "kind": "home",
-              "reason": "The change's working files, `.greenline/tmp/<id>/`, hold a capture while it is made, and the claim's evidence in the change's folder, `.greenline/ledger/<id>/verify/<claim-slug>/`, the capture a verdict relies on, as verify's artifact layout promotes it, since close deletes the working files; with no change open the capture stays outside the repository. Since J-93 S2 the working folder's path stands on verify's references page.",
+              "reason": "The change's working files, the change's working folder, hold a capture while it is made, and the claim's evidence in the change's folder, `ledger/<id>/verify/<claim-slug>/`, the capture a verdict relies on, as verify's artifact layout promotes it, since close deletes the working files; with no change open the capture stays outside the repository. Since J-93 S2 the working folder's path stands on verify's references page.",
               "gist": "Captures sit in working files; relied-on ones move to the claim's evidence"
             },
             {
@@ -473,7 +480,7 @@
               "find": "/tmp",
               "replace": "<working folder>/control-ui",
               "kind": "home",
-              "reason": "The change's working files, `.greenline/tmp/<id>/`, hold a capture while it is made, and the claim's evidence in the change's folder, `.greenline/ledger/<id>/verify/<claim-slug>/`, the capture a verdict relies on, as verify's artifact layout promotes it, since close deletes the working files; with no change open the capture stays outside the repository. Since J-93 S2 the working folder's path stands on verify's references page.",
+              "reason": "The change's working files, the change's working folder, hold a capture while it is made, and the claim's evidence in the change's folder, `ledger/<id>/verify/<claim-slug>/`, the capture a verdict relies on, as verify's artifact layout promotes it, since close deletes the working files; with no change open the capture stays outside the repository. Since J-93 S2 the working folder's path stands on verify's references page.",
               "gist": "Captures sit in working files; relied-on ones move to the claim's evidence"
             }
           ]
@@ -596,7 +603,7 @@
         },
         {
           "passage": "written",
-          "text": "## The depths\n\n- **Inline, at quick.** The builder verifies the change's claim by `SKILL.md`'s workflow and writes the change record's verify section, in `.greenline/ledger/<id>.md`, as one line: the claim, the check that shows it, and the verdict.\n- **Written, at regular, and where the harness has no delegation.** The builder verifies every item of the acceptance by `SKILL.md`'s workflow. The verify section holds each item with its verdict and its evidence: the check by its command, the baseline, the treatment and the comparison. No fresh verifier is started; where the harness has no delegation the section says so.\n- **Independent, at careful.** One fresh agent verifies, started through the harness's delegation and inheriting none of the builder's conversation. It is started with the path `greenline brief --change <id> --step verify --round 1` prints, and nothing else: the one brief every fresh agent gets (`.greenline/ledger/README.md`, \"The brief and the relay note\"), which the command writes from the record to `.greenline/ledger/<id>/brief-verify-1.md`, the change record's front matter, its acceptance, the change's id, the path of its report, `.greenline/ledger/<id>/verify-1.md`, its scratch folder, `.greenline/tmp/<id>/verify-1/`, by its absolute path, and this skill to work by. The builder never writes, opens, copies, diffs or derives a brief file. Verify adds nothing to it: never the builder's other sections or its diagnosis, which are the builder's claims. Every working file it writes goes in its scratch folder or a claim's folder, never the host's temporary directory, a working file there a finding, and it runs each check with `--step verify --round <n>`, which sets `TMPDIR` to its scratch folder. It verifies every item by this skill, starts no agent of its own, and writes its report there; the verify section cites it, item by item. A verifier whose start fails stops the step for the owner, as review's references page says of every fresh agent. The step waits for the report, and no other agent runs beside it.\n\nAt the independent depth the agent's verdicts stand as it gave them: the builder records each item with its verdict in the verify section and never re-judges one. A `NOT VERIFIED` item goes back to the build step in verify's own fix pass, the fix rounds the mode gives this step apart from review's; where the mode gives none, or its rounds are spent, the item stays `NOT VERIFIED` in the section and goes to the owner. A fix made after verify is not reviewed again; the owner's word may ask for a second review. An `INCONCLUSIVE` item stays an explicit limit of the proof.",
+          "text": "## The depths\n\n- **Inline, at quick.** The builder verifies the change's claim by `SKILL.md`'s workflow and writes the change record's verify section, in `ledger/<id>.md`, as one line: the claim, the check that shows it, and the verdict.\n- **Written, at regular, and where the harness has no delegation.** The builder verifies every item of the acceptance by `SKILL.md`'s workflow. The verify section holds each item with its verdict and its evidence: the check by its command, the baseline, the treatment and the comparison. No fresh verifier is started; where the harness has no delegation the section says so.\n- **Independent, at careful.** One fresh agent verifies, started through the harness's delegation and inheriting none of the builder's conversation. It is started with the path `greenline brief --change <id> --step verify --round 1` prints, and nothing else: the one brief every fresh agent gets (`LEDGER.md` beside the skills, \"The brief and the relay note\"), which the command writes from the record to `brief-verify-1.md` in the change's working folder, the change record's front matter, its acceptance, the change's id, the path of its report, `ledger/<id>/verify-1.md`, its scratch folder, `verify-1/` in the change's working folder, by its absolute path, and this skill to work by. The builder never writes, opens, copies, diffs or derives a brief file. Verify adds nothing to it: never the builder's other sections or its diagnosis, which are the builder's claims. Every working file it writes goes in its scratch folder or a claim's folder, never the host's temporary directory, a working file there a finding, and it runs each check with `--step verify --round <n>`, which sets `TMPDIR` to its scratch folder. It verifies every item by this skill, starts no agent of its own, and writes its report there; the verify section cites it, item by item. A verifier whose start fails stops the step for the owner, as review's references page says of every fresh agent. The step waits for the report, and no other agent runs beside it.\n\nAt the independent depth the agent's verdicts stand as it gave them: the builder records each item with its verdict in the verify section and never re-judges one. A `NOT VERIFIED` item goes back to the build step in verify's own fix pass, the fix rounds the mode gives this step apart from review's; where the mode gives none, or its rounds are spent, the item stays `NOT VERIFIED` in the section and goes to the owner. A fix made after verify is not reviewed again; the owner's word may ask for a second review. An `INCONCLUSIVE` item stays an explicit limit of the proof.",
           "kind": "method",
           "reason": "Verify's depths at each mode: quick's one line, regular's written verify of every item by the builder with no fresh verifier, careful's one fresh verifier on the brief the command writes, its verdicts standing, verify's own fix pass; moved from the front's depth bullets by J-93 S2. J-174 adds the failed start's stop (j109t-linear, the comments change verified inline, verdict F2), a harness correction.",
           "gist": "Quick one line, regular the builder's written verify, careful a fresh verifier",
@@ -612,7 +619,7 @@
         },
         {
           "passage": "written",
-          "text": "## Recording checks and probes\n\nRun each check through `greenline check -- <command>`, which takes the open change and the step its record is in and names that step beside the facts, or with both named, `greenline check --change <id> --step verify -- <command>`, a fresh verifier adding the `--round <n>` its brief names, as the block gives a fresh agent and wherever the step it names is another, so that the change's checks record it with the commit and the tree id it ran on; a check already recorded on the same tree id is cited from them. `greenline status --change <id>` lists the change's commits. The change is `done` only when the latest run of each check is green. A probe runs through `greenline check` too, a baseline's command run in its copy, such as `greenline check --change <id> --step verify -- npm --prefix .greenline/tmp/<id>/verify/<claim-slug>/baseline test`, and is then marked with `greenline check --change <id> --probe <fact>`, which leaves it out of the change's checks; a fresh verifier does the same.\n\nThe change's working folder, `<working folder>` in this skill's pages, is `.greenline/tmp/<id>/`: a claim's artifacts sit under `.greenline/tmp/<id>/verify/<claim-slug>/`, its baseline's copy in its `baseline/` folder, and the captures of the control pages under `.greenline/tmp/<id>/control-cli/` and `.greenline/tmp/<id>/control-ui/`. The claim's evidence, what a verdict relies on, is promoted to `.greenline/ledger/<id>/verify/<claim-slug>/` before the verdict is written.",
+          "text": "## Recording checks and probes\n\nRun each check through `greenline check -- <command>`, which takes the open change and the step its record is in and names that step beside the facts, or with both named, `greenline check --change <id> --step verify -- <command>`, a fresh verifier adding the `--round <n>` its brief names, as the block gives a fresh agent and wherever the step it names is another, so that the change's checks record it with the commit and the tree id it ran on; a check already recorded on the same tree id is cited from them. `greenline status --change <id>` lists the change's commits. The change is `done` only when the latest run of each check is green. A probe runs through `greenline check` too, a baseline's command run in its copy, such as `greenline check --change <id> --step verify -- npm --prefix <working folder>/verify/<claim-slug>/baseline test`, and is then marked with `greenline check --change <id> --probe <fact>`, which leaves it out of the change's checks; a fresh verifier does the same.\n\nThe change's working folder, whose whole path the status's second line names, is `<working folder>` in this skill's pages: a claim's artifacts sit under `<working folder>/verify/<claim-slug>/`, its baseline's copy in its `baseline/` folder, and the captures of the control pages under `<working folder>/control-cli/` and `<working folder>/control-ui/`. The claim's evidence, what a verdict relies on, is promoted to `ledger/<id>/verify/<claim-slug>/` before the verdict is written.",
           "kind": "method",
           "reason": "Verify's recorder and its homes: each check through greenline check with its step and round, a probe plainly or marked, status listing the change's commits, the working folder and the claim's evidence paths; moved from the front and the control pages by J-93 S2. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): a probe runs through greenline check and is then marked, the baseline's command run in its copy.",
           "gist": "Checks recorded through greenline check; the working and evidence paths",
@@ -620,7 +627,7 @@
         },
         {
           "passage": "written",
-          "text": "## An interface change\n\nOn a change whose record says `interface: yes`, read design's capture page and run `greenline check interface --url <address> --path <route>` for each route the change touched: it renders the page at 1440, 768 and 390, runs the render rules, keeps the captures as visuals under `.greenline/visuals/<id>/` and updates `.greenline/ledger/interface/paths.json`. On a redesign the same command checks the after against the kept list in `.greenline/ledger/<id>/kept.json`. Give it the app's own address, never the viewer's, which the check refuses; a line `- app <origin>` in the record's `## Interface` section lets `--path` come alone. Where the capture cannot be made, no browser, a page that does not load in time or nothing answering at the address, the check's fact keeps the limit with its cause, the address tried and the time, the command prints it, and the floor stands as checked statically: write it for the owner in the record's `## Interface` section as `- limit <route>: <what was not captured, in your words>`, and the verify section names it too. The change is `done` only once each route it touched carries its capture, or its limit with that line beside it: the commit that sets `done` is refused before it, words with no limit behind them settle nothing, and `greenline status` names the routes still owed and each limit the record does not name yet.",
+          "text": "## An interface change\n\nOn a change whose record says `interface: yes`, read design's capture page and run `greenline check interface --url <address> --path <route>` for each route the change touched: it renders the page at 1440, 768 and 390, runs the render rules, keeps the captures as visuals under `visuals/<id>/` and updates the address's file under `ledger/interface/paths/`. On a redesign the same command checks the after against the kept list in `ledger/<id>/kept.json`. Give it the app's own address, never the viewer's, which the check refuses; a line `- app <origin>` in the record's `## Interface` section lets `--path` come alone. Where the capture cannot be made, no browser, a page that does not load in time or nothing answering at the address, the check's fact keeps the limit with its cause, the address tried and the time, the command prints it, and the floor stands as checked statically: write it for the owner in the record's `## Interface` section as `- limit <route>: <what was not captured, in your words>`, and the verify section names it too. The change is `done` only once each route it touched carries its capture, or its limit with that line beside it: `greenline save` refuses the record's `done` before it, words with no limit behind them settle nothing, and `greenline status` names the routes still owed and each limit the record does not name yet.",
           "kind": "home",
           "reason": "verify reads design's capture page and runs the interface check's render at the three widths, keeping the captures and checking a redesign's kept list (J-123 S3 and S5).",
           "gist": "Captures the interface at three widths and checks the kept list"
@@ -1122,7 +1129,7 @@
       "file": "control-cli/SKILL.md",
       "segment": "b0f91ac1afda",
       "kind": "home",
-      "reason": "The change's working files, `.greenline/tmp/<id>/`, hold a capture while it is made, and the claim's evidence in the change's folder, `.greenline/ledger/<id>/verify/<claim-slug>/`, the capture a verdict relies on, as verify's artifact layout promotes it, since close deletes the working files; with no change open the capture stays outside the repository.",
+      "reason": "The change's working files, the change's working folder, hold a capture while it is made, and the claim's evidence in the change's folder, `ledger/<id>/verify/<claim-slug>/`, the capture a verdict relies on, as verify's artifact layout promotes it, since close deletes the working files; with no change open the capture stays outside the repository.",
       "gist": "Captures sit in working files; relied-on ones move to the claim's evidence",
       "replacedBy": {
         "path": "references/control-cli.md",
@@ -1134,7 +1141,7 @@
       "file": "control-ui/SKILL.md",
       "segment": "326bb23e71a5",
       "kind": "home",
-      "reason": "The change's working files, `.greenline/tmp/<id>/`, hold a capture while it is made, and the claim's evidence in the change's folder, `.greenline/ledger/<id>/verify/<claim-slug>/`, the capture a verdict relies on, as verify's artifact layout promotes it, since close deletes the working files; with no change open the capture stays outside the repository.",
+      "reason": "The change's working files, the change's working folder, hold a capture while it is made, and the claim's evidence in the change's folder, `ledger/<id>/verify/<claim-slug>/`, the capture a verdict relies on, as verify's artifact layout promotes it, since close deletes the working files; with no change open the capture stays outside the repository.",
       "gist": "Captures sit in working files; relied-on ones move to the claim's evidence",
       "replacedBy": {
         "path": "references/control-ui.md",
@@ -2326,8 +2333,8 @@
     {
       "promise": "The change is done only when the latest recorded run of each check is green.",
       "page": "references/greenline.md",
-      "kind": "hold",
-      "where": "done-checks",
+      "kind": "fact",
+      "where": "done-checks, greenline's writer",
       "cost": "cheap",
       "oracle": "The git hooks"
     },
@@ -2339,14 +2346,14 @@
       "cost": "free"
     },
     {
-      "promise": "Every probe, scratch script and copy goes under the change's working folder or the verifier's scratch folder, never the host's temporary directory.",
+      "promise": "Every probe, scratch script and copy goes in the change's working folder or the verifier's scratch folder, never the host's temporary directory.",
       "page": "method.md",
       "kind": "gap",
       "warrants": "prose",
       "reason": "The T1 verifier wrote under /tmp in the Linear replay (verdict F14, part 001 F5, 001/008), graded a note and disclosed. A write to the host's temporary directory costs the owner no data, time or record, so the first condition fails."
     },
     {
-      "promise": "The evidence a verdict relies on is promoted to .greenline/ledger/<id>/verify/<claim-slug>/ before the verdict is written, so every evidence reference resolves.",
+      "promise": "The evidence a verdict relies on is promoted to ledger/<id>/verify/<claim-slug>/ before the verdict is written, so every evidence reference resolves.",
       "page": "method.md",
       "kind": "fact",
       "where": "GL0405",
@@ -2370,8 +2377,8 @@
     {
       "promise": "On an interface change, verify runs greenline check interface for each route the change touched, and done waits until each carries its capture at 1440, 768 and 390 or a named browser limit.",
       "page": "references/greenline.md",
-      "kind": "hold",
-      "where": "interface-captures",
+      "kind": "fact",
+      "where": "interface-captures, greenline's writer",
       "cost": "cheap",
       "oracle": "An interface screen inside a locked system"
     },
@@ -2400,16 +2407,16 @@
     {
       "promise": "At the independent depth the verify section cites the fresh verifier's report alone, item by item, and the report cites the evidence.",
       "page": "references/greenline.md",
-      "kind": "hold",
-      "where": "record-form",
+      "kind": "fact",
+      "where": "record-form, greenline's writer",
       "cost": "free",
       "oracle": "The line at each depth"
     },
     {
       "promise": "At careful a verifier whose start fails stops the step for the owner.",
       "page": "references/greenline.md",
-      "kind": "hold",
-      "where": "record-form",
+      "kind": "fact",
+      "where": "record-form, greenline's writer",
       "cost": "free",
       "oracle": "The cost in agents"
     }

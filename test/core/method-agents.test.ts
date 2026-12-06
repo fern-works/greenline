@@ -33,7 +33,7 @@ describe("J-134 S2 an agent a method starts", () => {
 
   it("tells a step's agent from a method's by the brief or the page the prompt names", () => {
     const starter = (prompt: string) => agentStarter(prompt, installed, steps, methods);
-    expect(starter("/r/.greenline/ledger/2026-10-27-a/brief-review-1.md")).toEqual({ by: "step" });
+    expect(starter("/r/ledger/2026-10-27-a/brief-review-1.md")).toEqual({ by: "step" });
     expect(starter("read .claude/skills/review/SKILL.md")).toEqual({ by: "step" });
     expect(starter("First read /r/.claude/skills/diagram-design/SKILL.md whole.")).toEqual({
       by: "method",

@@ -20,7 +20,7 @@ This is the reference. Adapt the patterns to your stack; keep the contract ident
 #!/usr/bin/env node
 // floor-guard.mjs: diff-scoped enforcement of the bar's floor, in the decision home.
 // Usage: node floor-guard.mjs [--base <ref>] [--bar <path>]
-//   (defaults: origin/main, and the decisions book .greenline/DECISIONS.md)
+//   (defaults: origin/main, and DECISIONS.md at the root; the decisions book in the records folder stands outside the project)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
@@ -32,7 +32,7 @@ const base = (() => {
 })();
 const bar = (() => {
   const i = process.argv.indexOf('--bar');
-  return i > -1 ? process.argv[i + 1] : '.greenline/DECISIONS.md';
+  return i > -1 ? process.argv[i + 1] : 'DECISIONS.md';
 })();
 
 // `git diff --no-index` exits 1 whenever the two sides differ, which is the normal case for a

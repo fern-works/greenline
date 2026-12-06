@@ -124,7 +124,7 @@ const TOKENS = String.raw`
 
 /**
  * The components' style: the base and the shell, the few shared parts, then
- * one block per artefact kind. Every colour, size, space and radius is a
+ * one block per artifact kind. Every colour, size, space and radius is a
  * token above; depth is a surface step and a hairline, and a shadow sits
  * only under what floats, the palette and the keys; an inset edge marks the
  * row in focus and the place lit in the foot bar.
@@ -190,6 +190,17 @@ kbd { display: inline-block; min-width: 18px; font-size: var(--size-key); line-h
 .live[data-live="live"]::before { background: var(--pass); }
 .live[data-live="behind"]::before { background: var(--warn); }
 .live[data-live="stopped"]::before { background: var(--fail); }
+/* The four fields as one line, each set apart; a change's tally of states as one run of words, linking its Bindings (J-256). */
+.origin-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-5); margin: var(--space-2) 0 0; }
+.origin-line > [data-field] { min-width: 0; overflow-wrap: anywhere; }
+.state-tally { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-4); }
+.bindings-link { display: inline-flex; margin: var(--space-2) 0 0; color: var(--ink-2); text-decoration: none; }
+.bindings-link:hover { color: var(--ink); text-decoration: none; }
+.picture-age { text-decoration: none; }
+.picture-age:hover { color: var(--ink); text-decoration: none; }
+.picture-age[data-picture="fresh"]::before { background: var(--pass); }
+.picture-age[data-picture="old"]::before { background: var(--warn); }
+.picture-age[data-picture="none"]::before { background: var(--idle); }
 .foot-bar { display: none; grid-template-columns: repeat(var(--places, 5), minmax(0, 1fr)); background: var(--sunk); border-top: 1px solid var(--line); }
 .foot-bar a { display: grid; place-items: center; align-content: center; gap: var(--space-1); min-width: 0; font-size: var(--size-key); line-height: 1; font-weight: var(--weight-name); color: var(--ink-3); text-decoration: none; }
 .foot-bar a:hover { color: var(--ink); text-decoration: none; }
@@ -468,7 +479,7 @@ details.file > summary { display: flex; gap: var(--space-5); flex-wrap: wrap; al
 .change-summary p { margin: 0; }
 .summary-text { font-size: var(--size-reading); line-height: 1.6; color: var(--ink-2); }
 .change-tabs a { display: inline-flex; gap: var(--space-3); align-items: center; }
-/* A fold of one artefact: its head of facts, and once open its view, Read, Source or JSON, turned by the switch in the head. */
+/* A fold of one artifact: its head of facts, and once open its view, Read, Source or JSON, turned by the switch in the head. */
 .fold { border-top: 1px solid var(--line); }
 .fold > summary { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); align-items: center; padding: var(--space-3) var(--space-3) var(--space-3) 0; min-height: var(--height-row); color: var(--ink); border-radius: var(--radius); transition: background var(--quick); }
 .fold > summary:hover { background: var(--wash); }
@@ -870,5 +881,45 @@ export function renderShellPage(): string {
     `<title>greenline</title><link rel="icon" href="${ICON}"><style>${fonts}${TOKENS}${COMPONENT_STYLE}</style></head>` +
     `<body><div id="app"><noscript><p class="page">The inspector is an app: it needs JavaScript, which runs from this local server only.</p></noscript></div>` +
     `<script type="module" src="/${CLIENT_ASSET}"></script></body></html>`
+  );
+}
+
+/** A script's text as it stands inside a page's script element: no sequence that would end the element. */
+function inlineScript(text: string): string {
+  return text.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
+}
+
+/**
+ * The page of a static export (J-256, ruling 9): the shell's page with its
+ * documents carried in the page as data and the client app inline, which
+ * opens from its folder with no server. Its policy admits that one script
+ * by its digest and nothing else: no request, no form and no frame, so it
+ * reads nothing and writes nothing.
+ * @param documents the documents, by their address, as JSON text
+ * @param client the client app's text
+ * @param exported when it was written, an ISO time
+ * @param digest the sha256 of the inline script, base64, as the policy names it
+ * @returns the page
+ */
+export function renderStaticPage(
+  documents: string,
+  client: string,
+  exported: string,
+  digest: (script: string) => string,
+): string {
+  const fonts =
+    `@font-face { font-family: "Geist"; src: url(data:font/woff2;base64,${GEIST_SANS_BASE64}) format("woff2"); font-weight: 100 900; font-display: block; }\n` +
+    `@font-face { font-family: "Geist Mono"; src: url(data:font/woff2;base64,${GEIST_MONO_BASE64}) format("woff2"); font-weight: 100 900; font-display: block; }`;
+  const script = inlineScript(client);
+  const policy = `default-src 'none'; script-src 'sha256-${digest(script)}'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'`;
+  // The data is JSON in a block that runs nothing; a `<` is written as its escape so the block cannot end early.
+  const data = documents.replace(/</g, "\\u003c");
+  return (
+    `<!doctype html><html lang="en" data-export="static" data-exported="${exported}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<meta http-equiv="Content-Security-Policy" content="${policy}">` +
+    `<title>greenline</title><link rel="icon" href="${ICON}"><style>${fonts}${TOKENS}${COMPONENT_STYLE}</style></head>` +
+    `<body><div id="app"><noscript><p class="page">This export is an app: it needs JavaScript, which runs from this page alone.</p></noscript></div>` +
+    `<script type="application/json" id="greenline-export">${data}</script>` +
+    `<script>${script}</script></body></html>`
   );
 }

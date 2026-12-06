@@ -10,7 +10,7 @@ import { parseManifest, serializeManifest, type Manifest } from "../../src/core/
 
 describe("serializeManifest", () => {
   const manifest: Manifest = {
-    schemaVersion: 6,
+    format: 1,
     targets: ["codex"],
     skills: { exclude: ["grilling"], include: [] },
     connectors: {},
@@ -20,10 +20,10 @@ describe("serializeManifest", () => {
     hooks: { git: true, adapters: true },
   };
 
-  it("serializes deterministically with fixed field order, the settings always written", () => {
+  it("serializes deterministically with fixed field order, the project's settings always written and the person's never", () => {
     const text = serializeManifest(manifest);
     expect(text).toBe(
-      '{\n  "schemaVersion": 6,\n  "targets": [\n    "codex"\n  ],\n  "skills": {\n    "exclude": [\n      "grilling"\n    ],\n    "include": []\n  },\n  "proceed": "none",\n  "trials": [],\n  "checks": [],\n  "hooks": {\n    "git": true,\n    "adapters": true\n  }\n}\n',
+      '{\n  "format": 1,\n  "targets": [\n    "codex"\n  ],\n  "skills": {\n    "exclude": [\n      "grilling"\n    ],\n    "include": []\n  },\n  "trials": [],\n  "checks": [],\n  "hooks": {\n    "git": true,\n    "adapters": true\n  }\n}\n',
     );
   });
 

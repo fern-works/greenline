@@ -3,6 +3,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { z } from "zod";
 import { parseJson } from "../../core/contract.ts";
 import { isChangeId } from "../../core/change.ts";
+import { resolveChange } from "../changes.ts";
 import { askNotHeld } from "../../core/record-lines.ts";
 import {
   briefPath,
@@ -18,18 +19,19 @@ import {
 } from "../../core/visuals.ts";
 import { headCommit } from "../code-tree.ts";
 import { atomicWriteFile } from "../fs/io.ts";
-import { findGitRoot } from "../git.ts";
+import { findGitRoot, placeOf, localPath } from "../store.ts";
 import { workingRecord, workspaceManifest } from "../hooks.ts";
 import { ownerJournal } from "../owner-words.ts";
 import { absentAt } from "../visuals.ts";
 import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE, type CliWriter } from "./output.ts";
+import { RECORDS } from "../../core/store.ts";
 
 /**
  * `greenline picture keep <file> --change <id> ...` (J-176 S1; the
  * register's row of 2026-11-05, "The keeper over the oracle", its three
  * features kept; `docs/SPEC.md` §3 and §4): the one door into a change's
  * folder of the visual home. It writes the picture and its manifest
- * together, `.greenline/visuals/<id>/<slug>.<ext>` beside
+ * together, `visuals/<id>/<slug>.<ext>` beside
  * `<slug>.visual.json`, and every other write there is refused by the
  * harness hook and the shell guard. The manifest's words, what the picture
  * shows, the files it covers and why, are the agent's, given as options;
@@ -44,8 +46,8 @@ const USAGE = [
   "Usage: greenline picture keep <file> --change <id> --ask <the owner's words> --title <title> --form <form> --skill <skill> --summary <text> --files <path>,<path> [--slug <slug>] [--replaces <slug>]",
   "",
   "Keep a picture the owner asked for in the change's folder of the visual",
-  "home: the file, an SVG drawing, an HTML page or a Markdown page drawn under",
-  ".greenline/tmp/<id>/, is written to .greenline/visuals/<id>/<slug>.<ext>",
+  "home: the file, an SVG drawing, an HTML page or a Markdown page drawn in",
+  `the change's working folder, is written to ${RECORDS.visuals}/<id>/<slug>.<ext>`,
   "with its manifest beside it, together. The manifest's words are yours:",
   "its title, its form, the skill it was drawn by, a summary of what it shows",
   "and why, and the repository files it covers, each held by the commit HEAD",
@@ -149,11 +151,17 @@ const LOGGED = z.object({
     .nullable()
     .optional()
     .catch(null),
+  // The pictures the tool wrote, each with its bytes' digest (J-292, ruling 2).
+  drawn: z
+    .array(z.object({ path: z.string(), digest: z.string() }))
+    .optional()
+    .catch(undefined),
 });
 
 /**
  * The change's logged events as the maker is derived from them: each
- * write's paths from the root, a path outside it left out.
+ * write's paths from the root, a path outside it left out, and each
+ * picture the tool wrote with its bytes' digest, keyed the same way.
  * @param root the repository root
  * @param change the change
  * @returns the events, oldest first; none where the log stands nowhere
@@ -161,7 +169,7 @@ const LOGGED = z.object({
 function drawingEvents(root: string, change: string): readonly DrawingEvent[] {
   let text: string;
   try {
-    text = readFileSync(join(root, ".greenline", "tmp", change, "events.jsonl"), "utf8");
+    text = readFileSync(localPath(root, "work", change, "events.jsonl"), "utf8");
   } catch {
     return [];
   }
@@ -178,12 +186,38 @@ function drawingEvents(root: string, change: string): readonly DrawingEvent[] {
         call: event.call ?? null,
         command: event.command?.text ?? null,
         written: (event.write?.paths ?? []).flatMap((path) => {
-          const inside = relative(root, isAbsolute(path) ? path : resolve(base, path));
-          return inside.startsWith("..") || isAbsolute(inside) ? [] : [inside.split(sep).join("/")];
+          const key = drawnKey(root, isAbsolute(path) ? path : resolve(base, path));
+          return key === undefined ? [] : [key];
+        }),
+        drawn: event.drawn?.flatMap((file) => {
+          const key = drawnKey(root, file.path);
+          return key === undefined ? [] : [{ path: key, digest: file.digest }];
         }),
       },
     ];
   });
+}
+
+/**
+ * A drawn file's key, as the picture's maker matches it against the writes
+ * the hooks logged: its path from the root inside the repository, or its
+ * whole path in the working files of the store's local folder, where a
+ * picture is drawn since J-250 (ruling 21).
+ * @param root the repository root
+ * @param absolute the file
+ * @returns the key, or undefined for a file elsewhere
+ */
+function drawnKey(root: string, absolute: string): string | undefined {
+  const inside = relative(root, absolute);
+  if (!inside.startsWith("..") && !isAbsolute(inside)) return inside.split(sep).join("/");
+  const work = relative(localPath(root, "work"), absolute);
+  return work.startsWith("..") || isAbsolute(work) ? undefined : absolute.split(sep).join("/");
+}
+
+/** Whether a path lies inside a folder, below it. */
+function isInside(folder: string, path: string): boolean {
+  const below = relative(folder, path);
+  return below !== "" && !below.startsWith("..") && !isAbsolute(below);
 }
 
 /** A slug: lowercase words joined by hyphens. */
@@ -197,7 +231,7 @@ function today(now: Date): string {
 /**
  * The brief a durable picture's skill wrote before it drew (J-204 S1): the
  * file beside the picture of the same stem, `<stem>.brief.md`, else the
- * change's `.greenline/tmp/<id>/pictures/<slug>.brief.md`.
+ * change's working folder's `pictures/<slug>.brief.md`.
  * @param root the repository root
  * @param source the picture's file, absolute
  * @param change the change
@@ -214,8 +248,12 @@ function readBrief(
   | { readonly refused: string }
   | { readonly absent: readonly string[] } {
   const beside = join(dirname(source), `${basename(source, extname(source))}.brief.md`);
-  const looked = [beside, join(root, briefPath(change, slug))];
-  const shownOf = (each: string): string => relative(root, each).split(sep).join("/");
+  const looked = [beside, localPath(root, "work", change, briefPath(slug))];
+  // A path in the project is shown from its root, one in the store's local folder whole.
+  const shownOf = (each: string): string => {
+    const from = relative(root, each);
+    return from.startsWith("..") || isAbsolute(from) ? each : from.split(sep).join("/");
+  };
   const path = looked.find((each) => existsSync(each));
   if (path === undefined) return { absent: looked.map(shownOf) };
   const shown = shownOf(path);
@@ -270,7 +308,10 @@ export function runPictureCli(
   if (root === undefined) return refuse("picture runs inside a Git repository");
   if (workspaceManifest(root) === undefined)
     return refuse("not a greenline workspace, or its manifest does not read; run greenline init");
-  const change = value("--change");
+  // A unique prefix of a change's id names it (J-250, ruling 18).
+  const typed = resolveChange(root, value("--change"));
+  if (typed.kind === "refused") return refuse(typed.message);
+  const change = typed.id;
   if (!isChangeId(change)) return refuse(`'${change}' is no change's id`);
   const record = workingRecord(root, change);
   if (record?.state !== "open" || record.choice === undefined)
@@ -281,9 +322,10 @@ export function runPictureCli(
   const unasked = askNotHeld(parsed.values.get("--ask"), ownerJournal(root));
   if (unasked !== undefined) return refuse(`a picture is kept only on the owner's ask: ${unasked}`);
   const source = resolve(env.cwd, parsed.file);
-  const inside = relative(root, source);
-  if (inside.startsWith("..") || isAbsolute(inside))
-    return refuse(`${parsed.file} lies outside the repository`);
+  // A picture is drawn in the change's working folder, or in the repository (J-250, ruling 21).
+  const inside = drawnKey(root, source);
+  if (inside === undefined)
+    return refuse(`${parsed.file} lies outside the repository and the change's working folder`);
   if (!existsSync(source)) return refuse(`${parsed.file} stands nowhere`);
   const extension = extname(source).slice(1).toLowerCase();
   if (!VISUAL_EXTENSIONS.some((each) => each === extension))
@@ -296,7 +338,7 @@ export function runPictureCli(
   const folder = `${VISUALS_HOME}/${change}`;
   const picture = `${folder}/${slug}.${extension}`;
   const manifestPath = `${folder}/${slug}${MANIFEST_SUFFIX}`;
-  if (existsSync(join(root, picture)) || existsSync(join(root, manifestPath)))
+  if (existsSync(placeOf(root, picture)) || existsSync(placeOf(root, manifestPath)))
     return refuse(
       `${picture} already stands, and a kept picture is never written over: keep the remake under a new slug, with --replaces ${slug}`,
     );
@@ -306,7 +348,10 @@ export function runPictureCli(
     return refuse(
       `'${replaced}' is no slug: --replaces names the slug of a kept picture in the same change's folder`,
     );
-  if (replaced !== undefined && !existsSync(join(root, `${folder}/${replaced}${MANIFEST_SUFFIX}`)))
+  if (
+    replaced !== undefined &&
+    !existsSync(placeOf(root, `${folder}/${replaced}${MANIFEST_SUFFIX}`))
+  )
     return refuse(
       `--replaces names ${replaced}, and no picture of that slug stands in ${folder}/: name the slug of the kept picture this one replaces, in the same change's folder`,
     );
@@ -331,9 +376,11 @@ export function runPictureCli(
     made: today(env.now?.() ?? new Date()),
     // Who drew it, from the agent facts the hooks logged, never the agent's word (J-192 S1).
     madeBy: pictureMaker(
-      inside.split(sep).join("/"),
+      inside,
       statSync(source).mtimeMs,
       drawingEvents(root, change),
+      // A picture under the change's pictures folder, whose writes the hooks log with their digests (J-292, ruling 2).
+      isInside(localPath(root, "work", change, "pictures"), source),
     ),
     summary: value("--summary"),
     // The owner's ask is the picture's reason, recorded beside its summary.
@@ -362,7 +409,7 @@ export function runPictureCli(
   } catch (error) {
     return refuse(`${parsed.file} does not read: ${String(error)}`);
   }
-  const wrote = atomicWriteFile(join(root, picture), bytes);
+  const wrote = atomicWriteFile(placeOf(root, picture), bytes);
   if (wrote._tag === "err") {
     writer.stderr.write(
       `greenline picture: ${picture} could not be written: ${wrote.error.message}\n`,
@@ -370,9 +417,9 @@ export function runPictureCli(
     return EXIT_FAILURE;
   }
   // The manifest stands beside the picture, or neither stands.
-  const described = atomicWriteFile(join(root, manifestPath), text);
+  const described = atomicWriteFile(placeOf(root, manifestPath), text);
   if (described._tag === "err") {
-    rmSync(join(root, picture), { force: true });
+    rmSync(placeOf(root, picture), { force: true });
     writer.stderr.write(
       `greenline picture: ${manifestPath} could not be written, so ${picture} was taken out again: ${described.error.message}\n`,
     );

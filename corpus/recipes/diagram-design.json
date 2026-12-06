@@ -17,6 +17,13 @@
       "path": "SKILL.md",
       "passages": [
         {
+          "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
           "passage": "taken",
           "source": "cathrynlavery",
           "file": "diagram-design/SKILL.md",
@@ -26,7 +33,7 @@
           "passage": "written",
           "text": "diagram-design is the habit, a default, for the moment a durable diagram would serve a change, a plan or a decision: a standalone HTML or SVG file saved in the change's folder of the workspace's visual home beside its manifest, a plan's under its planning change, and linked from the record or the document it illustrates. It is made only on the owner's ask, offered once per change at the caps: a fresh agent draws it with the skill's brief; a quick sketch that lives in the reply belongs to show-me, and a state chart drawn of the code can be checked with the start `verify-formally`.",
           "kind": "scope",
-          "reason": "The opening paragraph in the habit's own voice: the situation its block row keys it by, a durable diagram for a change, a plan or a decision under .greenline/visuals/<id>/ beside its manifest, linked from the record or the document it illustrates, offered in one sentence and drawn on the owner's yes by a fresh agent with the offer's brief; the sketch in the reply is show-me's and a drawn state chart is verify-formally's to check; it writes no record of its own; and nothing of upstream's command surface is installed. Re-cut at S18b onto the change record, in place of an artifact, its revision, a ticket and an initiative. The doctor named is upstream's, since greenline's leaves the CLI. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page. Since J-110 S4 it is a default and its home the visual home. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the offer leaves (the seven cuts: the offer ritual gone, a durable picture on the owner's ask alone). J-204 S1 (the register's row of 2026-11-08, \"One offer per change at the caps\"): the diagram is offered once per change where the shape passes the caps, never as a remake.",
+          "reason": "The opening paragraph in the habit's own voice: the situation its block row keys it by, a durable diagram for a change, a plan or a decision under visuals/<id>/ beside its manifest, linked from the record or the document it illustrates, offered in one sentence and drawn on the owner's yes by a fresh agent with the offer's brief; the sketch in the reply is show-me's and a drawn state chart is verify-formally's to check; it writes no record of its own; and nothing of upstream's command surface is installed. Re-cut at S18b onto the change record, in place of an artifact, its revision, a ticket and an initiative. The doctor named is upstream's, since greenline's leaves the CLI. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page. Since J-110 S4 it is a default and its home the visual home. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the offer leaves (the seven cuts: the offer ritual gone, a durable picture on the owner's ask alone). J-204 S1 (the register's row of 2026-11-08, \"One offer per change at the caps\"): the diagram is offered once per change where the shape passes the caps, never as a remake.",
           "gist": "Opens the habit: durable diagrams under the change, offered first"
         },
         {
@@ -45,9 +52,9 @@
         },
         {
           "passage": "written",
-          "text": "Durable output: .greenline/visuals/<id>/, each diagram beside its manifest <slug>.visual.json, linked from the record or the plan document it illustrates; made only on the owner's ask.",
+          "text": "Durable output: visuals/<id>/, each diagram beside its manifest <slug>.visual.json, linked from the record or the plan document it illustrates; made only on the owner's ask.",
           "kind": "pointer",
-          "reason": "The habit's Durable output line: .greenline/visuals/<id>/, each diagram beside its manifest, linked from the record or the plan document it illustrates, offered in one sentence when a durable diagram would serve and the user did not ask for one, made on the user's yes. Re-cut at S18b onto the change record, and at J-110 S4 onto the visual home. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the durable output is made on the owner's ask, never offered. J-204 S1 (the register's row of 2026-11-08, \"One offer per change at the caps\"): the closing line says the ask alone, the one offer standing in the opening.",
+          "reason": "The habit's Durable output line: visuals/<id>/, each diagram beside its manifest, linked from the record or the plan document it illustrates, offered in one sentence when a durable diagram would serve and the user did not ask for one, made on the user's yes. Re-cut at S18b onto the change record, and at J-110 S4 onto the visual home. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the durable output is made on the owner's ask, never offered. J-204 S1 (the register's row of 2026-11-08, \"One offer per change at the caps\"): the closing line says the ask alone, the one offer standing in the opening.",
           "gist": "Diagrams land under the change with a manifest, made on a yes"
         }
       ]
@@ -66,7 +73,7 @@
           "passage": "written",
           "text": "It writes no record of its own: the section of the step that needed the diagram links it. Everything here is invoked by asking in natural language: no plugin commands are installed, and the client-profile verbs and upstream's doctor commands do not apply.",
           "kind": "scope",
-          "reason": "The opening paragraph in the habit's own voice: the situation its block row keys it by, a durable diagram for a change, a plan or a decision under .greenline/visuals/<id>/ beside its manifest, linked from the record or the document it illustrates, offered in one sentence and drawn on the owner's yes by a fresh agent with the offer's brief; the sketch in the reply is show-me's and a drawn state chart is verify-formally's to check; it writes no record of its own; and nothing of upstream's command surface is installed. Re-cut at S18b onto the change record, in place of an artifact, its revision, a ticket and an initiative. The doctor named is upstream's, since greenline's leaves the CLI. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page. Since J-110 S4 it is a default and its home the visual home. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the offer leaves (the seven cuts: the offer ritual gone, a durable picture on the owner's ask alone).",
+          "reason": "The opening paragraph in the habit's own voice: the situation its block row keys it by, a durable diagram for a change, a plan or a decision under visuals/<id>/ beside its manifest, linked from the record or the document it illustrates, offered in one sentence and drawn on the owner's yes by a fresh agent with the offer's brief; the sketch in the reply is show-me's and a drawn state chart is verify-formally's to check; it writes no record of its own; and nothing of upstream's command surface is installed. Re-cut at S18b onto the change record, in place of an artifact, its revision, a ticket and an initiative. The doctor named is upstream's, since greenline's leaves the CLI. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page. Since J-110 S4 it is a default and its home the visual home. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the offer leaves (the seven cuts: the offer ritual gone, a durable picture on the owner's ask alone).",
           "gist": "Opens the habit: durable diagrams under the change, offered first"
         },
         {
@@ -87,7 +94,7 @@
           "passage": "written",
           "text": "## 0. First-time setup: the effective style guide\n\n**Before generating your first diagram in a project, resolve the effective style guide.** It is the project's style guide in the visual home when that file exists: unmanaged workspace state, and the only copy to edit. Otherwise it is the installed [`references/style-guide.md`](references/style-guide.md) at its shipped defaults, which the installation owns and which is never edited.",
           "kind": "pointer",
-          "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+          "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
           "gist": "The workspace style guide replaces profiles; the installed copy stays unedited",
           "credits": ["cathrynlavery"]
         },
@@ -101,7 +108,7 @@
           "passage": "written",
           "text": "The profile is default: there is no home-directory profile store, no repository-root marker, and no first-run gate to pause on, so do not ask before drawing; say in the reply which guide the diagram used. When the user wants diagrams in their brand, write the project's tokens to the project's style guide in the visual home as a full copy of the installed guide with its semantic roles changed, from the skill or folder sections of [`references/onboarding.md`](references/onboarding.md) or from tokens the user pastes; onboarding from a website URL is out of scope offline.",
           "kind": "pointer",
-          "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+          "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
           "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
         },
         {
@@ -257,7 +264,7 @@
               "find": "md) is",
               "replace": "md), or the project's style guide once the project writes it (§0), is",
               "kind": "pointer",
-              "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+              "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
               "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
             }
           ],
@@ -267,7 +274,7 @@
           "passage": "written",
           "text": "To apply a brand, write the project's copy as §0 describes, and never edit the installed one.",
           "kind": "pointer",
-          "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+          "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
           "gist": "The workspace style guide replaces profiles; the installed copy stays unedited",
           "credits": ["cathrynlavery"],
           "join": " "
@@ -552,7 +559,7 @@
           "passage": "written",
           "text": "Always produce a single self-contained `.html` file, saved in the change's folder of the visual home beside its manifest, a plan's under its planning change (for example `2026-10-08-retry-deadline/flow.html` with `flow.visual.json`), never loose at the repository root:",
           "kind": "home",
-          "reason": "Section 12 saves every diagram to .greenline/visuals/<id>/ beside its manifest, a plan's under its planning change, never loose at the repository root, and links it from the record or the document it illustrates. Re-cut at S18b onto the change record, in place of an artifact, its revision, a ticket and an initiative. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page. Since J-110 S4 the home is the visual home.",
+          "reason": "Section 12 saves every diagram to visuals/<id>/ beside its manifest, a plan's under its planning change, never loose at the repository root, and links it from the record or the document it illustrates. Re-cut at S18b onto the change record, in place of an artifact, its revision, a ticket and an initiative. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page. Since J-110 S4 the home is the visual home.",
           "gist": "Saves each diagram under its change with its manifest, never loose",
           "credits": ["cathrynlavery"]
         },
@@ -8671,7 +8678,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nA diagram is drawn under the change's working files, `.greenline/tmp/<id>/`, and kept with `greenline picture keep <file> --change <id>`, which writes it into the change's folder of the visual home, `.greenline/visuals/<id>/`, a plan's under its planning change's id, such as `.greenline/visuals/2026-10-08-retry-deadline/flow.html`, with its manifest `flow.visual.json` beside it in the form `.greenline/WORK.md` gives (\"Durable visuals\"), its `skill` `diagram-design` and its `form` the type drawn. The project's style guide is `.greenline/visuals/style-guide.md`; the installed `references/style-guide.md` is the one `greenline sync` owns and never edited.\n\n## The skill's brief\n\nA fresh agent, started by the change's build or its close with the skill's brief, makes the map, each atlas page and its journey and every durable diagram; the session draws only inline. show-me's table of kinds says which diagram fits which shape, the change in the whole, the plan's and the decision's among them. The reply offers a diagram at most once per change, where the shape a turn wants passes show-me's caps, in the line `Picture offered: <what it would show>, <form>, <finish>; say keep`, which the hooks count, and never a lost diagram's remake. On the owner's ask a fresh agent draws it, at every mode, quick included, since an agent a method starts stands outside the mode's count of agents, never the session itself, with the work guide's brief and nothing else: what it shows and for whom, its type, the change's id, `git rev-parse HEAD` as its commit, the files it covers, and the file it draws under `.greenline/tmp/<id>/` for `greenline picture keep`; and the diagram's brief the session wrote first, `.greenline/tmp/<id>/pictures/<slug>.brief.md`, one line a field, `- question:`, `- form:`, `- nodes:`, `- finish:`, `- palette:` and `- reader:`, which `greenline picture keep` reads into the manifest's `brief`; `greenline status` names a kept diagram without one (GL0606). The reply that follows the making gives the owner the address the viewer serves for it, and the record links the change's visuals once, as `[visuals](<id>/visuals.json)`.",
+          "text": "## Where its work lands\n\nA diagram is drawn in the change's working folder, and kept with `greenline picture keep <file> --change <id>`, which writes it into the change's folder of the visual home, `visuals/<id>/`, a plan's under its planning change's id, such as `visuals/2026-10-08-retry-deadline/flow.html`, with its manifest `flow.visual.json` beside it in the form `WORK.md` beside the skills gives (\"Durable visuals\"), its `skill` `diagram-design` and its `form` the type drawn. The project's style guide is `visuals/style-guide.md`; the installed `references/style-guide.md` is the one `greenline sync` owns and never edited.\n\n## The skill's brief\n\nA fresh agent, started by the change's build or its close with the skill's brief, makes the map, each atlas page and its journey and every durable diagram; the session draws only inline. show-me's table of kinds says which diagram fits which shape, the change in the whole, the plan's and the decision's among them. The reply offers a diagram at most once per change, where the shape a turn wants passes show-me's caps, in the line `Picture offered: <what it would show>, <form>, <finish>; say keep`, which the hooks count, and never a lost diagram's remake. On the owner's ask a fresh agent draws it, at every mode, quick included, since an agent a method starts stands outside the mode's count of agents, never the session itself, with the work guide's brief and nothing else: what it shows and for whom, its type, the change's id, `git rev-parse HEAD` as its commit, the files it covers, and the file it draws in the change's working folder for `greenline picture keep`; and the diagram's brief the session wrote first, `pictures/<slug>.brief.md` in the change's working folder, one line a field, `- question:`, `- form:`, `- nodes:`, `- finish:`, `- palette:` and `- reader:`, which `greenline picture keep` reads into the manifest's `brief`; `greenline status` names a kept diagram without one (GL0606). The reply that follows the making gives the owner the address the viewer serves for it, and the record links the change's visuals once, as `[visuals](<id>/visuals.json)`.",
           "kind": "home",
           "reason": "diagram-design's mechanics: the change's folder of the visual home and the diagram's manifest, the project's style guide and the installed guide sync owns, held apart since J-93 S2; the visual home and the offer's brief since J-110 S4. J-147 S4: the one maker rule, show-me's table of kinds, and the visual's address in the reply. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the offer's brief becomes the skill's brief, the diagram made on the owner's ask and kept through greenline picture keep (J-176 S1). J-204 S1 (the register's row of 2026-11-08, \"One offer per change at the caps\"): the one offer's line, counted by the hooks. J-204 S1 (the register's row of 2026-11-08, \"One offer per change at the caps\"): the brief's file, read into the manifest, and its notice.",
           "gist": "Where diagrams land, their manifest, the style guide, the offer's brief"
@@ -9803,7 +9810,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "e0797ef05fc7",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9811,7 +9818,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "b57a8784167b",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9819,7 +9826,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "59b5f46d7c43",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited",
       "replacedBy": {
         "path": "method.md",
@@ -9831,7 +9838,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "b33f725a3f85",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9839,7 +9846,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "157d6aca754d",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9847,7 +9854,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "354223d6c7f7",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9855,7 +9862,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "89ca01e33ade",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9863,7 +9870,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "170d92c76d62",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9871,7 +9878,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "354fa0dc8ad8",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9937,8 +9944,8 @@
       "file": "diagram-design/SKILL.md",
       "segment": "626969f5886a",
       "kind": "home",
-      "reason": "section 12 saves every diagram to .greenline/visuals/<id>/, named by the change id or the plan name it serves, never loose at the repository root, and links it from the record or the document it illustrates",
-      "gist": "Diagrams are saved under .greenline/visuals by their work, never at root",
+      "reason": "section 12 saves every diagram to visuals/<id>/, named by the change id or the plan name it serves, never loose at the repository root, and links it from the record or the document it illustrates",
+      "gist": "Diagrams are saved under visuals by their work, never at root",
       "replacedBy": {
         "path": "method.md",
         "passage": 21
@@ -9949,7 +9956,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "e21ad6af5fdf",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9957,7 +9964,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "81fa00fecd26",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9965,7 +9972,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "8ce9a1b20566",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9973,7 +9980,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "98c0c1feb1d9",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9981,7 +9988,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "9ec81c97b2cb",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9989,7 +9996,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "d837e7f2cf7a",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited"
     },
     {
@@ -9997,7 +10004,7 @@
       "file": "diagram-design/SKILL.md",
       "segment": "bc61d3c8a680",
       "kind": "pointer",
-      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: .greenline/visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
+      "reason": "§0 and §5 replace the home-directory profile store, the repository-root .diagram-design marker and the first-run ask-the-user gate with the effective style guide: visuals/style-guide.md when it exists (unmanaged workspace state, the only copy to edit), otherwise the installed references/style-guide.md, which greenline sync owns and which is never edited; brand tokens are written to the workspace copy from the skill or folder onboarding sections or pasted tokens, URL onboarding being out of scope offline. references/profiles.md and references/doctor.md are no longer pointed to.",
       "gist": "The workspace style guide replaces profiles; the installed copy stays unedited",
       "replacedBy": {
         "path": "method.md",

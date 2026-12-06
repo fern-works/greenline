@@ -8,6 +8,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { dirname, join, parse, sep } from "node:path";
+import { localPath, recordsRoot } from "./store.ts";
 import { z } from "zod";
 import { err, ok, type Result } from "../commons/result.ts";
 import { isChangeId } from "../core/change.ts";
@@ -21,17 +22,19 @@ import {
   type TidyReason,
   type TidyVerdict,
 } from "../core/tidy.ts";
+import { RECORDS } from "../core/store.ts";
 
 /**
  * `greenline tidy` on the disk (`workshop/components/cli-contracts.md`,
- * "The tidy command"): it removes `.greenline/tmp/<id>/` of a done or dropped
- * change, by `tidyVerdict` in `src/core/tidy.ts`, and nothing else. It runs
+ * "The tidy command"): it removes a done or dropped change's working folder,
+ * `<id>/` in the working files of the store's local folder (J-250, ruling
+ * 21), by `tidyVerdict` in `src/core/tidy.ts`, and nothing else. It runs
  * under the writer lock the CLI takes for every write and runs no git; the
  * change's own worktree, which `--worktree` removes, is
  * `src/shell/worktree.ts`'s. Before
- * it removes a folder it checks the disk: `.greenline/` and its tmp folder
- * are folders, no links and on one file system, the working folder is a
- * folder inside tmp and no link, every file of the ledger could be read, no
+ * it removes a folder it checks the disk: the working files' folder is a
+ * folder and no link, the working folder is a
+ * folder inside it and no link, every file of the ledger could be read, no
  * link in the ledger resolves into the folder, and no local link target,
  * resolved on the disk through any symbolic link, reaches it. The removal
  * never follows a link and never crosses onto another file system: a link
@@ -49,7 +52,7 @@ export interface TidyKept {
   readonly refused: boolean;
 }
 
-/** What one run removed and what it kept, each path from the repository root. */
+/** What one run removed and what it kept, each folder by its whole path. */
 export interface TidyReport {
   readonly removed: readonly string[];
   readonly kept: readonly TidyKept[];
@@ -67,11 +70,7 @@ class TidyRemovalFailed extends Error {
   }
 }
 
-const GREENLINE = ".greenline";
-const WORKING = ".greenline/tmp";
-const LEDGER = ".greenline/ledger";
-/** The ledger's managed guide, which is no record. */
-const GUIDE = `${LEDGER}/README.md`;
+const LEDGER = RECORDS.ledger;
 
 /** Whether a path is a folder and no link; false when it is absent. */
 function isFolder(path: string): boolean {
@@ -141,13 +140,15 @@ type LedgerRead =
 
 /**
  * Every file under the ledger, whatever its name, its path from the root and
- * its text; the managed guide left out; a linked folder followed once; and
+ * its text; a linked folder followed once; and
  * each symbolic link with the place it resolves to. A folder or a file that
  * cannot be read refuses the whole read, since a citation could hide in it;
  * a FIFO, a socket or a device is never opened. No ledger folder holds no
  * file.
  */
 function ledgerFiles(root: string): LedgerRead {
+  // The ledger is the records folder's since J-249; its paths are read from the folder.
+  const base = recordsRoot(root);
   const texts: LedgerText[] = [];
   const links: { path: string; real: string }[] = [];
   const seen = new Set<string>();
@@ -155,16 +156,16 @@ function ledgerFiles(root: string): LedgerRead {
     let real: string;
     let names: readonly string[];
     try {
-      real = realpathSync(join(root, relative));
+      real = realpathSync(join(base, relative));
       if (seen.has(real)) return undefined;
       seen.add(real);
-      names = readdirSync(join(root, relative)).sort();
+      names = readdirSync(join(base, relative)).sort();
     } catch (error) {
       return `${relative}: ${String(error)}`;
     }
     for (const name of names) {
       const path = `${relative}/${name}`;
-      const full = join(root, path);
+      const full = join(base, path);
       let isLink: boolean;
       try {
         isLink = lstatSync(full).isSymbolicLink();
@@ -193,7 +194,7 @@ function ledgerFiles(root: string): LedgerRead {
         if (failed !== undefined) return failed;
         continue;
       }
-      if (!stat.isFile() || path === GUIDE) continue;
+      if (!stat.isFile()) continue;
       try {
         texts.push({ path, text: decodedText(readFileSync(full)) });
       } catch (error) {
@@ -202,8 +203,8 @@ function ledgerFiles(root: string): LedgerRead {
     }
     return undefined;
   };
-  if (!exists(join(root, LEDGER))) return { kind: "read", texts: [], links: [] };
-  if (!isFolder(join(root, LEDGER)))
+  if (!exists(join(base, LEDGER))) return { kind: "read", texts: [], links: [] };
+  if (!isFolder(join(base, LEDGER)))
     return { kind: "unreadable", detail: `${LEDGER}: a link or a file, not the ledger folder` };
   const failed = visit(LEDGER);
   return failed === undefined
@@ -233,25 +234,35 @@ function resolvedOnDisk(base: string, segments: readonly string[]): string {
   return current;
 }
 
+/** The records folder's real path, or its named path where it does not stand. */
+function recordsReal(root: string): string {
+  try {
+    return realpathSync(recordsRoot(root));
+  } catch {
+    return recordsRoot(root);
+  }
+}
+
 /**
  * The disk's answer for one working folder: whether a local target, read from
- * the directory of the file that holds it, from the repository root, or as an
+ * the directory of the file that holds it in the records folder, from the repository root, or as an
  * absolute path, resolves on the disk into the folder, onto it or onto a
  * folder above it.
  */
-function diskFor(rootReal: string, folderReal: string): TidyDisk {
+function diskFor(rootReal: string, recordsReal: string, folderReal: string): TidyDisk {
   const reaches = (from: string, path: TargetPath): boolean => {
     // A drive-letter path, `C:/...` or `file:///C:/...`, starts at that drive's root.
     const first = path.segments.findIndex((segment) => segment !== "");
     const drive = first === -1 ? undefined : /^[a-z]:$/i.exec(path.segments[first] ?? "")?.[0];
     if (path.absolute && drive !== undefined)
       return touches(resolvedOnDisk(`${drive}${sep}`, path.segments.slice(first + 1)), folderReal);
+    // A ledger file's relative target is read from its own folder in the records folder.
     const bases = path.absolute
       ? [rootReal, parse(rootReal).root]
-      : [resolvedOnDisk(rootReal, from.split("/").slice(0, -1)), rootReal];
+      : [resolvedOnDisk(recordsReal, from.split("/").slice(0, -1)), rootReal];
     return bases.some((base) => touches(resolvedOnDisk(base, path.segments), folderReal));
   };
-  return { root: rootReal.split(sep).join("/"), reaches };
+  return { folder: folderReal.split(sep).join("/"), reaches };
 }
 
 /**
@@ -281,28 +292,22 @@ function removeTree(path: string, real: string, device: number): void {
 }
 
 /**
- * Where `.greenline/` or its tmp folder is a link, is no folder, resolves
- * outside the repository, or stands on another file system than the folder
- * above it: the path tidy refuses to remove anything through, and that the
- * runner checks before it takes the writer lock, so not even the lock is
- * written there.
+ * Where the working files' folder is a link, is no folder, or resolves
+ * elsewhere than its parent's real path names: the path tidy refuses to
+ * remove anything through.
  * @param root the repository root
- * @returns `.greenline` or `.greenline/tmp`, or undefined when neither is redirected
+ * @returns the working files' folder, or undefined when it is not redirected
  */
 export function redirection(root: string): string | undefined {
-  let rootReal: string;
-  try {
-    rootReal = realpathSync(root);
-  } catch {
-    return GREENLINE;
-  }
-  const greenline = join(root, GREENLINE);
-  if (!exists(greenline)) return undefined;
-  if (!isFolder(greenline) || !resolvesTo(greenline, join(rootReal, GREENLINE))) return GREENLINE;
-  const working = join(root, WORKING);
+  const working = localPath(root, "work");
   if (!exists(working)) return undefined;
-  if (!isFolder(working) || !resolvesTo(working, join(rootReal, GREENLINE, "tmp"))) return WORKING;
-  if (lstatSync(working).dev !== lstatSync(greenline).dev) return WORKING;
+  let parentReal: string;
+  try {
+    parentReal = realpathSync(dirname(working));
+  } catch {
+    return working;
+  }
+  if (!isFolder(working) || !resolvesTo(working, join(parentReal, "work"))) return working;
   return undefined;
 }
 
@@ -329,7 +334,7 @@ export function tidyWorkingFolders(
   deviceOf: DeviceOf = lstatDevice,
 ): Result<TidyReport, TidyRemovalFailed> {
   if (change !== undefined && !isChangeId(change))
-    return ok(refused(WORKING, { kind: "not-a-change-id", name: change }));
+    return ok(refused(localPath(root, "work"), { kind: "not-a-change-id", name: change }));
   return tidyFolders(
     root,
     change,
@@ -345,7 +350,7 @@ export function tidyWorkingFolders(
 }
 
 /**
- * Remove one discussion's working folder, `.greenline/tmp/<id>/`, once its
+ * Remove one discussion's working folder, `<id>/` of the working files, once its
  * record parses and it is declined, promoted or merged, and nothing in the
  * ledger cites a path in it (J-118 S1, `greenline tidy --discussion`): the
  * disk's checks are the changes' own, and keeping it refuses the request.
@@ -360,7 +365,7 @@ export function tidyDiscussionFolder(
   deviceOf: DeviceOf = lstatDevice,
 ): Result<TidyReport, TidyRemovalFailed> {
   if (!isChangeId(discussion))
-    return ok(refused(WORKING, { kind: "not-a-discussion-id", name: discussion }));
+    return ok(refused(localPath(root, "work"), { kind: "not-a-discussion-id", name: discussion }));
   return tidyFolders(
     root,
     discussion,
@@ -401,10 +406,10 @@ function tidyFolders(
 ): Result<TidyReport, TidyRemovalFailed> {
   const redirect = redirection(root);
   if (redirect !== undefined) return ok(refused(redirect, { kind: "redirected" }));
-  const working = join(root, WORKING);
+  const working = localPath(root, "work");
   if (!exists(working)) return ok({ removed: [], kept: [] });
   const rootReal = realpathSync(root);
-  const workingReal = join(rootReal, GREENLINE, "tmp");
+  const workingReal = realpathSync(working);
   const device = deviceOf(working);
 
   let candidates: readonly string[];
@@ -415,7 +420,7 @@ function tidyFolders(
         .filter((name) => isChangeId(name))
         .sort();
     } catch (error) {
-      return ok(refused(WORKING, { kind: "unreadable", detail: `${WORKING}: ${String(error)}` }));
+      return ok(refused(working, { kind: "unreadable", detail: `${working}: ${String(error)}` }));
     }
   }
   if (candidates.length === 0) return ok({ removed: [], kept: [] });
@@ -430,13 +435,13 @@ function tidyFolders(
   const removed: string[] = [];
   const kept: TidyKept[] = [];
   for (const id of candidates) {
-    const path = `${WORKING}/${id}`;
+    const path = join(working, id);
     const real = join(workingReal, id);
     // A link in the ledger that resolves into the folder makes it a place the ledger holds.
     const linked = read.links.find((link) => touches(link.real, real));
     const verdict =
       linked === undefined
-        ? verdictOf(id, ledger, diskFor(rootReal, real))
+        ? verdictOf(id, ledger, diskFor(rootReal, recordsReal(root), real))
         : verdictOf(id, { texts: [], find: ledger.find }, undefined);
     const reason: TidyReason | undefined =
       verdict.kind === "keep"

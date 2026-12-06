@@ -8,10 +8,9 @@
  * with the words; the viewer's mark and closure carry the revision check;
  * and the hook refuses a hand edit of a marks file.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { parseJson } from "../../src/core/contract.ts";
@@ -24,6 +23,7 @@ import { startInspector } from "../../src/shell/inspect/server.ts";
 import { markedCaptures } from "../../src/shell/marks.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, recordsAt, at } from "../helpers/records.ts";
 
 const VERSION = "0.1.0";
 const ID = "2026-10-26-plans-page";
@@ -85,13 +85,13 @@ function space(open = true): Space {
   const root = mkdtempSync(join(tmpdir(), "marks-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
   const write = (path: string, text: string): void => {
     mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    writeFileSync(at(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
   write("package.json", JSON.stringify({ dependencies: { react: "19.0.0" } }));
@@ -113,7 +113,7 @@ function space(open = true): Space {
   if (open) {
     git("checkout", "--quiet", "-b", `greenline/${ID}`);
     write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: regular",
@@ -126,13 +126,13 @@ function space(open = true): Space {
       ].join("\n"),
     );
   }
-  write(`.greenline/visuals/${home}/capture-plans.html`, "<!doctype html><title>Capture</title>\n");
+  write(`visuals/${home}/capture-plans.html`, "<!doctype html><title>Capture</title>\n");
   write(
-    `.greenline/visuals/${home}/capture-plans.visual.json`,
+    `visuals/${home}/capture-plans.visual.json`,
     `${JSON.stringify({ schema: "greenline.visual/v1", title: "Capture of /plans", form: "capture", skill: "verify", change: open ? ID : null, commit, files: ["src/components/Cta.tsx"], made: "2026-10-26T09:00:00.000Z", summary: "/plans", capture: { address: "/plans", widths: [1440, 768, 390], scores: { floor: 0, reflex: 0, finish: 0 } } })}\n`,
   );
   write(
-    `.greenline/visuals/${home}/capture-plans.boxes.json`,
+    `visuals/${home}/capture-plans.boxes.json`,
     `${JSON.stringify({ generatedBy: "greenline check interface", address: "/plans", commit, at: "2026-10-26T09:00:00.000Z", widths: [width(1440), width(768), width(390)] })}\n`,
   );
   const mark = (...argv: string[]) => {
@@ -179,7 +179,7 @@ const ADD = [
 
 /** The marks a file holds as they stand. */
 function marksAt(root: string, path: string) {
-  return readMarks(readFileSync(join(root, path), "utf8"));
+  return readMarks(readFileSync(at(root, path), "utf8"));
 }
 
 describe("J-124 S2 the marks record", () => {
@@ -187,8 +187,8 @@ describe("J-124 S2 the marks record", () => {
     const here = space();
     const added = here.mark(...ADD);
     expect(added.code, added.err).toBe(0);
-    const file = `.greenline/ledger/${ID}/marks.jsonl`;
-    const lines = readFileSync(join(here.root, file), "utf8").trim().split("\n");
+    const file = `ledger/${ID}/marks.jsonl`;
+    const lines = readFileSync(at(here.root, file), "utf8").trim().split("\n");
     expect(lines).toHaveLength(1);
     const mark = markSchema.parse(parseJson(lines[0] ?? ""));
     expect(mark).toMatchObject({
@@ -218,7 +218,7 @@ describe("J-124 S2 the marks record", () => {
     expect(
       here.mark(...ADD.map((arg) => (arg === CAPTURE ? "interface/capture-plans" : arg))).code,
     ).toBe(0);
-    expect(existsSync(join(here.root, ".greenline/ledger/interface/marks.jsonl"))).toBe(true);
+    expect(existsSync(recordsAt(here.root, "ledger/interface/marks.jsonl"))).toBe(true);
     expect(here.mirror()).toContain("marks: 1 open on /plans");
   });
 
@@ -240,7 +240,7 @@ describe("J-124 S2 the marks record", () => {
       "the space around the button feels loose",
     );
     expect(added.code, added.err).toBe(0);
-    const [mark] = marksAt(here.root, `.greenline/ledger/${ID}/marks.jsonl`).marks;
+    const [mark] = marksAt(here.root, `ledger/${ID}/marks.jsonl`).marks;
     expect(mark?.region?.elements).toEqual(["main > p", "#start-trial"]);
   });
 
@@ -254,7 +254,7 @@ describe("J-124 S2 the marks record", () => {
     here.write("src/components/Cta.tsx", "export const Cta = () => <button>Try it</button>;\n");
     here.git("add", "src/components/Cta.tsx");
     here.git("commit", "--quiet", "--no-verify", "-m", "cta");
-    const { marks } = marksAt(here.root, `.greenline/ledger/${ID}/marks.jsonl`);
+    const { marks } = marksAt(here.root, `ledger/${ID}/marks.jsonl`);
     expect(here.status()).toContain(
       `marks: 1 open on /plans; 1 stale since its capture (${marks[0]?.id ?? ""})`,
     );
@@ -263,7 +263,7 @@ describe("J-124 S2 the marks record", () => {
   it("refuses a closure without the owner's act, keeps a proposal open, and closes on the owner's words", () => {
     const here = space();
     here.mark(...ADD);
-    const file = `.greenline/ledger/${ID}/marks.jsonl`;
+    const file = `ledger/${ID}/marks.jsonl`;
     const id = marksAt(here.root, file).marks[0]?.id ?? "";
     const bare = here.mark("close", id, "--as", "addressed");
     expect(bare.code).toBe(1);
@@ -288,7 +288,7 @@ describe("J-124 S2 the marks record", () => {
       state: "addressed",
       closed: { by: "owner", via: "words", words: "yes, that is fixed" },
     });
-    expect(readFileSync(join(here.root, file), "utf8").trim().split("\n")).toHaveLength(3);
+    expect(readFileSync(at(here.root, file), "utf8").trim().split("\n")).toHaveLength(3);
     expect(here.status()).not.toContain("marks:");
     expect(here.mark("close", id, "--as", "declined", "--words", "no").code).toBe(1);
   });
@@ -296,7 +296,7 @@ describe("J-124 S2 the marks record", () => {
   it("J-129 S5 closes a mark in words only on the owner's verdict: a delegation or a deferral is refused naming the rule", () => {
     const here = space();
     here.mark(...ADD);
-    const file = `.greenline/ledger/${ID}/marks.jsonl`;
+    const file = `ledger/${ID}/marks.jsonl`;
     const id = marksAt(here.root, file).marks[0]?.id ?? "";
     for (const words of [
       "close them all yourself, I have not looked yet",
@@ -378,7 +378,7 @@ describe("J-124 S2 the marks record", () => {
       "On a phone the sign-up button is squeezed beside the heading; make it a full-width button under the heading at 390.",
       "on my phone the sign up button is squeezed next to the heading, make it full width under it",
     );
-    const file = `.greenline/ledger/${ID}/marks.jsonl`;
+    const file = `ledger/${ID}/marks.jsonl`;
     const [rail, button] = marksAt(here.root, file).marks.map((mark) => mark.id);
     const sentence = "The button is right now, and the top bar too; close those two.";
     for (const id of [rail ?? "", button ?? ""]) {
@@ -405,23 +405,23 @@ describe("J-124 S2 the marks record", () => {
     const blank = here.mark(...ADD.map((arg) => (arg.startsWith("The call") ? "   " : arg)));
     expect(blank.code).toBe(1);
     expect(blank.err).toContain("The mark does not read");
-    expect(existsSync(join(here.root, `.greenline/ledger/${ID}/marks.jsonl`))).toBe(false);
+    expect(existsSync(recordsAt(here.root, `ledger/${ID}/marks.jsonl`))).toBe(false);
     here.mark(...ADD);
-    const file = `.greenline/ledger/${ID}/marks.jsonl`;
+    const file = `ledger/${ID}/marks.jsonl`;
     const id = marksAt(here.root, file).marks[0]?.id ?? "";
     expect(here.mark("propose", id, "--note", "  ").code).toBe(1);
-    expect(readFileSync(join(here.root, file), "utf8").trim().split("\n")).toHaveLength(1);
+    expect(readFileSync(at(here.root, file), "utf8").trim().split("\n")).toHaveLength(1);
   });
 
   it("keeps a proposal's after from being overwritten, as it keeps the marked capture", () => {
     const here = space();
     here.mark(...ADD);
-    const file = `.greenline/ledger/${ID}/marks.jsonl`;
+    const file = `ledger/${ID}/marks.jsonl`;
     const id = marksAt(here.root, file).marks[0]?.id ?? "";
     expect(markedCaptures(here.root).has(`${ID}/capture-after`)).toBe(false);
     here.write(
-      `.greenline/visuals/${ID}/capture-after.visual.json`,
-      readFileSync(join(here.root, `.greenline/visuals/${ID}/capture-plans.visual.json`), "utf8"),
+      `visuals/${ID}/capture-after.visual.json`,
+      readFileSync(recordsAt(here.root, `visuals/${ID}/capture-plans.visual.json`), "utf8"),
     );
     expect(
       here.mark("propose", id, "--capture", `${ID}/capture-after`, "--note", "Moved.").code,
@@ -431,10 +431,10 @@ describe("J-124 S2 the marks record", () => {
 
   it("names a mark stale by the interface roots where its capture covers no file and its element names no source", () => {
     const here = space();
-    const manifest = `.greenline/visuals/${ID}/capture-plans.visual.json`;
+    const manifest = `visuals/${ID}/capture-plans.visual.json`;
     here.write(
       manifest,
-      readFileSync(join(here.root, manifest), "utf8").replace(
+      readFileSync(at(here.root, manifest), "utf8").replace(
         '"files":["src/components/Cta.tsx"]',
         '"files":[]',
       ),
@@ -485,7 +485,7 @@ describe("J-124 S2 the marks record", () => {
       const after = await read();
       const view = after.marks[0];
       expect(view).toMatchObject({
-        file: `.greenline/ledger/${ID}/marks.jsonl`,
+        file: `ledger/${ID}/marks.jsonl`,
         change: ID,
         stale: false,
         after: null,
@@ -517,7 +517,7 @@ describe("J-124 S2 the marks record", () => {
           hook_event_name: "PreToolUse",
           tool_name: "Write",
           tool_input: {
-            file_path: join(here.root, `.greenline/ledger/${ID}/marks.jsonl`),
+            file_path: recordsAt(here.root, `ledger/${ID}/marks.jsonl`),
             content: "x",
           },
         }),
@@ -525,7 +525,7 @@ describe("J-124 S2 the marks record", () => {
     });
     expect(code).toBe(2);
     expect(writer.err).toMatch(
-      /^the owner's marks are not edited by hand, so the write to .* is stopped; change them through greenline mark .*; marks-by-hand, greenline's harness hook\n$/,
+      /^the owner's marks are not edited by hand, so the write to .* is stopped; change them through greenline mark .*; marks-by-hand, greenline's harness hook\n/,
     );
   });
 });

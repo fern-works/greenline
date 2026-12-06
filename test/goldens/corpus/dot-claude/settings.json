@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness claude-code",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness claude-code",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness claude-code",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
             "timeout": 10
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness claude-code",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
             "timeout": 10
           }
         ]
@@ -52,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness claude-code",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
             "timeout": 10
           }
         ]
@@ -64,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness claude-code",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
             "timeout": 10
           }
         ]
@@ -76,7 +76,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness claude-code",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
             "timeout": 10
           }
         ]
@@ -87,7 +87,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness claude-code",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
             "timeout": 10
           }
         ]
@@ -98,7 +98,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness claude-code",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
             "timeout": 10
           }
         ]
@@ -109,7 +109,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "greenline event --harness claude-code",
+            "command": "command -v greenline >/dev/null 2>&1 || exit 0; greenline event --harness claude-code",
             "timeout": 10
           }
         ]

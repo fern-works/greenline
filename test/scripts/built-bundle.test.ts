@@ -1,8 +1,9 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { BUNDLE, runBundle } from "../helpers/cli.ts";
 
 /**
  * The built bundle in throwaway repositories: the consumer path this
@@ -11,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * they live here (the qa-system plan, "What leaves this repository", in git).
  */
 const repoRoot = join(import.meta.dirname, "..", "..");
-const cli = join(repoRoot, "dist", "bin", "greenline.mjs");
+const cli = BUNDLE;
 
 interface Envelope {
   ok: boolean;
@@ -20,11 +21,7 @@ interface Envelope {
 }
 
 function run(cwd: string, ...args: string[]) {
-  const r = spawnSync(process.execPath, [cli, ...args], {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const r = runBundle(cwd, args);
   return { status: r.status, out: r.stdout, err: r.stderr };
 }
 // SAFETY: the --json envelope is the product's own output contract (docs/SPEC.md);
@@ -49,17 +46,17 @@ describe("the built bundle in a throwaway repository", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("init installs both harness trees, the manifest, the lock and the managed block", () => {
+  it("init installs both harness trees, the settings file and the managed block, and no lock in the project", () => {
     const r = run(repo, "init", "--yes", "--json");
     expect(r.status, r.err).toBe(0);
     expect(envelope(r).ok).toBe(true);
     for (const p of [
-      ".greenline/manifest.json",
-      ".greenline/lock.json",
+      ".greenline.json",
       ".agents/skills/router/SKILL.md",
       ".claude/skills/router/SKILL.md",
     ])
       expect(existsSync(join(repo, p)), p).toBe(true);
+    expect(existsSync(join(repo, ".greenline/lock.json"))).toBe(false);
     expect(readFileSync(join(repo, "AGENTS.md"), "utf8")).toContain("<!-- greenline:managed begin");
   });
 
@@ -88,7 +85,7 @@ describe("the built bundle in a throwaway repository", () => {
   });
 
   it("an excluded skill is reported orphan and left on disk", () => {
-    const manifestPath = join(repo, ".greenline/manifest.json");
+    const manifestPath = join(repo, ".greenline.json");
     // SAFETY: init wrote this manifest one scenario earlier; only skills.exclude is added.
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
       skills?: { exclude?: string[]; include?: string[] };

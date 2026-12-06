@@ -38,7 +38,7 @@ const MARKS = "marks: 3 open on /members; 1 stale since its capture (meb842cf)";
 
 /** The close's words of that record, the marks aside, as the agent wrote them at 001/006. */
 const CLOSE_WORDS =
-  "No ADR and no term (the one lasting choice, names matched whatever the runs of spaces inside them, is a reversible behaviour already updated in `.greenline/DECISIONS.md` under `## Members search`, and there is no glossary); nothing to land: the commits are on main; audited: each claim maps to a commit or a recorded check, `frame`, `plan`, `build`, `verify` and `close` were read earlier this session for the first change and not loaded again here, and the owner's pause after the build was lifted by their word to finish and close; not probed: real page or club data; not mine: the open marks and stale capture on `/members`, the declined button change and `feature/welcome-list`";
+  "No ADR and no term (the one lasting choice, names matched whatever the runs of spaces inside them, is a reversible behaviour already updated in `DECISIONS.md` under `## Members search`, and there is no glossary); nothing to land: the commits are on main; audited: each claim maps to a commit or a recorded check, `frame`, `plan`, `build`, `verify` and `close` were read earlier this session for the first change and not loaded again here, and the owner's pause after the build was lifted by their word to finish and close; not probed: real page or club data; not mine: the open marks and stale capture on `/members`, the declined button change and `feature/welcome-list`";
 
 const QUICK_ID = "2026-11-09-members-search-name-spaces";
 

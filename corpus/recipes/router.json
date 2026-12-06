@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Router\n\nAGENTS.md owns the request loop, the modes and the roster by kind. This\nstart finds where a request stands: an open or stopped change to resume, a\nstart to choose, or a new change to propose. The ledger guide owns the\nchange record's format.",
           "kind": "method",
           "reason": "The title and opening: the router is the start that finds where a request stands on the line, inside the loop and the modes AGENTS.md owns. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
@@ -40,7 +47,7 @@
         },
         {
           "passage": "written",
-          "text": "## Handoff\n\nConsumes: the request, the open or stopped change records under .greenline/ledger/ and the open or parked discussions under .greenline/ledger/discussions/\nProduces: the record's state in .greenline/ledger/<id>.md, open for the change resumed and stopped, with its \"next\" line and committed, for the change set aside; otherwise nothing durable: the start loaded, the proposal made, or, with nothing to resume, the owner asked for the request, in the reply\nNext: the step the resumed change's \"next\" line names, the start the situation calls for, or frame under the mode the owner approves",
+          "text": "## Handoff\n\nConsumes: the request, the open or stopped change records under ledger/ and the open or parked discussions under ledger/discussions/\nProduces: the record's state in ledger/<id>.md, open for the change resumed and stopped, with its \"next\" line and saved, for the change set aside; otherwise nothing durable: the start loaded, the proposal made, or, with nothing to resume, the owner asked for the request, in the reply\nNext: the step the resumed change's \"next\" line names, the start the situation calls for, or frame under the mode the owner approves",
           "kind": "method",
           "reason": "The handoff a start carries: the record's state when a change resumes or is set aside, otherwise nothing durable, and the step reached, the start chosen or frame under the approved mode next. With nothing to resume, the reply asks the owner for the request. J-118 S2: it reads the open and parked discussions too.",
           "gist": "Writes only a record's state; next a step, start, frame or question",
@@ -60,9 +67,9 @@
         },
         {
           "passage": "written",
-          "text": "## Resume a change\n\nRead the open and stopped change records in the ledger, the\nexact references in the request and the relevant files; the workspace's status\nlists each change with its state and its \"next\" line. A change stopped on\nanother branch, local or remote-tracking, is found by its record's commit,\nwhich every stop makes, and read from that branch. Read the candidates before deciding which change the\nowner means: recency alone is not ownership. A record's \"next\" line names\nthe step reached and the action that resumes it. Resume there on the\nchange's branch, the one its record's commit sits on, switching to it\nfirst when the session sits on another, and making a local branch from a\nremote-tracking one; go on under the record's mode, with\nno new proposal, and set the record's state `open` as your first write in\nit. Ask only when several changes remain plausible, and say what each would\nproduce.",
+          "text": "## Resume a change\n\nRead the open and stopped change records in the ledger, the\nexact references in the request and the relevant files; the workspace's status\nlists each change with its state and its \"next\" line. A change stopped on\nanother branch is found on that branch's twin, which every stop's save\nwrites, in the store every clone of the code on the machine shares,\nwhatever branches this clone holds: the status names it from the twins and\neach turn's start names it with its wait, and it is read from there. Read the candidates before deciding which change the\nowner means: recency alone is not ownership. A record's \"next\" line names\nthe step reached and the action that resumes it. Resume there on the\nchange's branch, the one whose twin holds its record, switching to it\nfirst when the session sits on another, and making a local branch from a\nremote-tracking one; go on under the record's mode, with\nno new proposal, and set the record's state `open` as your first write in\nit. Ask only when several changes remain plausible, and say what each would\nproduce.",
           "kind": "method",
-          "reason": "Resume a change: read the open and stopped change records, one stopped on another branch, local or remote-tracking, found by its record's commit and read from that branch, resume at the step the record's next line names, on the change's branch, a local one made from a remote-tracking branch, under its mode, and set the record open as the first write. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+          "reason": "Resume a change: read the open and stopped change records, one stopped on another branch found on that branch's twin in the store, whatever branches the clone holds (J-274, ruling 3), and read from it, resume at the step the record's next line names, on the change's branch, a local one made from a remote-tracking branch, under its mode, and set the record open as the first write. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
           "gist": "Resumes a change on its branch at its next line, set open",
           "ruling": "The cutover of the block to the modes (S16a of modes-records-recipes), under the operator's rulings R5 and R11 of 2026-10-04, four modes the agent proposes and waits on (\"agent doesn't runs any mode at default until users ask him to just implement without asking\"), and R16 of 2026-10-07, the roster by kind, a step run by the mode, a start chosen from the situation a request begins in, a habit loaded when its situation arises (\"update the agents md created by greenline product to mention the kind with the skill table and also prose about when to use what kind skill\"); The operator's cards of 2026-10-14 on part 2 of the-whole-change, each \"Rule as proposed\": a change is open while a session holds it and stopped when none does, set at every stop with its \"next\" line, and resuming sets it open; a new request that is not a follow-up stops the open change first; greenline status lists each open and stopped change with its \"next\" line; and a close asked for by name that writes only into the knowledge homes needs no change record; The operator's cards of 2026-10-14 on part 4 of the-whole-change, each \"Rule as proposed\", under N-49's root card that the owner chooses where the change's checkout lives: the proposal names where the change's commits will go, read from local facts with no network command, the current branch when it is not the default branch or there is no remote and a new branch greenline/<id> otherwise, the owner's answer final; a worktree holds the change's checkout only on the owner's request and only where the harness runs the session in it, and no fresh agent runs in one of its own; the close step offers the landing in one line by the setup, a push and a pull request where the remote is a forge, a local merge where there is no remote, or the branch left, each only on the owner's word, the push and pull-request rule moving into the block and the close step while pr-writing keeps the writing method; and a plan's tickets share the planning change's branch, each ticket's commits carrying its own trailer, and the planning change's close offers the landing for the whole; The operator's cards of 2026-10-14 on part 5 of the-whole-change, the walk's cures: \"A branch of its own\", a change's commits never going to another change's branch, the new change taking greenline/<id> from the default branch where a remote exists and the default branch itself where there is none; \"At the proposal\", the change's id chosen when the proposal is written, its branch, working folder and record taking the same id; \"Yes, every stop commits\", every stop committing the record with the change's trailer, so a stopped change is found from any branch and after a clone and resumes on the branch that commit sits on; \"Not counted\", an agent a step's method starts named in that step's section and counted nowhere; \"The one brief, the method's extras\", that agent getting the one brief with the extras the page that starts it names; and \"Settle in S6\" for the orientation's edges and the setup's, the default branch being origin/HEAD, else init.defaultBranch, else the branch HEAD names, and a remote that is no forge offering the local merge or the branch left, never a pull request; The operator's words of 2026-10-18 on the redesign (N-56, items 2 and 7), \"we need the upstream prose upfront and references hold how to work meaning the artefacts etc\" and, on the ingest procedures, \"we wanna have there prose .. what we don't wanna have is there artefact system and fit them to use ours\": a skill's front is the upstream prose its recipe cuts, and greenline's mechanics, where the step's work lands, its section's form, its commands and its depths at each mode, stand on its references page (J-93 S2)"
         },
@@ -113,7 +120,7 @@
         },
         {
           "passage": "written",
-          "text": "## Resuming\n\nAn open or stopped change resumes at the step its \"next\" line names, on\nthe branch its record's commit sits on, under the record's mode, and the session that resumes it sets\nit `open`. Its earlier sections record what was done, and the builder's\nsections are the builder's claims, not evidence. A ticket of a plan\ndirectory opens its own change record under the mode beside it in the\ntickets file, on the planning change's branch, and the record omits the\nsteps its plan's record holds.",
+          "text": "## Resuming\n\nAn open or stopped change resumes at the step its \"next\" line names, on\nthe branch whose twin holds its record, under the record's mode, and the session that resumes it sets\nit `open`. Its earlier sections record what was done, and the builder's\nsections are the builder's claims, not evidence. A ticket of a plan\ndirectory opens its own change record under the mode beside it in the\ntickets file, on the planning change's branch, and the record omits the\nsteps its plan's record holds.",
           "kind": "method",
           "reason": "Resuming: a change resumes on its branch at the step its next line names, and a ticket opens its own record under its mode on the planning change's branch.",
           "gist": "Resumes on its branch; a ticket shares the planning change's branch",
@@ -149,14 +156,14 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe ledger is `.greenline/ledger/`, its guide `.greenline/ledger/README.md`, which owns the change record's format and the stop; each change's record is `.greenline/ledger/<id>.md` and its folder `.greenline/ledger/<id>/`. `greenline status` lists each change with its state and its \"next\" line. A change's checks run through `greenline check`. Working files live under `.greenline/tmp/<id>/`, and `greenline tidy` removes them when the change is done, never a cited file. Each discussion's record is `.greenline/ledger/discussions/<id>.md`, which `greenline status` lists with its state and its idea; the ledger guide's \"Discussions\" gives its form and its states.",
+          "text": "## Where its work lands\n\nThe ledger is `ledger/`, its guide `LEDGER.md` beside the skills, which owns the change record's format and the stop; each change's record is `ledger/<id>.md` and its folder `ledger/<id>/`. `greenline status` lists each change with its state and its \"next\" line. A change's checks run through `greenline check`. Working files live in the change's working folder, and `greenline tidy` removes them when the change is done, never a cited file. Each discussion's record is `ledger/discussions/<id>.md`, which `greenline status` lists with its state and its idea; the ledger guide's \"Discussions\" gives its form and its states.",
           "kind": "home",
           "reason": "router's mechanics: the ledger and its guide, the status listing, the record's path, the recorder, the working files and tidy, and the change's folder, held apart since J-93 S2. J-118 S2: the discussions' records and their listing.",
           "gist": "The ledger, the status listing and the working files"
         },
         {
           "passage": "written",
-          "text": "## Floor debt\n\nWhere `.greenline/ledger/interface/paths.json` gives a route floor findings, or `greenline status` reports interface drift, list them as floor debt among the next things to work on, each with its route and its rule.\n\n## Marks\n\nWhere the status line prints `marks:`, list the owner's open marks among the next things to work on, each with its id, its address and its note, from `greenline mark list`: the ones on an open change's address are that change's follow-up, and the rest are the next proposal's input.",
+          "text": "## Floor debt\n\nWhere an address's file under `ledger/interface/paths/` gives a route floor findings, or `greenline status` reports interface drift, list them as floor debt among the next things to work on, each with its route and its rule.\n\n## Marks\n\nWhere the status line prints `marks:`, list the owner's open marks among the next things to work on, each with its id, its address and its note, from `greenline mark list`: the ones on an open change's address are that change's follow-up, and the rest are the next proposal's input.",
           "kind": "home",
           "reason": "router lists an interface's floor debt and its drift among the next things to work on, from the path index and the status line (J-123 S3).",
           "gist": "Lists the interface's floor debt among the next things"
@@ -169,7 +176,7 @@
   "drops": [],
   "keepers": [
     {
-      "promise": "Before choosing which change the owner means, read the open and stopped changes, including one stopped on another local or remote-tracking branch, which is found by its record's commit.",
+      "promise": "Before choosing which change the owner means, read the open and stopped changes, including one stopped on another branch, which the status names from the store's twins whatever branches the clone holds.",
       "page": "method.md",
       "kind": "fact",
       "where": "stopped on other branches:",
@@ -217,8 +224,8 @@
     {
       "promise": "A discussion the owner picks opens again only on the owner's word.",
       "page": "method.md",
-      "kind": "hold",
-      "where": "discussion-words",
+      "kind": "fact",
+      "where": "discussion-words, greenline's writer",
       "cost": "cheap",
       "oracle": "Discussions"
     },
@@ -285,7 +292,7 @@
       "promise": "Working files are removed when the change is done, and a cited file is never removed.",
       "page": "ROUTING.md",
       "kind": "fact",
-      "where": "the working files nudge, \"its working files remain in .greenline/tmp/ID/\" (GL0470 keeps a cited file)",
+      "where": "the working files nudge, \"its working files remain in the working folder ID/\" (GL0470 keeps a cited file)",
       "cost": "free",
       "oracle": "The situation line and the setup"
     },

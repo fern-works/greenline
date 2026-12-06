@@ -23,8 +23,8 @@ the mark only when you say so.]{claim: A mark closes only on the owner's verdict
    - **options**: you want to see a few versions of it.
    - **idea**: something to consider, not yet a request.
 
-The mark is saved under `.greenline/ledger/`, in the folder of the change
-open on that page, or with the interface's files when none is.
+The mark is saved in the records folder, under `ledger/`, in the folder of
+the change open on that page, or with the interface's files when none is.
 
 ## What the agent does
 
@@ -66,8 +66,8 @@ can stay open. At the close the agent copies the `marks:` line
 `greenline status` prints into the record, or `marks: none open`, on a
 line of its own or, in a quick change's one-line close, as its last
 clause, and
-the hooks refuse to close a change whose line says a mark waits that you
-have closed, or leaves out one still open.
+`greenline save` refuses to close a change whose line says a mark waits
+that you have closed, or leaves out one still open.
 
 ## Stale marks
 

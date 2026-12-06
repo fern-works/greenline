@@ -3,6 +3,7 @@ import { z } from "zod";
 import { parseJson } from "./contract.ts";
 import type { NormalisedEvent, ReadRange } from "./event.ts";
 import { programOf, SHELLS, shellCommands, unwrapped, type Refuses } from "./guardrails.ts";
+import { CHANGE_ID } from "./store.ts";
 
 /**
  * The skill loads (the register's row of 2026-10-22 on the roster's use;
@@ -528,9 +529,6 @@ export function shellDirectories(text: string, dir: string, depth = 0): readonly
   return [...new Set(out)];
 }
 
-/** A change's id as the CLI's `--change` takes it. */
-const CHANGE_WORD = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
 /**
  * The changes a shell line's greenline commands name by `--change` (J-215
  * S1): `greenline check --change <id>`, `greenline brief --change <id>` and
@@ -561,7 +559,7 @@ export function changesNamed(text: string, depth = 0): readonly string[] {
         : word === "--change"
           ? words[at + 1]
           : undefined;
-      if (id !== undefined && CHANGE_WORD.test(id)) out.push(id);
+      if (id !== undefined && CHANGE_ID.test(id)) out.push(id);
     }
   }
   return [...new Set(out)];
@@ -861,18 +859,7 @@ export interface SessionLoad extends LoadSeen {
   readonly noted: string | null;
 }
 
-/**
- * The sessions' folder's `.gitignore`, `.greenline/ledger/sessions/.gitignore`
- * (J-135 S2): it ignores every file there, itself among them, so a session's
- * own loads stay local to the clone, out of every commit and out of
- * `git clean -f`'s reach, while a change's loads stay in its own folder.
- */
-export const SESSIONS_GITIGNORE: string =
-  "# greenline: each session's own skill loads, local to this clone.\n" +
-  "# Nothing here is committed; a change's loads stay in its own folder.\n" +
-  "*\n";
-
-/** One line of a session's fact, `.greenline/ledger/sessions/<date>-<session>.jsonl`: a load, or the change the session opened or resumed at a turn. */
+/** One line of a session's fact, `<date>-<session>.jsonl` in the store's local skill loads: a load, or the change the session opened or resumed at a turn. */
 export type SessionLine =
   | SessionLoad
   | { readonly change: string; readonly turn: number | null; readonly at: string };

@@ -90,12 +90,12 @@ describe("the changes view, served", () => {
     // Its form parses, so it keeps its state; the modes refuse its floor, and the list says so.
     expect(misfit).toMatchObject({ state: "in-progress", mode: "quick" });
     expect(misfit.problem).toContain("weather");
-    expect(ticket).toMatchObject({ plan: "003-uploads", ticket: "T2" });
+    expect(ticket).toMatchObject({ plan: "2026-10-03-uploads", ticket: "T2" });
     expect(regular).toMatchObject({
       state: "stopped",
       mode: "regular",
       next: "review: rerun the reviewer on the fixed commits",
-      plan: "003-uploads",
+      plan: "2026-10-03-uploads",
       ticket: null,
     });
     expect(quick).toMatchObject({ state: "done", mode: "quick", next: null });

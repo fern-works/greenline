@@ -6,7 +6,7 @@
 
 ### 1. Read the diff first
 
-Read `git diff --staged --stat` for a commit, and for a PR the change's commits, which the change's status lists by their trailer; then the real hunks. You cannot state *why* from a file list.
+Read `git diff --staged --stat` for a commit, and for a PR the change's commits, which the change's status lists by their bindings; then the real hunks. You cannot state *why* from a file list.
 
 ### 2. Write the subject
 
@@ -30,7 +30,7 @@ No exceptions — `rebase`, `format-patch`, and `git log` all break without the 
 
 The diff already says how. The body says: the problem that existed, why this solution, what you rejected, what it costs.
 
-The last lines of every commit of a change are the practice's two trailers, as build's commit page says.
+The last lines of every commit of a change are the practice's three trailers, but on a personal install, as build's commit page says.
 
 ### 5. Apply the prose habit
 
@@ -55,7 +55,7 @@ Every sentence, in commits and PR bodies both, is prose: the prose habit's catal
 ## Special things to note
 - <A reviewer warning, a migration, a deliberate omission, or None.>
 
-Change record: `.greenline/ledger/<id>.md`
+Change record: `ledger/<id>.md`
 ```
 
 Drop a section only when it is genuinely empty, and say so: `Risk: none — docs only.`

@@ -4,7 +4,7 @@ This page holds where verify-formally's work lands in the workspace and the comm
 
 ## Where its work lands
 
-The change that writes or updates a verification has its record at `.greenline/ledger/<id>.md`, its `## start` section naming verify-formally and the target. The verification's files, the model, the harness or the property files, stand in the repository as its own code, in the directory the repository keeps such code in or beside its tests, and the note stands beside them as a Markdown file of the repository: the property and the harm, the covered files and functions, the bounds and the assumptions, the one command, and the sync commit. A scratch change that breaks the property and a counterexample's trace live in the change's working files, `.greenline/tmp/<id>/verify-formally/`, and the scratch change is dropped before the close.
+The change that writes or updates a verification has its record at `ledger/<id>.md`, its `## start` section naming verify-formally and the target. The verification's files, the model, the harness or the property files, stand in the repository as its own code, in the directory the repository keeps such code in or beside its tests, and the note stands beside them as a Markdown file of the repository: the property and the harm, the covered files and functions, the bounds and the assumptions, the one command, and the sync commit. A scratch change that breaks the property and a counterexample's trace live in `verify-formally/` in the change's working folder, and the scratch change is dropped before the close.
 
 ## Recording the run
 

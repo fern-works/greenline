@@ -37,6 +37,21 @@ if (checkTask)
 // in place before the children are protected.
 if (checkTask) privateStorage.recordWorkshopInterrupt(checkTask);
 if (checkTask) privateStorage.protectWorkshopChildren(checkTask);
+// No row writes to a person's greenline home (J-248, ruling 16): every row,
+// the suite's included, runs with GREENLINE_HOME naming a scratch folder of
+// the gate's own, in the public tree as in the private one, removed at exit.
+const gateHome = mkdtempSync(join(tmpdir(), "greenline-gate-home-"));
+process.env.GREENLINE_HOME = gateHome;
+process.on("exit", () => rmSync(gateHome, { recursive: true, force: true }));
+// A slice's proof (`ceremony prove`) marks the check it runs, and inside a
+// marked run the oxfmt and ruled-words rows leave out the overseer's own files,
+// the records under docs/work/ and docs/DECISIONS.md, each saying so in its
+// line (J-263, rulings 4 to 6; scripts/lib/proof-mark.mjs). The mark is read
+// once and removed, so no row's child inherits it. The public tree holds no
+// records and no ceremony, and so no mark.
+const proofMarkUrl = new URL("./lib/proof-mark.mjs", import.meta.url);
+const proofMark = existsSync(fileURLToPath(proofMarkUrl)) ? await import(proofMarkUrl.href) : null;
+const proofRun = proofMark ? proofMark.takeProofMark(process.env) : undefined;
 
 const full = process.argv.includes("--full");
 // A narrowed full tier the overseer may run by hand (docs/CODE-STANDARDS.md,
@@ -55,10 +70,12 @@ const PUBLIC_ROWS = new Set([
   "token-families",
   "corpus-em-dashes",
   "env-boundary",
+  "suite-home",
   "name-boundary",
   "goldens-tracked",
   "managed-block-budget",
   "corpus-coherence",
+  "shipped-paths",
   "corpus",
   "corpus-budget",
   "corpus-fronts",
@@ -101,14 +118,42 @@ const TOOLCHAIN_ALL = [
   ["jscpd", "jscpd src", true, "full"],
 ];
 const TOOLCHAIN_ROWS = TOOLCHAIN_ALL.filter(([, , , tier]) => full || tier === "fast");
+// The order of the rows (docs/CODE-STANDARDS.md, "The order of the rows";
+// J-260 S2): the static rows, every row but the ones named here, run first,
+// whatever their place in this file. A later row needs the build or runs the
+// suite or the built CLI. Where a static row failed the gate runs no later
+// row, names each and says so on its last line; --keep-going runs every row
+// whatever failed, in the same order, and --static runs the static rows
+// alone. The public tree's gate is its only one, so it keeps the whole run.
+// The storage row closes every run, since it reads what the run allocated.
+const LATER_ROWS = new Set([
+  "lifecycle-sequences",
+  "tsdown-build",
+  "vitest",
+  "coverage",
+  "consumer-package",
+  "inspect-render",
+  "cli-smoke",
+  "public-gate",
+]);
+const CLOSING_ROWS = new Set(["workshop-storage"]);
+const staticOnly = process.argv.includes("--static");
+const keepGoing = process.argv.includes("--keep-going") || publicOnly;
 const rows = [];
+// The rows the gate did not run, under --static or after the stop.
+const held = [];
 // Focused proof: CHECK_ROWS names the applicable rows for a bounded change;
 // every other row is a named skip, printed and never treated as a pass.
 const narrowed = process.env.CHECK_ROWS
   ? new Set(process.env.CHECK_ROWS.split(",").map((s) => s.trim()))
   : null;
 if (narrowed) process.stdout.write(`narrowed by CHECK_ROWS to: ${[...narrowed].join(", ")}\n`);
-const row = async (name, fn) => {
+// Each row is registered here in the file's order and run below, by its class.
+const registered = [];
+const row = (name, fn) => {
+  registered.push([name, fn]);
+};
+const runRow = async (name, fn, holdReason) => {
   // The rows' children run synchronously; a turn of the event loop between rows
   // lets a pending interrupt handler run before the next row starts.
   await new Promise((resolveTurn) => setImmediate(resolveTurn));
@@ -116,6 +161,12 @@ const row = async (name, fn) => {
   if (narrowed && !narrowed.has(name)) {
     rows.push([name, "SKIP", "narrowed by CHECK_ROWS (focused proof)"]);
     process.stdout.write(`  ✓ ${name} SKIP (narrowed)\n`);
+    return;
+  }
+  if (holdReason) {
+    held.push(name);
+    rows.push([name, "SKIP", `not run: ${holdReason}`]);
+    process.stdout.write(`  - ${name} not run\n`);
     return;
   }
   process.stdout.write(`… ${name}\n`);
@@ -168,7 +219,7 @@ const SWEEP_EXEMPT = (f) =>
   f === "scripts/check.mjs";
 
 // ROW: the forbidden-token sweep — test tells (docs/CODE-STANDARDS.md §8)
-await row("forbidden-tokens", () => {
+row("forbidden-tokens", () => {
   const testTells = [/\.only\(/, /\.skip\(/, /\bxit\(/, /\bxdescribe\(/];
   for (const f of files(".")) {
     if (!/\.test\.(ts|mts)$/.test(f) || SWEEP_EXEMPT(f)) continue;
@@ -187,7 +238,7 @@ await row("forbidden-tokens", () => {
   }
 });
 // ROW: the token families (docs/CODE-STANDARDS.md §10)
-await row("token-families", () => {
+row("token-families", () => {
   for (const f of files(".")) {
     if (!/\.(ts|mts)$/.test(f) || SWEEP_EXEMPT(f)) continue;
     const s = readFileSync(f, "utf8");
@@ -210,13 +261,13 @@ await row("token-families", () => {
 // (ADR 0010): no em dash in the runtime guides, the native skills, or the
 // lines greenline added to a vendored copy (ADR 0039). Upstream lines keep
 // their authors' punctuation.
-await row("corpus-em-dashes", () => {
+row("corpus-em-dashes", () => {
   execFileSync(process.execPath, ["scripts/check-corpus-prose.mjs", "em-dashes"], {
     encoding: "utf8",
   });
 });
 // ROW: env boundary — process.env is shell-only (docs/CODE-STANDARDS.md §4)
-await row("env-boundary", () => {
+row("env-boundary", () => {
   for (const f of files("src")) {
     if (!/\.(ts|mts)$/.test(f)) continue;
     if (/^src\/shell\//.test(f)) continue;
@@ -226,12 +277,36 @@ await row("env-boundary", () => {
       );
   }
 });
+// ROW: the store's seam (J-246; docs/CODE-STANDARDS.md §4) — the practice's
+// folder is named in src/ only by the store's two halves, and git is started
+// only by its shell half; depcruise's child-process rule holds the import side.
+row("store-paths", async () => {
+  const { storePathProblems } = await import("./lib/store-paths.mjs");
+  const pages = files("src")
+    .filter((f) => /\.(ts|mts|tsx)$/.test(f))
+    .map((file) => ({ file, text: readFileSync(file, "utf8") }));
+  const bad = storePathProblems(pages);
+  if (bad.length)
+    throw new Error(`store seam refused ${bad.length}: ${bad.slice(0, 8).join("; ")}`);
+});
+// ROW: the suite's own greenline home (J-248, ruling 2) — the suite's setup
+// names a scratch home before any test runs, and every CLI a test starts
+// takes its environment from the one helper that gives it that home.
+row("suite-home", async () => {
+  const { suiteHomeProblems } = await import("./lib/suite-home.mjs");
+  const tests = files("test")
+    .filter((f) => /\.(ts|mts)$/.test(f))
+    .map((file) => ({ file, text: readFileSync(file, "utf8") }));
+  const bad = suiteHomeProblems({ config: readFileSync("vitest.config.ts", "utf8"), tests });
+  if (bad.length)
+    throw new Error(`suite home refused ${bad.length}: ${bad.slice(0, 8).join("; ")}`);
+});
 // ROW: the workshop roster — the authored tree under workshop/skills/ is the
 // source; the two mounts are byte-identical copies and the front door's
 // owned region is the rendered roster; every craft has a row in the door's
 // table and every row names a craft; every directory carries one of the
 // three kinds (step 3, rulings 4 and 5; step 6, ruling 2; step 1, ruling 6).
-await row("workshop-roster", async () => {
+row("workshop-roster", async () => {
   const { checkAll: checkWorkshop } = await import("./skills-sync.mjs");
   const problems = checkWorkshop(".");
   if (problems.length) throw new Error(`workshop out of sync: ${problems.slice(0, 8).join("; ")}`);
@@ -241,7 +316,7 @@ await row("workshop-roster", async () => {
 // under corpus/ and src/ is read, whatever its format; the frozen outside
 // bytes under corpus/upstream/ are records, not house prose, and are not
 // read (scripts/lib/name-boundary.mjs decides both).
-await row("name-boundary", () => {
+row("name-boundary", () => {
   const pages = [...files("corpus"), ...files("src")]
     .filter(scannedFile)
     .map((file) => ({ file, text: readFileSync(file, "utf8") }));
@@ -257,7 +332,7 @@ await row("name-boundary", () => {
 // scripts/lib/fernworks-promises.mjs (docs/SPEC.md records the same value, and
 // a test holds the two equal). The row reads no sibling checkout, network or
 // provider and is absent from --public.
-await row("fernworks-promises", async () => {
+row("fernworks-promises", async () => {
   const { fernworksPromiseProblems } = await import("./lib/fernworks-promises.mjs");
   const problems = fernworksPromiseProblems(".");
   if (problems.length)
@@ -267,7 +342,7 @@ await row("fernworks-promises", async () => {
 // the scratch rule `tmp/` hid each golden's managed .greenline/tmp/.gitignore
 // from git, so the checkout lacked a file the goldens test expects while
 // every local tree had it).
-await row("goldens-tracked", () => {
+row("goldens-tracked", () => {
   if (!inRepository()) return skip("no git repository here (a built public tree)");
   const tracked = new Set(
     execFileSync("git", ["ls-files", "test/goldens"], { encoding: "utf8" })
@@ -282,7 +357,7 @@ await row("goldens-tracked", () => {
 });
 // ROW: every fenced working record parses under the one versioned schema and
 // the parent/slice graph is linear and complete.
-await row("work-records", async () => {
+row("work-records", async () => {
   const { discoverWorkRecords } = await import("./lib/work-record.mjs");
   const { checkRecordSet } = await import("./lib/board.mjs");
   const records = discoverWorkRecords(".");
@@ -292,7 +367,7 @@ await row("work-records", async () => {
 });
 // ROW: the subagent layer's two homes match the canon byte for byte
 // (the triangulation plan, T16; scripts/agents-sync.mjs --check).
-await row("subagents-parity", async () => {
+row("subagents-parity", async () => {
   if (!existsSync(".agents/subagents")) return skip("no subagent canon yet");
   const { sync } = await import("./agents-sync.mjs");
   const { problems } = sync(".", true);
@@ -305,7 +380,7 @@ await row("subagents-parity", async () => {
 // it (HOOK_SOURCES, scripts/lib/walk-class.mjs): the fast tier runs it when
 // the candidate changed one of them, against HEAD, and names its skip
 // otherwise; the full tier runs it always.
-await row("lifecycle-sequences", async () => {
+row("lifecycle-sequences", async () => {
   if (!inRepository()) return skip("no git repository here (a built public tree)");
   const { lifecycleSequencesRow } = await import("./lib/lifecycle-sequences.mjs");
   const listed = (args) =>
@@ -322,7 +397,7 @@ await row("lifecycle-sequences", async () => {
 // triangulation plan, T8): synthetic events through the hook protocol, a
 // planted write and a read per guard and a non-redirection writer, the
 // block's exit 2 and its decision read back.
-await row("guards-drill", async () => {
+row("guards-drill", async () => {
   if (!existsSync("scripts/guards")) return skip("no guards yet");
   const { z } = await import("zod");
   const { queueWorkerGrant } = await import("./lib/roles.mjs");
@@ -540,7 +615,7 @@ await row("guards-drill", async () => {
   if (bad.length > 0) throw new Error(`guards drill refused ${bad.length}: ${bad.join("; ")}`);
 });
 // ROW: the board is the exact deterministic projection of the record set.
-await row("board", async () => {
+row("board", async () => {
   const { checkRecordBoard } = await import("./lib/board.mjs");
   const { discoverWorkRecords } = await import("./lib/work-record.mjs");
   const board = "docs/work/BOARD.md";
@@ -556,7 +631,7 @@ await row("board", async () => {
 // files; the row renders the generator's output in memory and refuses
 // drift, which the generator's header promised since ADR 0028 and no row
 // had done (the map's mismatch 6).
-await row("inspect-fonts", async () => {
+row("inspect-fonts", async () => {
   const { INSPECT_FONT_FILES, renderInspectFonts } = await import("./gen-inspect-fonts.mjs");
   const missing = INSPECT_FONT_FILES.filter((f) => !existsSync(f));
   if (missing.length)
@@ -578,13 +653,13 @@ await row("inspect-fonts", async () => {
 // missing or out of order, so a hand edit or a stale region fails here
 // before the export carries it to the site. Absent from --public, since the
 // generator is the private exporter's.
-await row("guide-roster", async () => {
+row("guide-roster", async () => {
   const { guideRosterProblems, readGuideRoster } = await import("./lib/guide-roster.mjs");
   const { page, skills } = readGuideRoster(".");
   const problems = guideRosterProblems(page, skills);
   if (problems.length) throw new Error(`the guide's roster: ${problems.slice(0, 8).join("; ")}`);
 });
-await row("agents-md-budget", () => {
+row("agents-md-budget", () => {
   const words = readFileSync("AGENTS.md", "utf8").split(/\s+/).filter(Boolean).length;
   process.stdout.write(`  AGENTS.md: ${words} words (extreme cap 5000)\n`);
   if (words > 5000) throw new Error(`AGENTS.md is ${words} words, past the extreme cap of 5000`);
@@ -599,7 +674,7 @@ await row("agents-md-budget", () => {
 // words measured on 2026-10-24, rounded up to the next hundred, plus 200 for
 // the design step's words J-123 adds, holding the edition rather than
 // catching only runaway growth as the old cap of 8000 did.
-await row("managed-block-budget", () => {
+row("managed-block-budget", () => {
   const caps = [
     // The operator's card of 2026-10-27 raised the block's cap by 100 words once for the 0.2.0 release (J-142 S3),
     // and the register's row of 2026-10-27 on the reply's polish by 100 more (J-144 S2).
@@ -613,7 +688,7 @@ await row("managed-block-budget", () => {
   }
 });
 // ROW: the package's inputs and the retired identifiers at cutover.
-await row("cutover", () => {
+row("cutover", () => {
   process.stdout.write(
     execFileSync(process.execPath, ["scripts/check-cutover.mjs"], { encoding: "utf8" }),
   );
@@ -624,7 +699,7 @@ await row("cutover", () => {
 // cut included; a shallow clone skips the walk and still checks HEAD
 // (step 6, ruling 6; the ruling's missing-main skip is not needed, because
 // the cut is located in HEAD's own history, and the stage E disposition says so).
-await row("commit-subject", () => {
+row("commit-subject", () => {
   if (!inRepository()) return skip("no git repository here (a built public tree)");
   const git = (...args) =>
     execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -661,7 +736,7 @@ const workshopPages = () =>
     file,
     text: readFileSync(file, "utf8"),
   }));
-await row("workshop-paths", async () => {
+row("workshop-paths", async () => {
   const { workshopPaths } = await import("./lib/workshop-rows.mjs");
   const bad = workshopPaths(workshopPages(), (skill) =>
     existsSync(skill) ? readFileSync(skill, "utf8") : undefined,
@@ -671,7 +746,7 @@ await row("workshop-paths", async () => {
 });
 // ROW: gate-row names — a workshop page that names a gate row names one this
 // script registers (the map's mismatch on row names).
-await row("gate-row-names", async () => {
+row("gate-row-names", async () => {
   const { gateRowNames } = await import("./lib/workshop-rows.mjs");
   // The names row(...) is called with in either tier: the literal calls in
   // this file at any indentation, and every toolchain row.
@@ -705,20 +780,22 @@ const candidateMarkdown = () =>
 // 2026-09-15): the ruled pairs and the unslop catalogue's lexical tells are
 // refused on the live pages, so review spends no finding on them.
 // scripts/lib/ruled-words.mjs decides which pages are live and what is read.
-await row("ruled-words", async () => {
+row("ruled-words", async () => {
   const { livePage, ruledWordProblems } = await import("./lib/ruled-words.mjs");
   const pages = trackedMarkdown()
     .filter(livePage)
+    .filter((file) => !(proofRun && proofMark.overseerFile(file)))
     .filter((file) => existsSync(file))
     .map((file) => ({ file, text: readFileSync(file, "utf8") }));
   const problems = ruledWordProblems(pages);
   if (problems.length)
     throw new Error(`ruled words refused ${problems.length}: ${problems.slice(0, 8).join("; ")}`);
+  if (proofRun) return passWithNote(proofMark.LEFT_OUT);
 });
 // ROW: the registry holds the canon: every tracked Markdown file has a row or a
 // directory row, every row's path exists, every row carries a ruled class
 // (docs/README.md; the second refactor's rulings 34 and 48).
-await row("docs-registry", async () => {
+row("docs-registry", async () => {
   const { checkRegistry, parseRegistry } = await import("./lib/registry.mjs");
   const registry = "docs/README.md";
   if (!existsSync(registry)) return skip("no registry yet");
@@ -734,7 +811,7 @@ await row("docs-registry", async () => {
 // ROW: every registered page that pins the files it describes holds its pins: a
 // described file changed without the pin moving fails; a described file changed
 // after the page warns, which the reconcile answers (rulings 34 and 48).
-await row("doc-pins", async () => {
+row("doc-pins", async () => {
   const { componentPins, componentPinsOf } = await import("./lib/workshop-rows.mjs");
   const { parseRegistry, registeredPages } = await import("./lib/registry.mjs");
   // The time of a path's last commit; undefined when it has none or there
@@ -774,7 +851,7 @@ await row("doc-pins", async () => {
 // homes table a view that lists it or a line saying why none, and every view
 // the page names is one the inspector lists, each view of which has its row.
 // It reads only greenline's own pages, never a workspace's.
-await row("reply-links", async () => {
+row("reply-links", async () => {
   const { REPLY_LINK_PAGES, replyLinkProblems } = await import("./lib/reply-links.mjs");
   const pages = Object.fromEntries(
     Object.entries(REPLY_LINK_PAGES).map(([name, path]) => [name, readFileSync(path, "utf8")]),
@@ -785,7 +862,7 @@ await row("reply-links", async () => {
 });
 
 // ROW: the pointer walk — operating surfaces cite only paths, sections, and skills that exist
-await row("docs-pointers", async () => {
+row("docs-pointers", async () => {
   const { checkPaths, exemptions } = await import("./lib/path-scan.mjs");
   // A template under scripts/export/templates/ is a page of the public tree
   // (workshop/components/public-export.md): a path it names resolves there,
@@ -882,13 +959,57 @@ await row("docs-pointers", async () => {
 // natives, the lines added to vendored copies) references resolve against
 // the schema and the roster: skill invocations name roster skills,
 // `status:` tokens name a plan document's marks,
-// `greenline <cmd>` names a real command, and `.greenline/...` tokens name
-// real workspace paths.
-await row("corpus-coherence", () => {
+// `greenline <cmd>` names a real command, and no token names a path under
+// the old `.greenline/` folder (J-250, ruling 16).
+row("corpus-coherence", () => {
   if (!existsSync("corpus")) return skip("no corpus yet (M2 not started)");
   execFileSync(process.execPath, ["scripts/check-corpus-prose.mjs", "coherence"], {
     encoding: "utf8",
   });
+});
+// ROW: the shipped paths (J-250, rulings 4, 15 and 16): the text an install
+// ships, the skills, the runtime guides and the recipes that render the
+// skills, names no path under the old `.greenline/` folder, since no
+// greenline folder stands in a project and the agent copies the records
+// folder's path the status prints; and every installed skill's body opens
+// with the block's first sentence, which makes it inert without greenline.
+// `corpus/ledger/` and `corpus/upstream/` are history and are not read, nor
+// is a recipe's `ruling`, the record of the operator's ruling in its own
+// words, which renders into no installed file. The guide, which the website
+// carries to every reader, names the old folder only in a passage on leaving
+// 0.2 (J-258, ruling 10; `oldFolderProblems`).
+row("shipped-paths", async () => {
+  if (!existsSync("corpus")) return skip("no corpus yet");
+  const shipped = ["corpus/skills", "corpus/runtime", "corpus/recipes"].flatMap((dir) =>
+    existsSync(dir) ? files(dir) : [],
+  );
+  const old = /(?<![\w-])\.greenline\//;
+  const bad = [];
+  for (const file of shipped) {
+    const text = readFileSync(file, "utf8");
+    // A recipe's `ruling` stands on its own line, as the formatter writes each field.
+    const recipe = file.startsWith("corpus/recipes/") && file.endsWith(".json");
+    text.split("\n").forEach((line, index) => {
+      if (recipe && /^\s*"ruling":/.test(line)) return;
+      if (old.test(line)) bad.push(`${file}:${String(index + 1)} names a path under .greenline/`);
+    });
+  }
+  if (existsSync("guide")) {
+    const { oldFolderProblems } = await import("./lib/workspace-homes.mjs");
+    for (const file of files("guide").filter((each) => each.endsWith(".md")))
+      bad.push(...oldFolderProblems(file, readFileSync(file, "utf8")));
+  }
+  const block = readFileSync("corpus/runtime/agent.md", "utf8");
+  const first = /^(?:#.*\n\n)?([^\n]+)/.exec(block)?.[1];
+  if (first === undefined) bad.push("corpus/runtime/agent.md opens with no sentence");
+  else
+    for (const file of shipped.filter((each) => /^corpus\/skills\/[^/]+\/SKILL\.md$/.test(each))) {
+      const body = readFileSync(file, "utf8").replace(/^---\n[\s\S]*?\n---\n\n?/, "");
+      if (!body.startsWith(`${first}\n`))
+        bad.push(`${file} does not open with the block's first sentence`);
+    }
+  if (bad.length)
+    throw new Error(`shipped paths refused ${bad.length}: ${bad.slice(0, 8).join("; ")}`);
 });
 // ROW: the corpus verifies (workshop/components/recipes.md and
 // workshop/components/ledger.md, "The fresh chain"): every recipe's skill
@@ -898,7 +1019,7 @@ await row("corpus-coherence", () => {
 // view (the index, the sources register and both notices) is its rendering.
 // It runs in the public tree too; with no recipe and no entry on disk it
 // passes and says so.
-await row("corpus", () => {
+row("corpus", () => {
   const run = spawnSync(process.execPath, ["scripts/corpus.mjs", "verify"], { encoding: "utf8" });
   let report;
   try {
@@ -929,7 +1050,7 @@ await row("corpus", () => {
 // are pages a recorded follow-up moves, each naming its job: today anatomy's
 // references/walkthrough.md, followed up in J-144. An exception the reading no
 // longer finds is itself refused, so the list cannot outlive its cure.
-await row("corpus-pointers", async () => {
+row("corpus-pointers", async () => {
   if (!existsSync("scripts/lib/corpus-pointers.mjs"))
     return skip("the pointer reading is the workshop's, absent from the public tree");
   const { pointerVerdict, rosterPointerFindings } = await import("./lib/corpus-pointers.mjs");
@@ -967,7 +1088,7 @@ await row("corpus-pointers", async () => {
 // test row sets the cap from the apparatus's first measurement of the hooks'
 // time per turn (J-152), and a register row moves it then.
 const HOLD_CAP = 28;
-await row("corpus-budget", () => {
+row("corpus-budget", () => {
   const run = spawnSync(process.execPath, ["scripts/corpus.mjs", "budget"], { encoding: "utf8" });
   let report;
   try {
@@ -1006,7 +1127,7 @@ await row("corpus-budget", () => {
 // SKILL.md's Handoff section, and on a skill on the line whose recipe names
 // no references page, so a later ingestion cannot put a mechanic back in a
 // front. It runs in the public tree too.
-await row("corpus-fronts", () => {
+row("corpus-fronts", () => {
   const run = spawnSync(process.execPath, ["scripts/corpus.mjs", "fronts"], { encoding: "utf8" });
   let report;
   try {
@@ -1033,7 +1154,7 @@ await row("corpus-fronts", () => {
 // its facets give it, each rule of the static engines has a detector in
 // code, and each render rule a judge (src/core/interface-render.ts), which
 // measures it in a browser at verify or names why it is unmeasured.
-await row("interface-rules", async () => {
+row("interface-rules", async () => {
   if (!existsSync("corpus/interface/rules.json")) return skip("no interface rule list yet");
   const { parseRuleList, rulePage } = await import("../src/core/interface-registry.ts");
   const { staticRuleIds } = await import("../src/core/interface-static.ts");
@@ -1078,7 +1199,7 @@ await row("interface-rules", async () => {
 // records, every entry with tokens or a sketch renders its specimen, the
 // recipe names every entry once and no entry it lacks, and the extra skill
 // carries the same bytes.
-await row("interface-catalog", async () => {
+row("interface-catalog", async () => {
   const entriesPath = "corpus/interface/catalog/entries.json";
   if (!existsSync(entriesPath)) return skip("no interface catalog yet");
   const { catalogIssues, parseCatalog, specimenHtml } =
@@ -1121,7 +1242,7 @@ await row("interface-catalog", async () => {
 // naming at least the raise. A mode HEAD does not hold passes, its first
 // ceiling being its measure rounded up; with no definition at HEAD, or no
 // repository, there is nothing to compare and the row says so.
-await row("corpus-ceilings", async () => {
+row("corpus-ceilings", async () => {
   if (!inRepository()) return skip("no git repository here (a built public tree)");
   let headText;
   try {
@@ -1147,10 +1268,10 @@ await row("corpus-ceilings", async () => {
 // the next step of the change's mode, a start's the step its handoff
 // reaches, a habit carries no Handoff section; and the chain closes: every
 // Next names installed skills whose Consumes covers what was produced.
-await row("skills-handoff", () => {
+row("skills-handoff", () => {
   execFileSync(process.execPath, ["scripts/check-skills-handoff.mjs"], { encoding: "utf8" });
 });
-await row("corpus-optin-assets", async () => {
+row("corpus-optin-assets", async () => {
   if (!existsSync("corpus/manifest.json")) return skip("no corpus yet (M2 not started)");
   const manifest = JSON.parse(readFileSync("corpus/manifest.json", "utf8"));
   const nonMarkdown = (dir) => {
@@ -1186,7 +1307,7 @@ await row("corpus-optin-assets", async () => {
 // name an extra skill only beside an `(extra` marker, the reference rule for
 // skills absent by default. S18b re-cut the last pages that carried the
 // `(opt-in` marker, so the allowance of both vocabularies ends here.
-await row("corpus-optin-closure", async () => {
+row("corpus-optin-closure", async () => {
   if (!existsSync("corpus/manifest.json")) return skip("no corpus yet (M2 not started)");
   const root = "test/goldens/corpus/dot-claude/skills";
   if (!existsSync(root)) return skip("default roster goldens missing");
@@ -1225,7 +1346,7 @@ await row("corpus-optin-closure", async () => {
 // failures for want of a build (the dry acquisition, 2026-09-11). No row
 // below reads the build's output; consumer-package and cli-smoke, which do,
 // still follow it.
-await row("tsdown-build", () => {
+row("tsdown-build", () => {
   if (!existsSync("node_modules"))
     return skip("toolchain not installed (run pnpm install --frozen-lockfile)");
   if (!existsSync("src")) return skip("no sources yet (M1 not started)");
@@ -1238,7 +1359,7 @@ await row("tsdown-build", () => {
 });
 
 for (const [name, cmd, needsSrc, , env = {}] of TOOLCHAIN_ROWS) {
-  await row(name, async () => {
+  row(name, async () => {
     if (!existsSync("node_modules"))
       return skip("toolchain not installed (run pnpm install --frozen-lockfile)");
     if (needsSrc && !existsSync("src")) return skip("no sources yet (M1 not started)");
@@ -1259,8 +1380,16 @@ for (const [name, cmd, needsSrc, , env = {}] of TOOLCHAIN_ROWS) {
       if (!verdict.ok) throw new Error(`${cmd} failed: ${verdict.finding}`);
       return verdict.note ? passWithNote(verdict.note) : undefined;
     }
+    // Inside a proof's run the formatter's check leaves the overseer's files out.
+    const leftOut =
+      name === "oxfmt" && proofRun ? proofMark.overseerFormatExclusions(process.cwd()) : [];
+    const patterns = leftOut.map((pattern) => ` '${pattern}'`).join("");
     try {
-      execSync(`npx --no-install ${cmd}`, { stdio: "pipe", env: { ...process.env, ...env } });
+      execSync(`npx --no-install ${cmd}${patterns}`, {
+        stdio: "pipe",
+        env: { ...process.env, ...env },
+      });
+      if (name === "oxfmt" && proofRun) return passWithNote(proofMark.LEFT_OUT);
     } catch (error) {
       // A tool prints its finding on stderr or stdout: the row names the first
       // lines of the one and the last of the other, not only the exit.
@@ -1279,9 +1408,9 @@ for (const [name, cmd, needsSrc, , env = {}] of TOOLCHAIN_ROWS) {
 // --no-coverage runs the vitest row without coverage; the summary lists
 // coverage as a skip naming the flag, so it reads as not run.
 if (full && noCoverage) {
-  await row("coverage", () => skip("left out by --no-coverage"));
+  row("coverage", () => skip("left out by --no-coverage"));
 }
-await row("consumer-package", () => {
+row("consumer-package", () => {
   const out = execFileSync(process.execPath, ["scripts/check-consumer-package.mjs"], {
     encoding: "utf8",
   });
@@ -1295,7 +1424,7 @@ if (full) {
   // and 1440 wide, every page and the catalogue drawn with no console error,
   // failed request or sideways scroll, the palette and the keys driven. With no
   // browser on the machine the row is unproven, never passed.
-  await row("inspect-render", () => {
+  row("inspect-render", () => {
     if (!existsSync("src")) return skip("no sources yet (M1 not started)");
     const run = spawnSync(process.execPath, ["scripts/check-inspect-render.mjs"], {
       encoding: "utf8",
@@ -1307,7 +1436,7 @@ if (full) {
         `${(run.stdout + run.stderr).trim().split("\n").slice(0, 10).join(" / ") || `exit ${run.status}`}`,
       );
   });
-  await row("cli-smoke", () => {
+  row("cli-smoke", () => {
     if (!existsSync("src")) return skip("no sources yet (M1 not started)");
     const cliBundle = "dist/bin/greenline.mjs";
     const versionOut = execFileSync(process.execPath, [cliBundle, "--version"], {
@@ -1341,8 +1470,8 @@ if (full) {
       const context = { cwd: repoDir, encoding: "utf8" };
       const initRun = spawnSync(process.execPath, [cliAbsolute, "init", "--yes"], context);
       if (initRun.status !== 0) throw new Error(`init failed: ${initRun.stderr}`);
-      if (!existsSync(join(repoDir, ".greenline", "manifest.json")))
-        throw new Error("init produced no manifest");
+      if (!existsSync(join(repoDir, ".greenline.json")))
+        throw new Error("init produced no .greenline.json");
       // A repeated init changes nothing and names sync.
       const reinitRun = spawnSync(process.execPath, [cliAbsolute, "init", "--json"], context);
       const reinitEnvelope = JSON.parse(reinitRun.stdout);
@@ -1370,7 +1499,7 @@ if (full) {
 // into a temporary directory with no refused path, no private name and no
 // guidance unit identity in it, and typechecked there. A worker's new module
 // is untracked until the land stages it, and its git is read-only (J-211 S2).
-await row("public-tree", async () => {
+row("public-tree", async () => {
   const {
     buildPublicTree,
     candidateParts,
@@ -1432,7 +1561,7 @@ await row("public-tree", async () => {
 // the whole public row set runs, since a narrowing meant for this gate would
 // skip every inner row and pass with nothing proven.
 if (full) {
-  await row("public-gate", async () => {
+  row("public-gate", async () => {
     if (noPublic) return skip("left out by --no-public");
     const { buildPublicTree, partition, publicGateEnvironment, readKeptSet, workingFiles } =
       await import("./lib/public-tree.mjs");
@@ -1462,10 +1591,24 @@ if (full) {
     }
   });
 }
-await row("workshop-storage", () => {
+row("workshop-storage", () => {
   if (!checkTask) return skip("private workshop allocator is absent from the public tree");
   privateStorage.assertWorkshopBudget(checkTask);
 });
+// The run, by class: the static rows, then the later ones unless the run is
+// --static or a static row failed without --keep-going, then the storage row.
+const classOf = (name) =>
+  CLOSING_ROWS.has(name) ? "closing" : LATER_ROWS.has(name) ? "later" : "static";
+for (const [name, fn] of registered) if (classOf(name) === "static") await runRow(name, fn);
+const staticFailed = rows.filter(([, status]) => status === "FAIL").map(([name]) => name);
+const stopReason = staticOnly
+  ? "left out by --static"
+  : staticFailed.length && !keepGoing
+    ? `the gate stopped after the failed static row${staticFailed.length > 1 ? "s" : ""} ${staticFailed.join(", ")}; --keep-going runs every row`
+    : undefined;
+for (const [name, fn] of registered)
+  if (classOf(name) === "later") await runRow(name, fn, stopReason);
+for (const [name, fn] of registered) if (classOf(name) === "closing") await runRow(name, fn);
 const failuresBeforeStorageFinalization = rows.filter(([, status]) => status === "FAIL").length;
 let checkStorage;
 if (checkTask) {
@@ -1502,9 +1645,20 @@ const firstLines = (message) =>
 const noted = rows.filter(([, s, m]) => s === "PASS" && m);
 if (noted.length) console.log("");
 for (const [n, , m] of noted) console.log(`${n}: ${m}`);
+// A run that held rows says which on its last line, so a receipt that keeps
+// only the tail never reads a stopped run, or the static rows alone, as one in
+// which the suite passed.
+const heldList = `${held.length} row(s)`;
+const heldClause = !held.length
+  ? ""
+  : staticOnly
+    ? `; ${heldList} not run under --static: ${held.join(", ")}`
+    : `; the gate stopped there and did not run ${heldList}: ${held.join(", ")} (--keep-going runs every row)`;
 console.log(
   failed.length
-    ? `\nCHECK: ${failed.length} row(s) FAILED: ${failed.map(([n, , m]) => `${n} — ${firstLines(m)}`).join("; ")}`
-    : `\n${GREEN_LINE}`,
+    ? `\nCHECK: ${failed.length} row(s) FAILED: ${failed.map(([n, , m]) => `${n} — ${firstLines(m)}`).join("; ")}${heldClause}`
+    : staticOnly
+      ? `\nCHECK: the static rows green under --static${held.length ? `; ${heldList} not run: ${held.join(", ")}` : ""} (skips listed are unproven, not passed)`
+      : `\n${GREEN_LINE}`,
 );
 process.exitCode = failed.length ? 1 : 0;

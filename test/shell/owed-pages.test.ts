@@ -1,18 +1,12 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  HOOKS_ON,
-  MANIFEST_SCHEMA_VERSION,
-  NO_PROCEED,
-  type Manifest,
-} from "../../src/core/manifest.ts";
+import { HOOKS_ON, SETTINGS_FORMAT, NO_PROCEED, type Manifest } from "../../src/core/manifest.ts";
 import type { SkillLoadFact } from "../../src/core/skill-loads.ts";
 import { parseRecipe } from "../../src/corpus/recipe.ts";
 import { owedAtDone, proposalLines } from "../../src/shell/habits-owed.ts";
 import { compileInstallation } from "../../src/shell/installation.ts";
+import { gitWorkspace, recordsAt } from "../helpers/records.ts";
 
 /**
  * The pages a skill's whole read includes (J-203 S1, the run
@@ -31,7 +25,7 @@ if (compiled._tag !== "ok") throw new Error("the corpus does not compile");
 const installation = compiled.value;
 
 const MANIFEST: Manifest = {
-  schemaVersion: MANIFEST_SCHEMA_VERSION,
+  format: SETTINGS_FORMAT,
   targets: ["claude-code"],
   skills: { exclude: [], include: [] },
   connectors: {},
@@ -84,16 +78,15 @@ function fact(file: string, skill: string, whole: boolean, via: string, cause?: 
 
 /** The workspace at the run's build; with the test file touched, a repository whose tree holds it, as the done door reads the touched files alone (J-225 S1). */
 function workspace(loads: readonly string[], touched = false): string {
-  const root = mkdtempSync(join(tmpdir(), "greenline-owed-pages-"));
+  const root = gitWorkspace("greenline-owed-pages-");
   roots.push(root);
-  mkdirSync(join(root, ".greenline", "ledger", ID, "skills"), { recursive: true });
-  writeFileSync(join(root, ".greenline", "ledger", `${ID}.md`), RECORD);
+  mkdirSync(recordsAt(root, "ledger", ID, "skills"), { recursive: true });
+  writeFileSync(recordsAt(root, "ledger", `${ID}.md`), RECORD);
   writeFileSync(
-    join(root, ".greenline", "ledger", ID, "skills", "2026-11-08.jsonl"),
+    recordsAt(root, "ledger", ID, "skills", "2026-11-08.jsonl"),
     loads.map((line) => `${line}\n`).join(""),
   );
   if (touched) {
-    execFileSync("git", ["-c", "init.defaultBranch=main", "init", "--quiet"], { cwd: root });
     mkdirSync(join(root, "test"), { recursive: true });
     writeFileSync(join(root, "test", "shelf.test.js"), "test\n");
   }

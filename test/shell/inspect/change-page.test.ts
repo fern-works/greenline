@@ -33,7 +33,7 @@ import {
 import { count, draw } from "./draw.ts";
 
 /**
- * The change page (J-155 S2, cut by artefact by J-166 S1), drawn from the
+ * The change page (J-155 S2, cut by artifact by J-166 S1), drawn from the
  * catalogue's specimen without a browser. A short head names the change,
  * its facts as chips, its times and the one sentence it opens on, the
  * record's outcome where it holds one (J-168 S1), else the why asked; a
@@ -158,7 +158,7 @@ describe("J-155 S2, J-166 S1 the change page", () => {
       expect(drawn.links).toContain(`/changes/${ID}/${part}`);
   });
 
-  it("cuts its tabs by artefact, Overview, Steps, Code and Record, each its own address", () => {
+  it("cuts its tabs by artifact, Overview, Steps, Code and Record, each its own address", () => {
     const drawn = pageAt(`/changes/${ID}`);
     expect(count(drawn, "ChangeTabs")).toBe(1);
     for (const part of ["steps", "code", "record"])

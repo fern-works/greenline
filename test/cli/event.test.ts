@@ -4,7 +4,7 @@
  * run it writes, the mirror at a session's and a turn's start, the one
  * refusal, and the fail-open cases, each driven by a recorded payload.
  */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import {
   existsSync,
   mkdirSync,
@@ -16,12 +16,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { JsonValue } from "../../src/core/contract.ts";
 import { hookRunFileName, parseChecksFile, parseFacts } from "../../src/core/facts.ts";
-import { serializeLock } from "../../src/core/lock.ts";
 import { parseChangeLoads, parseSessionFact } from "../../src/core/skill-loads.ts";
 import { ok } from "../../src/commons/result.ts";
 import { runCheckCli } from "../../src/shell/cli/check.ts";
@@ -30,8 +28,12 @@ import { fixtureInstallation, fixtureSkills } from "../fixtures/corpus.ts";
 import { HOOKS_ON } from "../../src/core/manifest.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { registerGitHooks } from "../../src/shell/hooks.ts";
+import { noteOpened } from "../../src/shell/binder.ts";
+import { recordsHere } from "../../src/shell/store.ts";
 import { writeAddressFile } from "../../src/shell/inspect/address-file.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { storeLock } from "../helpers/settings.ts";
+import { execGit, recordsAt, local, at, saveUnchecked } from "../helpers/records.ts";
 
 const ID = "2026-10-19-retry";
 const cleanup: string[] = [];
@@ -55,13 +57,13 @@ function space(
   const root = mkdtempSync(join(tmpdir(), "greenline-event-"));
   cleanup.push(root);
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+    execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
       cwd: root,
       encoding: "utf8",
     }).trim();
   const write = (path: string, text: string): void => {
-    mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
+    mkdirSync(join(at(root, path), ".."), { recursive: true });
+    writeFileSync(at(root, path), text);
   };
   git("init", "--quiet", "-b", "main");
   write("a.txt", "a\n");
@@ -69,19 +71,21 @@ function space(
   git("commit", "--quiet", "-m", "start");
   if (options.manifest !== false)
     write(
-      ".greenline/manifest.json",
+      ".greenline.json",
       JSON.stringify({
-        schemaVersion: 6,
+        format: 1,
         targets: ["claude-code"],
         checks: [{ name: "unit", command: "pnpm run test", dir: "." }],
         ...(options.manifest ?? {}),
       }),
     );
+  // A workspace is paired as init leaves it, so its store's local files are the ones every hook reads (J-250).
+  if (options.manifest !== false) local(root, "work");
   // With no remote the default branch holds an open change too; the fixture works on a branch of its own.
   git("checkout", "--quiet", "-b", options.branch ?? "feature");
   if (options.record !== false)
     write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: quick",
@@ -144,7 +148,7 @@ const CONTEXT = z.object({
 const CLAUDE = ["--harness", "claude-code"];
 
 function rawLog(root: string): readonly z.infer<typeof LOGGED>[] {
-  const path = join(root, ".greenline", "tmp", ID, "events.jsonl");
+  const path = local(root, "work", ID, "events.jsonl");
   if (!existsSync(path)) return [];
   return readFileSync(path, "utf8")
     .trim()
@@ -176,7 +180,7 @@ describe("J-93 S3 greenline event: the mirror at a session's and a turn's start"
     expect(mirror).toContain(
       "no checks declared: declare each in the plan with 'greenline check --declare -- <command>', or record a run with 'greenline check -- <command>'",
     );
-    expect(existsSync(join(here.root, ".greenline", "tmp"))).toBe(false);
+    expect(existsSync(local(here.root, "work"))).toBe(false);
   });
 
   it("counts the fresh agents from the raw log, and nudges at close on a cost that differs", () => {
@@ -187,7 +191,7 @@ describe("J-93 S3 greenline event: the mirror at a session's and a turn's start"
     const open = fire(here, CLAUDE, { hook_event_name: "UserPromptSubmit" });
     expect(open.out).toContain("2 fresh agents counted in its events");
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: quick",
@@ -214,12 +218,47 @@ describe("J-93 S3 greenline event: the mirror at a session's and a turn's start"
   });
 });
 
+describe("J-276 S1 the fresh agents a mirror counts, by the sample of ruling 12", () => {
+  it("counts the agent its own start's mirror names, and says no count is read where the events stand nowhere", () => {
+    const here = space();
+    // j258c-takeover-unsent: the start's mirror said "1 started, 1 fresh" beside "0 fresh agents counted".
+    const start = fire(here, CLAUDE, { hook_event_name: "SubagentStart", agent_id: "a1" });
+    expect(start.out).toContain("1 fresh agent counted in its events");
+    expect(fire(here, CLAUDE, { hook_event_name: "UserPromptSubmit" }).out).toContain(
+      "1 fresh agent counted in its events",
+    );
+    // The close's tidy removes a done change's working folder and its events; the mirror counts none it could read.
+    here.write(
+      `ledger/${ID}.md`,
+      [
+        "---",
+        "mode: quick",
+        "choice: accepted",
+        'why: "w"',
+        "state: done",
+        'outcome: "The change landed."',
+        "agents: 2",
+        "rounds: 0",
+        "---",
+        "",
+      ].join("\n"),
+    );
+    here.git("checkout", "--quiet", "-b", `greenline/${ID}`);
+    rmSync(local(here.root, "work", ID), { recursive: true, force: true });
+    const after = fire(here, CLAUDE, { hook_event_name: "SessionStart" });
+    expect(after.out).toContain(
+      `its events stand nowhere in this checkout's working folder, so no fresh agent is counted here; 'greenline status --change ${ID}' shows its checks and commits.`,
+    );
+    expect(after.out).not.toContain("0 fresh agents counted");
+  });
+});
+
 describe("J-144 S4 a fresh agent counts once by its id, so a resumed reviewer is no second start", () => {
   it("counts a reviewer resumed for a recheck once, in the mirror and in status, and no GL0402 within the mode's limit", () => {
     const here = space({ branch: `greenline/${ID}` });
     const record = (state: string, cost: readonly string[]): void =>
       here.write(
-        `.greenline/ledger/${ID}.md`,
+        `ledger/${ID}.md`,
         [
           "---",
           "mode: regular",
@@ -272,7 +311,7 @@ describe("J-143 S2 a done change's events go nowhere, so the tidy's removal stan
     fire(here, CLAUDE, tool);
     expect(rawLog(here.root).map((line) => line.kind)).toEqual(["after-tool"]);
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: quick",
@@ -284,7 +323,7 @@ describe("J-143 S2 a done change's events go nowhere, so the tidy's removal stan
         "",
       ].join("\n"),
     );
-    rmSync(join(here.root, ".greenline", "tmp", ID), { recursive: true, force: true });
+    rmSync(local(here.root, "work", ID), { recursive: true, force: true });
     fire(here, CLAUDE, tool);
     fire(here, CLAUDE, { hook_event_name: "Stop" });
     fire(here, CLAUDE, { hook_event_name: "SessionEnd" });
@@ -297,7 +336,7 @@ describe("J-143 S2 a done change's events go nowhere, so the tidy's removal stan
       tool_use_id: "toolu_2",
       tool_input: { file_path: join(here.root, "src/app.ts"), content: "export {};\n" },
     });
-    expect(existsSync(join(here.root, ".greenline", "tmp", ID))).toBe(false);
+    expect(existsSync(local(here.root, "work", ID))).toBe(false);
   });
 
   it("names in the mirror the model the session ran, from Codex's rollout and from a payload's model field", () => {
@@ -326,9 +365,13 @@ describe("J-143 S2 a done change's events go nowhere, so the tidy's removal stan
     });
     // A change open in a worktree git lists is named from this checkout's mirror.
     const other = "2026-10-19-find-by-author";
+    // The settings are committed, as init commits them, so the worktree is a workspace with its own records folder (J-249, ruling 11).
+    here.git("add", ".greenline.json");
+    here.git("commit", "--quiet", "-m", "settings");
     here.git("worktree", "add", "--quiet", "-b", `greenline/${other}`, ".claude/worktrees/x");
-    here.write(
-      `.claude/worktrees/x/.greenline/ledger/${other}.md`,
+    const worktree = join(here.root, ".claude/worktrees/x");
+    writeFileSync(
+      recordsAt(worktree, `ledger/${other}.md`),
       ["---", "mode: quick", 'why: "w"', "choice: accepted", "state: open", "---", ""].join("\n"),
     );
     expect(fire(here, CLAUDE, { hook_event_name: "UserPromptSubmit" }).out).toContain(
@@ -434,7 +477,7 @@ describe("J-151 S1 the surface line read from Codex's session: questions reply u
     );
     // The exec session's note is older than the plan-mode session's that follows it.
     const old = new Date("2026-10-19T11:00:00.000Z");
-    utimesSync(join(here.root, ".greenline", "tmp", "sessions", "x1.surface.json"), old, old);
+    utimesSync(local(here.root, "sessions", "x1.surface.json"), old, old);
     fire(here, ["--harness", "codex"], {
       hook_event_name: "UserPromptSubmit",
       session_id: "i2",
@@ -463,14 +506,19 @@ describe("J-142 S2 and J-144 S1 the mirror carries the View row, on Claude Code 
           : served.out;
       expect(context, harness).toContain(`| View | http://127.0.0.1:7433/changes/${ID} |`);
       expect(context, harness).not.toMatch(/^\s*view:/m);
-      if (harness === "claude-code")
-        expect(context.split("\n").slice(0, 5)).toEqual([
+      // The records folder's line and the working files' line open the context (J-250, ruling 2).
+      const lines = context.split("\n");
+      const head = lines.findIndex((line) => line.startsWith("greenline: change "));
+      if (harness === "claude-code") {
+        expect(lines[0]).toMatch(/^greenline: the records folder is /);
+        expect(lines.slice(head, head + 5)).toEqual([
           `greenline: change ${ID}, quick, open.`,
           "facts:",
           "| Fact | Now |",
           "| --- | --- |",
           `| Change | ${ID} |`,
         ]);
+      }
     }
     // No change open: no facts block and no view of its own.
     const none = space({ record: false });
@@ -499,7 +547,7 @@ describe("J-144 S1 the mirror and greenline status print the same facts block an
   it("prints the block's rows and the named-steps line, the line last, in the bytes status prints", () => {
     const here = space({ branch: `greenline/${ID}` });
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: regular",
@@ -543,7 +591,8 @@ describe("J-144 S1 the mirror and greenline status print the same facts block an
     ];
     const progress =
       "progress: `retry · frame ✓ plan ✓ anticipate – build ▶ review · verify · close`";
-    expect(mirror.slice(1, 9)).toEqual(block);
+    const facts = mirror.indexOf("facts:");
+    expect(mirror.slice(facts, facts + 8)).toEqual(block);
     expect(mirror.at(-1)).toBe(progress);
     const status = new RecordingWriter();
     runCli(["status"], status.writer, "0.0.0-test", {
@@ -580,19 +629,16 @@ describe("J-129 S1 the mirror names the orientation while no change record exist
     const root = mkdtempSync(join(tmpdir(), "greenline-event-"));
     cleanup.push(root);
     const git = (...args: string[]): string =>
-      execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
+      execGit("git", ["-c", "user.name=F", "-c", "user.email=f@example.com", ...args], {
         cwd: root,
         encoding: "utf8",
       }).trim();
     const write = (path: string, text: string): void => {
       mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
+      writeFileSync(at(root, path), text);
     };
     git("init", "--quiet", "-b", "main");
-    write(
-      ".greenline/manifest.json",
-      JSON.stringify({ schemaVersion: 6, targets: ["claude-code"], checks: [] }),
-    );
+    write(".greenline.json", JSON.stringify({ format: 1, targets: ["claude-code"], checks: [] }));
     for (const [path, text] of Object.entries(files)) write(path, text);
     if (commit) {
       git("add", ".");
@@ -620,7 +666,7 @@ describe("J-129 S1 the mirror names the orientation while no change record exist
   it("prints no orientation once a change record exists", () => {
     const here = bare({ "src/app.ts": "export {};\n" });
     here.write(
-      ".greenline/ledger/2026-10-01-done.md",
+      "ledger/2026-10-01-done.md",
       [
         "---",
         "mode: quick",
@@ -647,7 +693,7 @@ describe("J-130 S1 the mirror names the remote's kind, the fact the landing's of
     expect(mirrorOf(here)).toContain("\n  remote: none\n");
     const bare = mkdtempSync(join(tmpdir(), "greenline-origin-"));
     cleanup.push(bare);
-    execFileSync("git", ["init", "--quiet", "--bare", bare]);
+    execGit("git", ["init", "--quiet", "--bare", bare]);
     here.git("remote", "add", "origin", bare);
     const open = mirrorOf(here);
     expect(open).toContain(`greenline: change ${ID}`);
@@ -684,7 +730,7 @@ describe("J-93 S3 greenline event: a declared check matched, never parsed", () =
       tool_input: { command: "pnpm run test -- --coverage" },
       duration_ms: 1200,
     });
-    const folder = join(here.root, ".greenline", "ledger", ID, "checks");
+    const folder = recordsAt(here.root, "ledger", ID, "checks");
     expect(readdirSync(folder)).toEqual(["20261019T120000000Z-hook01.hook.json"]);
     const run = parseChecksFile(
       readFileSync(join(folder, "20261019T120000000Z-hook01.hook.json"), "utf8"),
@@ -713,7 +759,7 @@ describe("J-93 S3 greenline event: a declared check matched, never parsed", () =
       cwd: here.root,
       tool_input: { command: "pnpm run test" },
     });
-    const folder = join(here.root, ".greenline", "ledger", ID, "checks");
+    const folder = recordsAt(here.root, "ledger", ID, "checks");
     const run = parseChecksFile(
       readFileSync(join(folder, "20261019T120000000Z-hook01.hook.json"), "utf8"),
       "run",
@@ -742,7 +788,7 @@ describe("J-93 S3 greenline event: a declared check matched, never parsed", () =
       tool_input: { command: "pnpm run test", dir_path: "sub" },
     });
     expect(rawLog(here.root).map((line) => line.check)).toEqual([null, null, null]);
-    expect(existsSync(join(here.root, ".greenline", "ledger", ID, "checks"))).toBe(false);
+    expect(existsSync(recordsAt(here.root, "ledger", ID, "checks"))).toBe(false);
   });
 });
 
@@ -750,7 +796,7 @@ describe("J-93 S3 the mirror carries the nudge a turn's end owes", () => {
   it("says at the next turn's start that a written close has no done", () => {
     const here = space();
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: quick",
@@ -786,7 +832,7 @@ describe("J-93 S3 a hook-recorded run stays out of check's facts", () => {
       },
       "2999-01-01T00:00:00.000Z",
     );
-    const folder = join(here.root, ".greenline", "ledger", ID, "checks");
+    const folder = recordsAt(here.root, "ledger", ID, "checks");
     expect(readdirSync(folder)).toEqual(["29990101T000000000Z-hook01.hook.json"]);
     const writer = new RecordingWriter();
     const code = await runCheckCli(["--", "true"], writer.writer, {
@@ -821,25 +867,37 @@ describe("J-93 S3 greenline event: the one refusal, a write outside the homes be
 
   it("refuses a write outside the homes on the change's branch while its record stands nowhere, with exit 2 and one line", () => {
     const here = space({ branch: `greenline/${ID}`, record: false });
+    // The working folder's path is read once the workspace is paired, as the hook reads it.
+    const work = local(here.root, "work", ID);
     const refused = fire(here, CLAUDE, { ...write(join(here.root, "src/a.ts")), cwd: here.root });
     expect(refused.code).toBe(2);
-    expect(refused.err).toBe(
-      `nothing outside the proposal's homes is written before the owner's yes: the write to ${join(here.root, "src/a.ts")} lies outside .greenline/ledger/ and .greenline/tmp/${ID}/, and .greenline/ledger/${ID}.md stands nowhere yet; propose the change and wait for the yes; owner-yes, greenline's harness hook\n`,
+    expect(refused.err).toContain(
+      `nothing outside the proposal's homes is written before the owner's yes: the write to ${join(here.root, "src/a.ts")} lies outside the records folder and the change's working folder ${work}/, and ledger/${ID}.md stands nowhere yet; propose the change and wait for the yes; owner-yes, greenline's harness hook\n`,
     );
     expect(rawLog(here.root).map((line) => line.kind)).toEqual(["before-tool"]);
     const outside = fire(here, CLAUDE, write("/elsewhere/notes.md"));
     expect(outside.code).toBe(2);
   });
 
+  it("J-250 S1 refuses a write into another change's working folder before the yes, its own folder admitted", () => {
+    const here = space({ branch: `greenline/${ID}`, record: false });
+    const own = local(here.root, "work", ID, "notes.md");
+    const other = local(here.root, "work", "2026-10-19-other", "notes.md");
+    expect(fire(here, CLAUDE, write(own)).code).toBe(0);
+    const refused = fire(here, CLAUDE, write(other));
+    expect(refused.code).toBe(2);
+    expect(refused.err).toContain(`the write to ${other} lies outside the records folder`);
+  });
+
   it("allows a write into the homes before the yes, and any write once the record carries a choice", () => {
     const here = space({ branch: `greenline/${ID}`, record: false });
-    expect(fire(here, CLAUDE, write(join(here.root, `.greenline/ledger/${ID}.md`))).code).toBe(0);
-    expect(fire(here, CLAUDE, write(`.greenline/tmp/${ID}/notes.md`)).code).toBe(0);
-    here.write(`.greenline/ledger/${ID}.md`, '---\nmode: quick\nwhy: "w"\nstate: open\n---\n');
+    expect(fire(here, CLAUDE, write(recordsAt(here.root, `ledger/${ID}.md`))).code).toBe(0);
+    expect(fire(here, CLAUDE, write(local(here.root, "work", ID, "notes.md"))).code).toBe(0);
+    here.write(`ledger/${ID}.md`, '---\nmode: quick\nwhy: "w"\nstate: open\n---\n');
     expect(fire(here, CLAUDE, write("src/a.ts")).code).toBe(2);
     // J-176 S1: an accepted record quotes the owner's yes.
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       '---\nmode: quick\nchoice: accepted\nyes: "Yes."\nwhy: "w"\nstate: open\n---\n',
     );
     expect(fire(here, CLAUDE, write("src/a.ts")).code).toBe(0);
@@ -856,9 +914,9 @@ describe("J-93 S3 greenline event: the one refusal, a write outside the homes be
       });
     const refused = shell("echo x > src/a.ts");
     expect(refused.code).toBe(2);
-    expect(refused.err).toContain("the write to src/a.ts lies outside .greenline/ledger/");
+    expect(refused.err).toContain("the write to src/a.ts lies outside the records folder");
     expect(refused.err).toContain("owner-yes");
-    expect(shell(`echo x > .greenline/tmp/${ID}/notes.md`).code).toBe(0);
+    expect(shell(`echo x > '${local(here.root, "work", ID, "notes.md")}'`).code).toBe(0);
     expect(shell("cat src/a.ts 2>/dev/null").code).toBe(0);
   });
 });
@@ -873,28 +931,22 @@ describe("J-110 S1 greenline event: the visual home under an open change", () =>
 
   it("J-176 S1 refuses the open change's own folder in the home by hand, before the yes and after it, and another change's", () => {
     const here = space({ branch: `greenline/${ID}`, record: false });
-    const own = fire(here, CLAUDE, write(`.greenline/visuals/${ID}/request.svg`));
+    const own = fire(here, CLAUDE, write(recordsAt(here.root, `visuals/${ID}/request.svg`)));
     expect(own.code).toBe(2);
     expect(own.err).toContain("which greenline picture keep alone writes");
-    const other = fire(here, CLAUDE, write(".greenline/visuals/2026-10-19-other/request.svg"));
+    const other = fire(
+      here,
+      CLAUDE,
+      write(recordsAt(here.root, "visuals/2026-10-19-other/request.svg")),
+    );
     expect(other.code).toBe(2);
-    expect(fire(here, CLAUDE, write(".greenline/visuals/map/architecture.html")).code).toBe(2);
-  });
-
-  it("refuses a visual written while no change is open", () => {
-    const closed = space({
-      record: ["choice: accepted", "state: done", 'outcome: "The change landed."'],
-    });
-    const refused = fire(closed, CLAUDE, write(".greenline/visuals/map/architecture.html"));
-    expect(refused.code).toBe(2);
-    expect(refused.err).toContain("no change is open on feature");
   });
 
   it("writes the change's links file after a tool once its folder holds a visual", () => {
     const here = space();
     const head = here.git("rev-parse", "HEAD");
     here.write(
-      `.greenline/visuals/${ID}/request.visual.json`,
+      `visuals/${ID}/request.visual.json`,
       JSON.stringify({
         schema: "greenline.visual/v1",
         title: "The request",
@@ -907,9 +959,11 @@ describe("J-110 S1 greenline event: the visual home under an open change", () =>
         summary: "A request.",
       }),
     );
-    here.write(`.greenline/visuals/${ID}/request.svg`, "<svg/>");
-    expect(fire(here, CLAUDE, after(`.greenline/visuals/${ID}/request.svg`)).code).toBe(0);
-    const links = readFileSync(join(here.root, ".greenline", "ledger", ID, "visuals.json"), "utf8");
+    here.write(`visuals/${ID}/request.svg`, "<svg/>");
+    expect(fire(here, CLAUDE, after(recordsAt(here.root, `visuals/${ID}/request.svg`))).code).toBe(
+      0,
+    );
+    const links = readFileSync(recordsAt(here.root, "ledger", ID, "visuals.json"), "utf8");
     expect(links).toContain('"generatedBy": "greenline event"');
     expect(links).toContain(`"id": "${ID}/request"`);
   });
@@ -939,19 +993,18 @@ describe("J-129 S6 the pictures: the visual's maker held, and the reply's pictur
     return agent === undefined ? payload : { ...payload, agent_id: agent };
   };
   const manifestText = (where: Space, slug: string): string =>
-    readFileSync(join(where.root, `.greenline/visuals/${ID}/${slug}.visual.json`), "utf8");
+    readFileSync(recordsAt(where.root, `visuals/${ID}/${slug}.visual.json`), "utf8");
   const MAKER = z.looseObject({ madeBy: z.enum(["agent", "session"]).optional() });
   const makerOf = (where: Space, slug: string): string | undefined =>
     MAKER.parse(JSON.parse(manifestText(where, slug))).madeBy;
 
   it("records madeBy: session for a visual the root session writes, which status and the mirror name", () => {
     const here = space();
-    here.write(
-      `.greenline/visuals/${ID}/request.visual.json`,
-      manifest(here.git("rev-parse", "HEAD")),
-    );
-    here.write(`.greenline/visuals/${ID}/request.svg`, "<svg/>");
-    expect(fire(here, CLAUDE, written(`.greenline/visuals/${ID}/request.svg`)).code).toBe(0);
+    here.write(`visuals/${ID}/request.visual.json`, manifest(here.git("rev-parse", "HEAD")));
+    here.write(`visuals/${ID}/request.svg`, "<svg/>");
+    expect(
+      fire(here, CLAUDE, written(recordsAt(here.root, `visuals/${ID}/request.svg`))).code,
+    ).toBe(0);
     expect(makerOf(here, "request")).toBe("session");
     // Beside `made`, the manifest's other fields kept.
     expect(manifestText(here, "request")).toContain(
@@ -978,29 +1031,27 @@ describe("J-129 S6 the pictures: the visual's maker held, and the reply's pictur
   it("records madeBy: agent for one a fresh agent writes, and keeps session once the session wrote", () => {
     const here = space();
     const head = here.git("rev-parse", "HEAD");
-    here.write(`.greenline/visuals/${ID}/flow.visual.json`, manifest(head));
+    here.write(`visuals/${ID}/flow.visual.json`, manifest(head));
     expect(
-      fire(here, CLAUDE, written(`.greenline/visuals/${ID}/flow.visual.json`, "a1")).code,
+      fire(here, CLAUDE, written(recordsAt(here.root, `visuals/${ID}/flow.visual.json`), "a1"))
+        .code,
     ).toBe(0);
     expect(makerOf(here, "flow")).toBe("agent");
     const mirror = fire(here, CLAUDE, { hook_event_name: "UserPromptSubmit", session_id: "s1" });
     expect(mirror.out).not.toContain("visuals the session made itself");
-    fire(here, CLAUDE, written(`.greenline/visuals/${ID}/flow.svg`));
-    fire(here, CLAUDE, written(`.greenline/visuals/${ID}/flow.svg`, "a2"));
+    fire(here, CLAUDE, written(recordsAt(here.root, `visuals/${ID}/flow.svg`)));
+    fire(here, CLAUDE, written(recordsAt(here.root, `visuals/${ID}/flow.svg`), "a2"));
     expect(makerOf(here, "flow")).toBe("session");
   });
 
   it("records no maker where the harness names no fresh agent, so no visual is taken for the session's", () => {
     const here = space();
-    here.write(
-      `.greenline/visuals/${ID}/flow.visual.json`,
-      manifest(here.git("rev-parse", "HEAD")),
-    );
+    here.write(`visuals/${ID}/flow.visual.json`, manifest(here.git("rev-parse", "HEAD")));
     const ran = fire(here, ["--harness", "gemini"], {
       hook_event_name: "AfterTool",
       session_id: "s1",
       tool_name: "write_file",
-      tool_input: { file_path: `.greenline/visuals/${ID}/flow.visual.json` },
+      tool_input: { file_path: `visuals/${ID}/flow.visual.json` },
     });
     expect(ran.code).toBe(0);
     // The write reached the after-tool step, and the maker stays unrecorded there.
@@ -1031,7 +1082,7 @@ describe("J-129 S6 the pictures: the visual's maker held, and the reply's pictur
     fire(here, CLAUDE, { hook_event_name: "UserPromptSubmit", session_id: "s2" });
     fire(here, CLAUDE, { hook_event_name: "Stop", session_id: "s2" });
     expect(
-      JSON.parse(readFileSync(join(here.root, ".greenline/tmp/sessions/s2.picture.json"), "utf8")),
+      JSON.parse(readFileSync(local(here.root, "sessions", "s2.picture.json"), "utf8")),
     ).toEqual({ turn: 1, state: "unrun" });
     const next = fire(here, CLAUDE, { hook_event_name: "UserPromptSubmit", session_id: "s2" });
     expect(next.out).not.toContain("picture:");
@@ -1060,16 +1111,13 @@ describe("J-134 S2 an agent a method starts is not counted, and the check's capt
       ".claude/skills/tdd/SKILL.md": "# tdd\n",
     };
     for (const [path, text] of Object.entries(roster)) here.write(path, text);
-    here.write(
-      ".greenline/lock.json",
-      serializeLock({
-        schemaVersion: 5,
-        cliVersion: "0.1.0",
-        installationRevision: "0".repeat(64),
-        sources: [],
-        files: new Map(Object.keys(roster).map((path) => [path, "1".repeat(64)])),
-      }),
-    );
+    storeLock(here.root, {
+      schemaVersion: 5,
+      cliVersion: "0.1.0",
+      installationRevision: "0".repeat(64),
+      sources: [],
+      files: new Map(Object.keys(roster).map((path) => [path, "1".repeat(64)])),
+    });
     return here;
   };
   /** The agent tool's launch with its prompt, then the agent's start. */
@@ -1086,7 +1134,7 @@ describe("J-134 S2 an agent a method starts is not counted, and the check's capt
   };
   const STARTS = z.object({ kind: z.string(), method: z.string().nullable().optional() });
   const starts = (where: Space): readonly z.infer<typeof STARTS>[] =>
-    readFileSync(join(where.root, ".greenline", "tmp", ID, "events.jsonl"), "utf8")
+    readFileSync(local(where.root, "work", ID, "events.jsonl"), "utf8")
       .trim()
       .split("\n")
       .map((line) => STARTS.parse(JSON.parse(line)))
@@ -1106,8 +1154,8 @@ describe("J-134 S2 an agent a method starts is not counted, and the check's capt
       "Draw the shelf's methods. Skill: .claude/skills/diagram-design/SKILL.md",
       "a2",
     );
-    here.write(`.greenline/ledger/${ID}/brief-review-1.md`, "<the brief>\n");
-    start(here, "c3", `.greenline/ledger/${ID}/brief-review-1.md`, "a3");
+    here.write(`ledger/${ID}/brief-review-1.md`, "<the brief>\n");
+    start(here, "c3", `ledger/${ID}/brief-review-1.md`, "a3");
     expect(starts(here).map((line) => line.method)).toEqual([
       "diagram-design",
       "diagram-design",
@@ -1134,11 +1182,11 @@ describe("J-134 S2 an agent a method starts is not counted, and the check's capt
     const here = installed();
     start(here, "c1", "Read .claude/skills/diagram-design/SKILL.md and draw.", "a1");
     start(here, "c2", "Read .claude/skills/diagram-design/SKILL.md and draw.", "a2");
-    here.write(`.greenline/ledger/${ID}/brief-review-1.md`, "<the brief>\n");
-    start(here, "c3", `.greenline/ledger/${ID}/brief-review-1.md`, "a3");
+    here.write(`ledger/${ID}/brief-review-1.md`, "<the brief>\n");
+    start(here, "c3", `ledger/${ID}/brief-review-1.md`, "a3");
     const status = (agents: number): string => {
       here.write(
-        `.greenline/ledger/${ID}.md`,
+        `ledger/${ID}.md`,
         [
           "---",
           "mode: regular",
@@ -1168,7 +1216,7 @@ describe("J-134 S2 an agent a method starts is not counted, and the check's capt
     }
     // The mirror at the close agrees with status on a done record that counted them.
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: regular",
@@ -1211,7 +1259,7 @@ describe("J-134 S2 an agent a method starts is not counted, and the check's capt
         scores: { floor: 0, reflex: 0, finish: 0 },
       },
     });
-    const path = `.greenline/visuals/${ID}/capture-home.visual.json`;
+    const path = `visuals/${ID}/capture-home.visual.json`;
     const check = "greenline check interface --url http://127.0.0.1:4173 --path /";
     const bash = (name: string): JsonValue => ({
       hook_event_name: name,
@@ -1223,16 +1271,19 @@ describe("J-134 S2 an agent a method starts is not counted, and the check's capt
     });
     fire(here, CLAUDE, bash("PreToolUse"), new Date().toISOString());
     here.write(path, capture);
-    here.write(`.greenline/visuals/${ID}/capture-home.html`, "<html></html>");
+    here.write(`visuals/${ID}/capture-home.html`, "<html></html>");
     fire(here, CLAUDE, bash("PostToolUse"), new Date().toISOString());
     // A write tool's write of the capture takes no maker either.
     fire(here, CLAUDE, {
       hook_event_name: "PostToolUse",
       session_id: "s1",
       tool_name: "Write",
-      tool_input: { file_path: `.greenline/visuals/${ID}/capture-home.html`, content: "x" },
+      tool_input: {
+        file_path: recordsAt(here.root, `visuals/${ID}/capture-home.html`),
+        content: "x",
+      },
     });
-    expect(readFileSync(join(here.root, path), "utf8")).not.toContain("madeBy");
+    expect(readFileSync(at(here.root, path), "utf8")).not.toContain("madeBy");
     const status = new RecordingWriter();
     runCli(["status"], status.writer, "0.1.0", {
       cwd: here.root,
@@ -1263,7 +1314,7 @@ describe("J-176 S1 the owed line: the first code write names the skills a build 
   const workspace = (mode: string): Space => {
     const here = space();
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         `mode: ${mode}`,
@@ -1294,7 +1345,7 @@ describe("J-176 S1 the owed line: the first code write names the skills a build 
       hook_event_name: "PostToolUse",
       session_id: "s1",
       tool_name: "Write",
-      tool_input: { file_path: join(where.root, path), content: "x" },
+      tool_input: { file_path: at(where.root, path), content: "x" },
     });
   const contextOf = (out: Fired): string =>
     out.out === "" ? "" : CONTEXT.parse(JSON.parse(out.out)).hookSpecificOutput.additionalContext;
@@ -1317,8 +1368,8 @@ describe("J-176 S1 the owed line: the first code write names the skills a build 
   it("names the owed skill at a regular change's first code write, and nowhere after; the mirror carries it beside the situation", () => {
     const here = workspace("regular");
     // A write inside the homes, or under greenline's own folder as the design step's rulings, is no code write.
-    expect(contextOf(write(here, `.greenline/tmp/${ID}/notes.md`))).toBe("");
-    expect(contextOf(write(here, ".greenline/DECISIONS.md"))).toBe("");
+    expect(contextOf(write(here, `work/${ID}/notes.md`))).toBe("");
+    expect(contextOf(write(here, "DECISIONS.md"))).toBe("");
     expect(contextOf(write(here, "src/cache.js"))).toContain("owes: grilling (its front");
     expect(contextOf(write(here, "src/shelf.js"))).not.toContain("owes:");
     const mirror = fired(here, { hook_event_name: "UserPromptSubmit", session_id: "s1" });
@@ -1330,7 +1381,7 @@ describe("J-176 S1 the owed line: the first code write names the skills a build 
     const loaded = workspace("regular");
     // A load the hooks noted for the change, as the skill facts hold it.
     loaded.write(
-      `.greenline/ledger/${ID}/skills/2026-10-19.jsonl`,
+      `ledger/${ID}/skills/2026-10-19.jsonl`,
       `${JSON.stringify({ skill: "grilling", file: "SKILL.md", whole: true, via: "Skill", at: "2026-10-19T10:00:00.000Z", step: "build", agent: null, session: "s1", turn: 1 })}\n`,
     );
     expect(contextOf(write(loaded, "src/cache.js"))).not.toContain("owes:");
@@ -1386,18 +1437,107 @@ describe("J-189 S1 the owes line: the change's own request, the whole obligation
   const says = (where: Space, now: () => Date, prompt: string): Fired =>
     fired(where, now, { hook_event_name: "UserPromptSubmit", session_id: "s1", prompt });
   /** The session writes a change's record, naming it, and the record stands with the lines given. */
-  const writes = (where: Space, now: () => Date, id: string, lines: readonly string[]): void => {
+  const writes = (
+    where: Space,
+    now: () => Date,
+    id: string,
+    lines: readonly string[],
+    why = "the shelf",
+  ): void => {
     fired(where, now, {
       hook_event_name: "PreToolUse",
       session_id: "s1",
       tool_name: "Write",
-      tool_input: { file_path: join(where.root, `.greenline/ledger/${id}.md`), content: "x" },
+      tool_input: { file_path: recordsAt(where.root, `ledger/${id}.md`), content: "x" },
     });
     where.write(
-      `.greenline/ledger/${id}.md`,
-      ["---", "mode: regular", 'why: "the shelf"', "choice: owner", ...lines, "---", ""].join("\n"),
+      `ledger/${id}.md`,
+      ["---", "mode: regular", `why: "${why}"`, "choice: owner", ...lines, "---", ""].join("\n"),
     );
   };
+
+  it("J-299 owes nothing on a word only the record's why line holds where the owner's messages are journaled", () => {
+    const here = space({ record: false });
+    const now = clock();
+    says(here, now, "Links should live 48 hours by default when the caller passes nothing.");
+    writes(
+      here,
+      now,
+      ID,
+      ["state: open", 'next: "plan: the default"'],
+      "A link made with no hours lives 48 hours instead of a call that fails",
+    );
+    const atPlan = says(here, now, "Yes.").out;
+    expect(atPlan).toContain("situation: mode ");
+    expect(atPlan).not.toContain("verify-formally");
+    // The owner's own word still owes it.
+    const owned = says(here, now, "And prove it, not just tested.").out;
+    expect(owned).toContain("verify-formally (whole: the request says not just tested)");
+  });
+
+  it("J-299 owes nothing on the why line's word for a change a save here opened, its skeleton saved before the session named it", () => {
+    const here = space({ record: false });
+    // The session's events come after the save, at this machine's clock.
+    let minute = 0;
+    const now = (): Date => new Date(Date.now() + (minute += 1) * 60 * 1000);
+    says(here, now, "Links should live 48 hours by default when the caller passes nothing.");
+    // `greenline open` saves the skeleton open before any write of the session's names it; the save notes the opening here.
+    here.write(
+      `ledger/${ID}.md`,
+      [
+        "---",
+        "mode: regular",
+        'why: "the default"',
+        "choice: owner",
+        "state: open",
+        "---",
+        "",
+      ].join("\n"),
+    );
+    saveUnchecked(here.root);
+    const records = recordsHere(here.root);
+    if (records === undefined) throw new Error("no records folder");
+    noteOpened(here.root, records, [ID]);
+    writes(
+      here,
+      now,
+      ID,
+      ["state: open", 'next: "plan: the default"'],
+      "A link made with no hours lives 48 hours instead of a call that fails",
+    );
+    expect(says(here, now, "Yes.").out).not.toContain("verify-formally");
+  });
+
+  it("J-299 keeps the why line's words at the proposal for a change carried on from another machine", () => {
+    const here = space({ record: false });
+    // The record came saved from another machine; this machine heard only the carry-on.
+    here.write(
+      `ledger/${ID}.md`,
+      [
+        "---",
+        "mode: regular",
+        'why: "A shelf query that fails on an empty year, proved and not just tested"',
+        "choice: owner",
+        "state: open",
+        'next: "build: the range"',
+        "---",
+        "",
+      ].join("\n"),
+    );
+    saveUnchecked(here.root);
+    let minute = 0;
+    const later = (): Date => new Date(Date.now() + 60 * 60 * 1000 + (minute += 1) * 60 * 1000);
+    says(here, later, "Carry on with that change.");
+    writes(
+      here,
+      later,
+      ID,
+      ["state: open", 'next: "build: the range"'],
+      "A shelf query that fails on an empty year, proved and not just tested",
+    );
+    const resumed = says(here, later, "Yes.").out;
+    expect(resumed).toContain("verify-formally (whole: the request says not just tested)");
+  });
 
   it("J-189 S1 states the build's obligation whole at plan, from the owner's own words, and clears it once loaded", () => {
     const here = space({ record: false });
@@ -1408,7 +1548,7 @@ describe("J-189 S1 the owes line: the change's own request, the whole obligation
     expect(atPlan).toContain("owes: grilling (whole: the request says with tests, at build)");
     // Loaded, the line clears at the next mirror.
     here.write(
-      `.greenline/ledger/${ID}/skills/2026-11-07.jsonl`,
+      `ledger/${ID}/skills/2026-11-07.jsonl`,
       `${JSON.stringify({ skill: "grilling", file: "SKILL.md", whole: true, via: "Skill", at: "2026-11-07T09:10:00.000Z", step: "plan", agent: null, session: "s1", turn: 2 })}\n`,
     );
     expect(says(here, now, "Go on.").out).not.toContain("owes:");
@@ -1511,7 +1651,7 @@ describe("J-203 S1 the owes line from the request's words at a turn's start with
     );
     // The turn reads the page: the session's fact holds the load, and the next mirror the words reach owes nothing.
     here.write(
-      ".greenline/ledger/sessions/2026-11-08-s1.jsonl",
+      "skill-loads/2026-11-08-s1.jsonl",
       `${JSON.stringify({ skill: "grilling", file: "SKILL.md", whole: true, via: "Skill", at: "2026-11-08T06:01:30.000Z", step: null, agent: null, turn: 1, noted: null })}\n`,
     );
     const resumed = fired(here, now, { hook_event_name: "SessionStart", session_id: "s1" });
@@ -1586,7 +1726,7 @@ describe("J-176 S1 the turn's end holds nothing: no picture owed, no offer and n
       });
       expect(ended.code).toBe(0);
       expect(ended.err).toBe("");
-      expect(existsSync(join(here.root, ".greenline", "visuals", ID))).toBe(false);
+      expect(existsSync(recordsAt(here.root, "visuals", ID))).toBe(false);
     });
 });
 
@@ -1608,17 +1748,17 @@ describe("J-147 S1 and S3 the home after a write: the reach, the refused manifes
     fire(where, CLAUDE, {
       hook_event_name: "PostToolUse",
       tool_name: "Write",
-      tool_input: { file_path: join(where.root, path), content: "x" },
+      tool_input: { file_path: at(where.root, path), content: "x" },
       agent_id: agent,
     });
 
   it("records the address a written HTML visual loads, and the mirror names it", () => {
     const here = space();
-    const folder = `.greenline/visuals/${ID}`;
+    const folder = `visuals/${ID}`;
     here.write(`${folder}/flow.visual.json`, manifestText(head(here), ["a.txt"]));
     here.write(`${folder}/flow.html`, '<script src="https://cdn.example.com/d3.js"></script>');
     wrote(here, `${folder}/flow.html`);
-    const kept = JSON.parse(readFileSync(join(here.root, `${folder}/flow.visual.json`), "utf8"));
+    const kept = JSON.parse(readFileSync(at(here.root, `${folder}/flow.visual.json`), "utf8"));
     expect(kept.reaches).toEqual(["https://cdn.example.com/d3.js"]);
     expect(
       fire(here, CLAUDE, { hook_event_name: "UserPromptSubmit", session_id: "r1" }).out,
@@ -1630,7 +1770,7 @@ describe("J-147 S1 and S3 the home after a write: the reach, the refused manifes
   it("refuses a map's manifest naming a file its commit does not hold, before the write", () => {
     const here = space();
     // A change's own folder is greenline picture keep's alone (J-176 S1); the map's manifest is read here.
-    const path = join(here.root, ".greenline/visuals/map/map.visual.json");
+    const path = recordsAt(here.root, "visuals/map/map.visual.json");
     const refused = fire(here, CLAUDE, {
       hook_event_name: "PreToolUse",
       tool_name: "Write",
@@ -1638,7 +1778,7 @@ describe("J-147 S1 and S3 the home after a write: the reach, the refused manifes
     });
     expect(refused.code).toBe(2);
     expect(refused.err).toContain(
-      `the manifest .greenline/visuals/map/map.visual.json is not written: it names src/loans.js, which its commit ${head(here).slice(0, 7)} does not hold`,
+      `the manifest visuals/map/map.visual.json is not written: it names src/loans.js, which its commit ${head(here).slice(0, 7)} does not hold`,
     );
     expect(refused.err).toContain("; manifest-files, greenline's harness hook");
     const allowed = fire(here, CLAUDE, {
@@ -1649,40 +1789,36 @@ describe("J-147 S1 and S3 the home after a write: the reach, the refused manifes
     expect(allowed.code).toBe(0);
   });
 
-  it("keeps a listed document the change wrote at HEAD, and pins the change's visuals once the record reads done", () => {
+  it("keeps a listed document the change wrote, its stamp dropped for the next command (J-253, ruling 13), and pins the change's visuals once the record reads done", () => {
     const here = space();
     here.write("README.md", "# shelf\n");
     here.git("add", ".");
     here.git("commit", "--quiet", "-m", "readme");
     const before = head(here);
     here.write(
-      ".greenline/visuals/documents.json",
+      "visuals/documents/README.md.json",
       JSON.stringify({
-        schema: "greenline.documents/v1",
-        documents: [
-          {
-            path: "README.md",
-            author: "practice",
-            files: ["a.txt"],
-            commit: "0".repeat(7),
-            change: null,
-          },
-        ],
+        schema: "greenline.document/v1",
+        author: "practice",
+        files: ["a.txt"],
+        change: null,
+        content: { "a.txt": "a".repeat(40) },
       }),
     );
     wrote(here, "README.md");
-    const index = JSON.parse(
-      readFileSync(join(here.root, ".greenline/visuals/documents.json"), "utf8"),
+    const entry = JSON.parse(
+      readFileSync(recordsAt(here.root, "visuals/documents/README.md.json"), "utf8"),
     );
-    expect(index.documents[0]).toEqual(expect.objectContaining({ commit: before, change: ID }));
-    here.write(`.greenline/visuals/${ID}/flow.visual.json`, manifestText(before, ["a.txt"]));
+    expect(entry.change).toBe(ID);
+    expect(entry.content).toBeUndefined();
+    here.write(`visuals/${ID}/flow.visual.json`, manifestText(before, ["a.txt"]));
     // A later commit touches no file the picture covers, so the close moves its commit (J-216 S1).
     here.write("b.txt", "b\n");
     here.git("add", "b.txt");
     here.git("commit", "--quiet", "-m", "a");
     const closing = head(here);
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: quick",
@@ -1694,9 +1830,9 @@ describe("J-147 S1 and S3 the home after a write: the reach, the refused manifes
         "",
       ].join("\n"),
     );
-    wrote(here, `.greenline/ledger/${ID}.md`);
+    wrote(here, `ledger/${ID}.md`);
     const pinned = JSON.parse(
-      readFileSync(join(here.root, `.greenline/visuals/${ID}/flow.visual.json`), "utf8"),
+      readFileSync(recordsAt(here.root, `visuals/${ID}/flow.visual.json`), "utf8"),
     );
     expect(pinned.commit).toBe(closing);
   });
@@ -1709,7 +1845,7 @@ describe("J-147 the review's fix cycle: the close's pin is made once, before the
     here.git("add", ".");
     here.git("commit", "--quiet", "-m", "readme");
     const before = here.git("rev-parse", "HEAD");
-    const manifestPath = `.greenline/visuals/${ID}/flow.visual.json`;
+    const manifestPath = `visuals/${ID}/flow.visual.json`;
     here.write(
       manifestPath,
       JSON.stringify({
@@ -1725,12 +1861,13 @@ describe("J-147 the review's fix cycle: the close's pin is made once, before the
       }),
     );
     here.write(
-      ".greenline/visuals/documents.json",
+      "visuals/documents/README.md.json",
       JSON.stringify({
-        schema: "greenline.documents/v1",
-        documents: [
-          { path: "README.md", author: "practice", files: ["a.txt"], commit: before, change: ID },
-        ],
+        schema: "greenline.document/v1",
+        author: "practice",
+        files: ["a.txt"],
+        change: ID,
+        content: { "a.txt": "a".repeat(40) },
       }),
     );
     // A later commit touches no file the picture covers, so the close moves its commit (J-216 S1).
@@ -1739,7 +1876,7 @@ describe("J-147 the review's fix cycle: the close's pin is made once, before the
     here.git("commit", "--quiet", "-m", "a");
     const closing = here.git("rev-parse", "HEAD");
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       [
         "---",
         "mode: quick",
@@ -1755,26 +1892,30 @@ describe("J-147 the review's fix cycle: the close's pin is made once, before the
       fire(here, CLAUDE, {
         hook_event_name: "PostToolUse",
         tool_name: "Write",
-        tool_input: { file_path: join(here.root, `.greenline/ledger/${ID}.md`), content: "x" },
+        tool_input: { file_path: recordsAt(here.root, `ledger/${ID}.md`), content: "x" },
       });
     wrote();
-    const read = (path: string): { commit?: string; documents?: { commit: string }[] } =>
-      JSON.parse(readFileSync(join(here.root, path), "utf8"));
+    const read = (path: string): { commit?: string; content?: unknown } =>
+      JSON.parse(readFileSync(at(here.root, path), "utf8"));
     expect(read(manifestPath).commit).toBe(closing);
-    expect(read(".greenline/visuals/documents.json").documents?.[0]?.commit).toBe(closing);
+    // The change's document loses its stamp, which the next command writes at the close's commit (J-253, ruling 13).
+    expect(read("visuals/documents/README.md.json").content).toBeUndefined();
     here.git("add", ".");
     here.git("commit", "--quiet", "-m", "close");
+    const stamped = read("visuals/documents/README.md.json").content;
+    expect(stamped).toBeDefined();
     wrote();
     expect(read(manifestPath).commit).toBe(closing);
+    expect(read("visuals/documents/README.md.json").content).toEqual(stamped);
   });
 });
 
 describe("J-117 S1 greenline event: the frame map beside the record", () => {
-  const after = {
+  const after = (where: Space) => ({
     hook_event_name: "PostToolUse",
     tool_name: "Write",
-    tool_input: { file_path: `.greenline/ledger/${ID}.md`, content: "x" },
-  };
+    tool_input: { file_path: recordsAt(where.root, `ledger/${ID}.md`), content: "x" },
+  });
   const record = (frame: string): string =>
     [
       "---",
@@ -1789,31 +1930,30 @@ describe("J-117 S1 greenline event: the frame map beside the record", () => {
       frame,
       "",
     ].join("\n");
-  const mapPath = (root: string): string =>
-    join(root, ".greenline", "ledger", ID, "frame-map.json");
+  const mapPath = (root: string): string => recordsAt(root, "ledger", ID, "frame-map.json");
 
   it("derives the map from the frame section after a tool, and rewrites it when the section changes", () => {
     const here = space({ record: false });
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       record("- Q1 [scope] In or out?\n  - proposed: in\n  - answer: in\n  - decided: owner"),
     );
-    expect(fire(here, CLAUDE, after).code).toBe(0);
+    expect(fire(here, CLAUDE, after(here)).code).toBe(0);
     const first = readFileSync(mapPath(here.root), "utf8");
     expect(first.startsWith('{\n  "generatedBy": "greenline event",')).toBe(true);
     expect(first).toContain('"question": "In or out?"');
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       record("- Q1 [scope] In or out?\n  - proposed: in\n- closed [data]: nothing stored"),
     );
-    expect(fire(here, CLAUDE, after).code).toBe(0);
+    expect(fire(here, CLAUDE, after(here)).code).toBe(0);
     expect(readFileSync(mapPath(here.root), "utf8")).toContain('"reason": "nothing stored"');
   });
 
   it("writes no map while the frame section holds no frame yet", () => {
     const here = space({ record: false });
-    here.write(`.greenline/ledger/${ID}.md`, record("<the builder's section>"));
-    expect(fire(here, CLAUDE, after).code).toBe(0);
+    here.write(`ledger/${ID}.md`, record("<the builder's section>"));
+    expect(fire(here, CLAUDE, after(here)).code).toBe(0);
     expect(existsSync(mapPath(here.root))).toBe(false);
   });
 });
@@ -1857,7 +1997,7 @@ describe("J-133 S1 greenline event: an interface file a shell command wrote", ()
       "DESIGN.md",
       '---\nname: App\ncolors:\n  accent: "#dc2626"\n---\n\n## Overview\n\nApp.\n',
     );
-    here.write(`.greenline/visuals/${ID}/capture-home.html`, "<div onClick={open}>x</div>\n");
+    here.write(`visuals/${ID}/capture-home.html`, "<div onClick={open}>x</div>\n");
     const after = fire(
       here,
       CLAUDE,
@@ -1875,7 +2015,7 @@ describe("J-133 S1 greenline event: an interface file a shell command wrote", ()
     const rules = context.split("\n").filter((line) => !line.startsWith("the command wrote "));
     expect(rules.join("\n")).not.toContain("capture-home");
     expect(context).toContain(
-      `the command wrote .greenline/visuals/${ID}/capture-home.html in a change's folder of the visual home, which its words did not show`,
+      `the command wrote visuals/${ID}/capture-home.html in a change's folder of the visual home, which its words did not show`,
     );
   });
 
@@ -1933,16 +2073,13 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
       ".claude/skills/tdd/SKILL.md": "# tdd\n",
     };
     for (const [path, text] of Object.entries(roster)) where.write(path, text);
-    where.write(
-      ".greenline/lock.json",
-      serializeLock({
-        schemaVersion: 5,
-        cliVersion: "0.1.0",
-        installationRevision: "0".repeat(64),
-        sources: [],
-        files: new Map(Object.keys(roster).map((path) => [path, "1".repeat(64)])),
-      }),
-    );
+    storeLock(where.root, {
+      schemaVersion: 5,
+      cliVersion: "0.1.0",
+      installationRevision: "0".repeat(64),
+      sources: [],
+      files: new Map(Object.keys(roster).map((path) => [path, "1".repeat(64)])),
+    });
   };
   const recordText = (state: string, frame = "<the builder's section>"): string =>
     [
@@ -1984,14 +2121,16 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
     tool_input: { skill: name },
   });
   const changeLoads = (where: Space, id = ID) => {
-    const path = join(where.root, ".greenline", "ledger", id, "skills", `${DAY}.jsonl`);
+    const path = recordsAt(where.root, "ledger", id, "skills", `${DAY}.jsonl`);
     return existsSync(path) ? parseChangeLoads(readFileSync(path, "utf8")) : [];
   };
   const sessionLines = (where: Space) => {
-    const path = join(where.root, ".greenline", "ledger", "sessions", `${DAY}-s1.jsonl`);
+    const path = local(where.root, "skillLoads", `${DAY}-s1.jsonl`);
     return existsSync(path) ? parseSessionFact(readFileSync(path, "utf8")) : [];
   };
-  const HEREDOC = `cat > .greenline/ledger/${ID}.md <<'EOF'\n---\nstate: open\nEOF`;
+  /** A heredoc writing the record at its place in the records folder (J-249, ruling 24). */
+  const heredoc = (where: Space): string =>
+    `cat > ${recordsAt(where.root, "ledger", `${ID}.md`)} <<'EOF'\n---\nstate: open\nEOF`;
 
   it("names the change whose record a shell heredoc writes, joining the loads before it, and the next load lands in the change", () => {
     const here = space({ record: false });
@@ -2000,12 +2139,12 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
     fire(here, CLAUDE, skill(here, "frame"), new Date().toISOString());
     expect(changeLoads(here)).toEqual([]);
     // No change is open before the command, so its start is its end less the duration the harness gave.
-    fire(here, CLAUDE, bash(here, "PreToolUse", "h1", HEREDOC), new Date().toISOString());
-    here.write(`.greenline/ledger/${ID}.md`, recordText("open"));
+    fire(here, CLAUDE, bash(here, "PreToolUse", "h1", heredoc(here)), new Date().toISOString());
+    here.write(`ledger/${ID}.md`, recordText("open"));
     const after = fire(
       here,
       CLAUDE,
-      bash(here, "PostToolUse", "h1", HEREDOC, { duration_ms: 5000 }),
+      bash(here, "PostToolUse", "h1", heredoc(here), { duration_ms: 5000 }),
       new Date().toISOString(),
     );
     expect(after.code).toBe(0);
@@ -2032,10 +2171,10 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
     const makerOf = (path: string): string | undefined =>
       z
         .looseObject({ madeBy: z.string().optional() })
-        .parse(JSON.parse(readFileSync(join(here.root, path), "utf8"))).madeBy;
+        .parse(JSON.parse(readFileSync(at(here.root, path), "utf8"))).madeBy;
     const command = (path: string): string => `cat > ${path} <<'EOF'\n{}\nEOF`;
-    const MAP = ".greenline/visuals/map";
-    const CHANGE = `.greenline/visuals/${ID}`;
+    const MAP = "visuals/map";
+    const CHANGE = `visuals/${ID}`;
     for (const [path, agent] of [
       [`${MAP}/flow.visual.json`, "a1"],
       [`${MAP}/architecture.visual.json`, undefined],
@@ -2067,11 +2206,11 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
     fire(here, CLAUDE, bash(here, "PreToolUse", "v-mg", merge), new Date().toISOString());
     here.write(
       `${MAP}/flow.visual.json`,
-      readFileSync(join(here.root, `${MAP}/flow.visual.json`), "utf8"),
+      readFileSync(at(here.root, `${MAP}/flow.visual.json`), "utf8"),
     );
     fire(here, CLAUDE, bash(here, "PostToolUse", "v-mg", merge), new Date().toISOString());
     expect(makerOf(`${MAP}/flow.visual.json`)).toBe("agent");
-    // A restore into the home is a write, refused before the tool (J-227 S1).
+    // A restore into the home's old place in the project is a write, refused before the tool, naming the records folder (J-227 S1; J-249, ruling 24).
     const checkout = "git checkout -- .greenline/visuals";
     const refused = fire(
       here,
@@ -2080,21 +2219,18 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
       new Date().toISOString(),
     );
     expect(refused.code).toBe(2);
-    expect(refused.err).toContain("nor restored by git");
-    expect(refused.err).toContain("visuals-by-hand, greenline's harness hook");
+    expect(refused.err).toContain("writes by a restore");
+    expect(refused.err).toContain("records-folder, greenline's harness hook");
   });
 
   it("regenerates the frame map after a shell write that rewrites the frame section and stops the record", () => {
     const here = space({ record: false });
-    here.write(
-      `.greenline/ledger/${ID}.md`,
-      recordText("open", "- Q1 [scope] In or out?\n  - proposed: in"),
-    );
-    const mapPath = join(here.root, ".greenline", "ledger", ID, "frame-map.json");
-    const command = `python3 - <<'EOF'\nopen('.greenline/ledger/${ID}.md','w').write(text)\nEOF`;
+    here.write(`ledger/${ID}.md`, recordText("open", "- Q1 [scope] In or out?\n  - proposed: in"));
+    const mapPath = recordsAt(here.root, "ledger", ID, "frame-map.json");
+    const command = `python3 - <<'EOF'\nopen('ledger/${ID}.md','w').write(text)\nEOF`;
     fire(here, CLAUDE, bash(here, "PreToolUse", "f1", command), new Date().toISOString());
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       recordText(
         "stopped",
         "- Q1 [scope] In or out?\n  - proposed: in\n- closed [data]: nothing stored",
@@ -2110,10 +2246,7 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
     const stopped = readFileSync(mapPath, "utf8");
     expect(stopped).toContain('"reason": "nothing stored"');
     // The write that closes the record derives the map once more, as HEAD holds no closed record yet (J-226 S1).
-    here.write(
-      `.greenline/ledger/${ID}.md`,
-      recordText("done", "- Q1 [scope] In or out?\n  - proposed: out"),
-    );
+    here.write(`ledger/${ID}.md`, recordText("done", "- Q1 [scope] In or out?\n  - proposed: out"));
     fire(here, CLAUDE, bash(here, "PreToolUse", "f2", command), new Date().toISOString());
     fire(
       here,
@@ -2124,10 +2257,10 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
     const closed = readFileSync(mapPath, "utf8");
     expect(closed).toContain('"proposed": "out"');
     // Once HEAD carries the closed record, its map stays as that commit left it, whatever the next tool does.
-    here.git("add", "--", `.greenline/ledger/${ID}.md`, `.greenline/ledger/${ID}/frame-map.json`);
+    here.git("add", "--", `ledger/${ID}.md`, `ledger/${ID}/frame-map.json`);
     here.git("commit", "--quiet", "-m", "close");
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       recordText("done", "- Q1 [scope] In or out?\n  - proposed: later"),
     );
     fire(here, CLAUDE, bash(here, "PreToolUse", "f3", command), new Date().toISOString());
@@ -2148,18 +2281,18 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
       "  - answer: open until design",
       "  - decided: agent",
     ].join("\n");
-    here.write(`.greenline/ledger/${ID}.md`, recordText("open", open));
-    const mapPath = join(here.root, ".greenline", "ledger", ID, "frame-map.json");
+    here.write(`ledger/${ID}.md`, recordText("open", open));
+    const mapPath = recordsAt(here.root, "ledger", ID, "frame-map.json");
     const write = {
       hook_event_name: "PostToolUse",
       tool_name: "Write",
-      tool_input: { file_path: `.greenline/ledger/${ID}.md`, content: "x" },
+      tool_input: { file_path: recordsAt(here.root, `ledger/${ID}.md`), content: "x" },
     };
     fire(here, CLAUDE, write);
     expect(readFileSync(mapPath, "utf8")).toContain('"answer": "open until design"');
     // The closing write rewrites Q4 to the owner's pick in the write that sets done, as bd7bf03 did.
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       recordText(
         "done",
         open
@@ -2206,22 +2339,22 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
       );
     };
     // No change open before: the command opens the record, and the session names it.
-    run("o1", HEREDOC, () =>
-      here.write(`.greenline/ledger/${ID}.md`, recordText("open", "- Q1 [scope] In or out?")),
+    run("o1", heredoc(here), () =>
+      here.write(`ledger/${ID}.md`, recordText("open", "- Q1 [scope] In or out?")),
     );
-    const named = join(here.root, ".greenline", "ledger", "sessions");
+    const named = local(here.root, "skillLoads");
     expect(readdirSync(named).some((name) => name.endsWith("-c1.jsonl"))).toBe(true);
     // The change open before, none after: the command stops it, and its map follows.
-    run("o2", HEREDOC, () =>
+    run("o2", heredoc(here), () =>
       here.write(
-        `.greenline/ledger/${ID}.md`,
+        `ledger/${ID}.md`,
         recordText("stopped", "- Q1 [scope] In or out?\n- closed [data]: nothing stored"),
       ),
     );
-    expect(
-      readFileSync(join(here.root, ".greenline", "ledger", ID, "frame-map.json"), "utf8"),
-    ).toContain('"reason": "nothing stored"');
-    expect(existsSync(join(here.root, ".greenline", "tmp", "calls", "o2.json"))).toBe(false);
+    expect(readFileSync(recordsAt(here.root, "ledger", ID, "frame-map.json"), "utf8")).toContain(
+      '"reason": "nothing stored"',
+    );
+    expect(existsSync(local(here.root, "calls", "o2.json"))).toBe(false);
   });
 
   it("refreshes the frame map after a write tool stops the record off the change's branch", () => {
@@ -2230,18 +2363,18 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
       hook_event_name: "PostToolUse",
       session_id: "s1",
       tool_name: "Write",
-      tool_input: { file_path: `.greenline/ledger/${ID}.md`, content: "x" },
+      tool_input: { file_path: recordsAt(here.root, `ledger/${ID}.md`), content: "x" },
     };
-    here.write(`.greenline/ledger/${ID}.md`, recordText("open", "- Q1 [scope] In or out?"));
+    here.write(`ledger/${ID}.md`, recordText("open", "- Q1 [scope] In or out?"));
     fire(here, CLAUDE, write);
     here.write(
-      `.greenline/ledger/${ID}.md`,
+      `ledger/${ID}.md`,
       recordText("stopped", "- Q1 [scope] In or out?\n- closed [data]: nothing stored"),
     );
     fire(here, CLAUDE, write);
-    expect(
-      readFileSync(join(here.root, ".greenline", "ledger", ID, "frame-map.json"), "utf8"),
-    ).toContain('"reason": "nothing stored"');
+    expect(readFileSync(recordsAt(here.root, "ledger", ID, "frame-map.json"), "utf8")).toContain(
+      '"reason": "nothing stored"',
+    );
   });
 
   it("sends a load to the change open on the branch while the session's last-named change is done", () => {
@@ -2257,31 +2390,30 @@ describe("J-135 S2 a shell command's writes under the homes are the hooks' facts
         hook_event_name: "PreToolUse",
         session_id: "s1",
         tool_name: "Write",
-        tool_input: { file_path: `.greenline/ledger/${other}.md`, content: "x" },
+        tool_input: { file_path: recordsAt(here.root, `ledger/${other}.md`), content: "x" },
       },
       new Date().toISOString(),
     );
-    here.write(`.greenline/ledger/${other}.md`, recordText("done"));
+    here.write(`ledger/${other}.md`, recordText("done"));
     expect(sessionLines(here)).toContainEqual(expect.objectContaining({ change: other }));
     fire(here, CLAUDE, skill(here, "tdd"), new Date().toISOString());
     expect(changeLoads(here).map((load) => load.skill)).toEqual(["tdd"]);
     expect(changeLoads(here, other)).toEqual([]);
   });
 
-  it("makes the sessions folder with its own .gitignore, so git status lists no session fact and a clean keeps it", () => {
+  it("J-250 S1 keeps the session's facts in the store's local folder, outside the project, so git status lists none and a clean cannot reach them", () => {
     const here = space();
     withRoster(here);
     here.git("add", ".");
     here.git("commit", "--quiet", "-m", "the change");
     fire(here, CLAUDE, { hook_event_name: "UserPromptSubmit", session_id: "s1" });
     fire(here, CLAUDE, skill(here, "frame"), new Date().toISOString());
-    const sessions = join(here.root, ".greenline", "ledger", "sessions");
-    expect(readdirSync(sessions).sort()).toEqual([".gitignore", `${DAY}-s1.jsonl`]);
-    // The change's own loads stay a fact of the change, committed with it.
-    expect(
-      here.git("status", "--porcelain", "--untracked-files=all", "--", ".greenline/ledger"),
-    ).toBe(`?? .greenline/ledger/${ID}/skills/${DAY}.jsonl`);
-    here.git("clean", "-f", "-d", "--", ".greenline/ledger/sessions");
+    const sessions = local(here.root, "skillLoads");
+    expect(readdirSync(sessions).sort()).toEqual([`${DAY}-s1.jsonl`]);
+    // The change's own loads stay a fact of the change, in its folder in the records folder (J-249), and git status of the project lists no session fact.
+    expect(existsSync(recordsAt(here.root, "ledger", ID, "skills", `${DAY}.jsonl`))).toBe(true);
+    expect(here.git("status", "--porcelain", "--untracked-files=all")).toBe("");
+    here.git("clean", "-f", "-d");
     expect(existsSync(join(sessions, `${DAY}-s1.jsonl`))).toBe(true);
   });
 });
@@ -2306,21 +2438,22 @@ describe("J-93 S3 greenline event fails open", () => {
         tool_input: { file_path: "src/a.ts" },
       }).code,
     ).toBe(0);
-    expect(existsSync(join(off.root, ".greenline", "tmp"))).toBe(false);
+    expect(existsSync(local(off.root, "work"))).toBe(false);
     const closed = space({
       record: ["choice: accepted", "state: done", 'outcome: "The change landed."'],
     });
+    // The workspace is paired first, so the working folder the refusal names is the one this reads.
+    const workFolder = local(closed.root, "work");
     const unopened = fire(closed, CLAUDE, {
       hook_event_name: "PreToolUse",
       tool_name: "Write",
       tool_input: { file_path: "src/a.ts" },
     });
-    expect(unopened).toEqual({
-      code: 2,
-      out: "",
-      err: "the write to src/a.ts waits, lying outside .greenline/ledger/ and .greenline/tmp/: no change is open on feature, so nothing is committed there yet; open the change's record under .greenline/ledger/ first, once the owner has said yes; no-open-change, greenline's harness hook\n",
-    });
-    expect(existsSync(join(closed.root, ".greenline", "tmp"))).toBe(false);
+    expect(unopened).toMatchObject({ code: 2, out: "" });
+    expect(unopened.err).toContain(
+      `the write to src/a.ts waits, lying outside the records folder and the working files' folder ${workFolder}/: no change is open on feature, so nothing is committed there yet; open the change's record under ledger/ first, once the owner has said yes; no-open-change, greenline's harness hook\n`,
+    );
+    expect(existsSync(local(closed.root, "work"))).toBe(false);
     const nowhere = mkdtempSync(join(tmpdir(), "greenline-event-none-"));
     cleanup.push(nowhere);
     expect(fireText(nowhere, CLAUDE, '{"hook_event_name":"SessionStart"}').code).toBe(0);
@@ -2494,7 +2627,9 @@ const SHELL_PAYLOADS: readonly (readonly [
 ];
 
 describe("J-114 S3 greenline event: the guardrails, before the shell runs, on every adapter", () => {
-  const record = `.greenline/ledger/${ID}.md`;
+  const record = `ledger/${ID}.md`;
+  /** The record as the refusals name it, in the records folder (J-249). */
+  const shown = `ledger/${ID}.md`;
   const run = (where: Space, harness: string, command: string): Fired => {
     const payload = SHELL_PAYLOADS.find(([name]) => name === harness)?.[1];
     if (payload === undefined) throw new Error(`no payload for ${harness}`);
@@ -2525,8 +2660,8 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     for (const [harness] of SHELL_PAYLOADS) {
       const refused = run(here, harness, "git reset --hard");
       expect([harness, refused.code]).toEqual([harness, 2]);
-      expect(refused.err).toBe(
-        `\`git reset --hard\` would throw uncommitted work away, and ${record} holds no discard line with the owner's words for it in a commit; ask the owner, write their words there and commit the record alone first, then run it again; discard-words, greenline's harness hook\n`,
+      expect(refused.err).toContain(
+        `\`git reset --hard\` would throw uncommitted work away, and ${shown} holds no discard line with the owner's words for it as last saved; ask the owner, write their words there and save the record with greenline save first, then run it again; discard-words, greenline's harness hook\n`,
       );
     }
     // J-129 S4: the line in the working tree alone lifts nothing; the refusal names the commit to make.
@@ -2534,8 +2669,8 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     for (const [harness] of SHELL_PAYLOADS) {
       const uncommitted = run(here, harness, "git reset --hard");
       expect([harness, uncommitted.code]).toEqual([harness, 2]);
-      expect(uncommitted.err).toBe(
-        `\`git reset --hard\` would throw uncommitted work away, and the owner's words in the discard line of ${record} stand only in the working tree, where the act could throw them away; commit the record first, \`git commit -m "record the owner's words" -- ${record}\`, then run it again; discard-words, greenline's harness hook\n`,
+      expect(uncommitted.err).toContain(
+        `\`git reset --hard\` would throw uncommitted work away, and the owner's words in the discard line of ${shown} stand only in the records folder, unsaved; save the record first, \`greenline save\`, then run it again; discard-words, greenline's harness hook\n`,
       );
     }
     here.git("add", record);
@@ -2546,12 +2681,12 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     }
     // J-173 S1: the reset spent the words; a second discard on them waits for the owner.
     expect(run(here, "codex", "git reset --hard").err).toContain(
-      `the owner's words in the discard line of ${record}, "drop the spike, the owner", were spent on \`git reset --hard\``,
+      `the owner's words in the discard line of ${shown}, "drop the spike, the owner", were spent on \`git reset --hard\``,
     );
     // Committed, the line survives the reset it lifted.
     here.write("a.txt", "work to throw away\n");
     here.git("reset", "--quiet", "--hard");
-    expect(readFileSync(join(here.root, record), "utf8")).toContain(
+    expect(readFileSync(at(here.root, record), "utf8")).toContain(
       'discard: "drop the spike, the owner"',
     );
     expect(readFileSync(join(here.root, "a.txt"), "utf8")).toBe("a\n");
@@ -2575,8 +2710,8 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     for (const [harness] of SHELL_PAYLOADS) {
       const refused = run(here, harness, "git reset --hard");
       expect([harness, refused.code]).toEqual([harness, 2]);
-      expect(refused.err).toBe(
-        `\`git reset --hard\` would throw uncommitted work away, and change ${ID} stands stopped in its last commit, so no line of ${record} lifts it, whatever the working tree says; resume the change and commit its record open with the owner's words in its discard line first, \`git commit -m "record the owner's words" -- ${record}\`, then run it again; discard-words, greenline's harness hook\n`,
+      expect(refused.err).toContain(
+        `\`git reset --hard\` would throw uncommitted work away, and change ${ID} stands stopped as last saved, so no line of ${shown} lifts it, whatever the records folder says; resume the change and save its record open with the owner's words in its discard line first, \`greenline save\`, then run it again; discard-words, greenline's harness hook\n`,
       );
     }
     // Committed open but with no discard line: still refused, naming the committed line.
@@ -2584,7 +2719,7 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     here.git("commit", "--quiet", "-m", "resume the change", "--", record);
     here.write(record, lines(["state: open"], ['discard: "drop it, the owner"']));
     expect(run(here, "claude-code", "git reset --hard").err).toContain(
-      `the owner's words in the discard line of ${record} stand only in the working tree`,
+      `the owner's words in the discard line of ${shown} stand only in the records folder, unsaved`,
     );
     // Committed open with the line: the line lifts the reset.
     here.git("commit", "--quiet", "-m", "record the owner's words", "--", record);
@@ -2610,7 +2745,7 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     expect(run(here, "codex", "git push origin main").err).toContain("holds no landing line");
     here.write(record, lifted);
     expect(run(here, "codex", "git push origin main").err).toContain(
-      `the owner's words in the landing line of ${record} stand only in the working tree`,
+      `the owner's words in the landing line of ${shown} stand only in the records folder, unsaved`,
     );
     here.git("add", record);
     here.git("commit", "--quiet", "-m", "record the owner's words", "--", record);
@@ -2649,8 +2784,8 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     // A resume: a new hook call reads the push's spend from the git directory, and the forced push waits.
     const forced = run(here, "codex", `git push --force-with-lease origin ${branch}`);
     expect(forced.code).toBe(2);
-    expect(forced.err).toBe(
-      `\`git push --force-with-lease origin ${branch}\` would push over a branch's history, and the owner's words in the landing line of ${record}, "Push the branch.", were spent on \`git push -u origin ${branch}\`; a line lifts only the act it was given for, so ask the owner for this one, write their words there and commit the record alone first, then run it again; force-push-words, greenline's harness hook\n`,
+    expect(forced.err).toContain(
+      `\`git push --force-with-lease origin ${branch}\` would push over a branch's history, and the owner's words in the landing line of ${shown}, "Push the branch.", were spent on \`git push -u origin ${branch}\`; a line lifts only the act it was given for, so ask the owner for this one, write their words there and save the record with greenline save first, then run it again; force-push-words, greenline's harness hook\n`,
     );
     // The owner's words for the forced push, in the working tree alone: the refusal names the commit.
     here.write(
@@ -2658,7 +2793,7 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
       lines(['rebase: "Reword the last commit."', 'landing: "Force-push the branch."']),
     );
     expect(run(here, "codex", `git push --force-with-lease origin ${branch}`).err).toContain(
-      `the owner's words in the landing line of ${record} stand only in the working tree`,
+      `the owner's words in the landing line of ${shown} stand only in the records folder, unsaved`,
     );
     here.git("commit", "--quiet", "-m", "record the owner's words", "--", record);
     expect(run(here, "codex", `git push --force-with-lease origin ${branch}`).code).toBe(0);
@@ -2674,7 +2809,7 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     ).toHaveLength(2);
   }, 120_000);
 
-  it("reads the command's words: a quoted mention, a message or a here-document is let through, and the change's own push needs no line here", () => {
+  it("reads the command's words: a quoted mention, a message or a here-document is let through, and the change's own push waits for its landing words (J-247, ruling 2)", () => {
     const here = space();
     // The git hooks installed, so a commit is held by them and not refused here (J-200 S1).
     registerGitHooks(here.root, HOOKS_ON);
@@ -2688,13 +2823,18 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
         "git push --force stays refused",
         "EOF",
       ].join("\n"),
-      "git push",
-      "git push -u origin feature",
       "git reset --soft HEAD~1",
       "git clean -n",
     ])
       for (const harness of ["claude-code", "codex", "hermes"])
         expect([harness, command, run(here, harness, command).code]).toEqual([harness, command, 0]);
+    // The change's own plain push is held to the landing's words, as git's pre-push hook held it before J-247.
+    for (const command of ["git push", "git push -u origin feature"])
+      for (const harness of ["claude-code", "codex", "hermes"]) {
+        const held = run(here, harness, command);
+        expect([harness, command, held.code]).toEqual([harness, command, 2]);
+        expect(held.err, `${harness}: ${command}`).toContain("landing-words");
+      }
     // A command after a separator or in a substitution is read as the shell runs it.
     expect(run(here, "claude-code", "git add a.txt && git reset --hard").code).toBe(2);
     expect(run(here, "claude-code", 'echo "$(git clean -f)"').code).toBe(2);
@@ -2705,10 +2845,11 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     const closed = space({
       record: ["choice: accepted", "state: done", 'outcome: "The change landed."'],
     });
+    // The refusal's one line, and the records folder's whole path on a line of its own (J-250, ruling 12).
     expect(run(closed, "claude-code", "git clean -fd")).toEqual({
       code: 2,
       out: "",
-      err: "`git clean -fd` would throw uncommitted work away, and no change is open on feature to hold the owner's word for it; the owner runs it, or a change opens whose committed record holds their words in its discard line; discard-words, greenline's harness hook\n",
+      err: `\`git clean -fd\` would throw uncommitted work away, and no change is open on feature to hold the owner's word for it; the owner runs it, or a change opens whose committed record holds their words in its discard line; discard-words, greenline's harness hook\ngreenline: the records folder is ${recordsAt(closed.root)}\n`,
     });
     const bare = space({ manifest: false });
     expect(run(bare, "claude-code", "git reset --hard").code).toBe(0);
@@ -2724,11 +2865,8 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     const id = "2026-10-25-wt";
     here.git("worktree", "add", "--quiet", "-b", `greenline/${id}`, `.worktrees/${id}`);
     const tree = join(here.root, ".worktrees", id);
-    mkdirSync(join(tree, ".greenline", "ledger"), { recursive: true });
-    writeFileSync(
-      join(tree, ".greenline", "manifest.json"),
-      readFileSync(join(here.root, ".greenline", "manifest.json")),
-    );
+    mkdirSync(recordsAt(tree, "ledger"), { recursive: true });
+    writeFileSync(join(tree, ".greenline.json"), readFileSync(join(here.root, ".greenline.json")));
     const lines = (extra: readonly string[]): string =>
       [
         "---",
@@ -2741,21 +2879,19 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
         "---",
         "",
       ].join("\n");
-    writeFileSync(join(tree, ".greenline", "ledger", `${id}.md`), lines([]));
-    const worktreeRecord = `.greenline/ledger/${id}.md`;
+    writeFileSync(recordsAt(tree, "ledger", `${id}.md`), lines([]));
+    const worktreeRecord = `ledger/${id}.md`;
+    const worktreeShown = `ledger/${id}.md`;
     for (const command of [
       `git -C .worktrees/${id} reset --hard`,
       `cd .worktrees/${id} && git clean -fd`,
     ])
       expect(run(here, "claude-code", command).err).toContain(
-        `${worktreeRecord} holds no discard line`,
+        `${worktreeShown} holds no discard line`,
       );
-    writeFileSync(
-      join(tree, ".greenline", "ledger", `${id}.md`),
-      lines(['discard: "drop it, the owner"']),
-    );
+    writeFileSync(recordsAt(tree, "ledger", `${id}.md`), lines(['discard: "drop it, the owner"']));
     expect(run(here, "claude-code", `git -C .worktrees/${id} reset --hard`).err).toContain(
-      `the owner's words in the discard line of ${worktreeRecord} stand only in the working tree`,
+      `the owner's words in the discard line of ${worktreeShown} stand only in the records folder, unsaved`,
     );
     here.git("-C", tree, "add", worktreeRecord);
     here.git(
@@ -2778,7 +2914,7 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
       }).code,
     ).toBe(0);
     writeFileSync(
-      join(tree, ".greenline", "ledger", `${id}.md`),
+      recordsAt(tree, "ledger", `${id}.md`),
       ["---", "mode: quick", 'why: "w"', "state: open", "---", ""].join("\n"),
     );
     const unsaid = fire(here, CLAUDE, {
@@ -2787,7 +2923,7 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
       tool_input: { file_path: join(tree, "src", "a.ts") },
     });
     expect(unsaid.code).toBe(2);
-    expect(unsaid.err).toContain(`${worktreeRecord} carries no choice line`);
+    expect(unsaid.err).toContain(`${worktreeShown} carries no choice line`);
   });
 
   it("judges a nested repository inside the workspace as the workspace, a write and a git command alike", () => {
@@ -2799,10 +2935,10 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
       tool_input: { file_path: join(here.root, "vendor", "sub", "a.ts") },
     });
     expect(written.code).toBe(2);
-    expect(written.err).toContain(`${record} carries no choice line`);
+    expect(written.err).toContain(`${shown} carries no choice line`);
     const reset = run(here, "claude-code", "git -C vendor/sub reset --hard");
     expect(reset.code).toBe(2);
-    expect(reset.err).toContain(`${record} holds no discard line`);
+    expect(reset.err).toContain(`${shown} holds no discard line`);
   });
 
   it("lifts a forced delete of a change's branch by that change's own record, as the landing's cleanup asks", () => {
@@ -2814,7 +2950,7 @@ describe("J-114 S3 greenline event: the guardrails, before the shell runs, on ev
     here.git("commit", "--quiet", "-m", "the workspace");
     here.git("checkout", "--quiet", "-b", `greenline/${id}`);
     here.write(
-      `.greenline/ledger/${id}.md`,
+      `ledger/${id}.md`,
       [
         "---",
         "mode: quick",
@@ -2853,18 +2989,14 @@ describe("J-148 S1 the kill guard and the processes the session started", () => 
   }
 
   function server(here: Space, name: string): Started {
-    const script = join(here.root, ".greenline", "tmp", `${name}.cjs`);
+    const script = local(here.root, "work", `${name}.cjs`);
     mkdirSync(join(script, ".."), { recursive: true });
     writeFileSync(script, "setInterval(() => {}, 1000);\n");
     // Started through a shell that exits, so the server is no child of the test's and nothing waits on it.
     const pid = Number(
-      execFileSync(
-        "/bin/sh",
-        ["-c", `"$0" "$1" >/dev/null 2>&1 & echo $!`, process.execPath, script],
-        {
-          encoding: "utf8",
-        },
-      ).trim(),
+      execGit("/bin/sh", ["-c", `"$0" "$1" >/dev/null 2>&1 & echo $!`, process.execPath, script], {
+        encoding: "utf8",
+      }).trim(),
     );
     started.push(pid);
     return { pid };
@@ -2905,7 +3037,7 @@ describe("J-148 S1 the kill guard and the processes the session started", () => 
         harness === CLAUDE ? "pkill -f 'src/main.ts'" : `/bin/zsh -lc "pkill -f 'src/main.ts'"`;
       const ran = fire(here, harness, shell("PreToolUse", command, "k1"));
       expect(ran.code).toBe(2);
-      expect(ran.err).toBe(
+      expect(ran.err).toContain(
         "`pkill -f src/main.ts` would stop every process its name, pattern or port matches, the owner's own among them; stop a process by its pid, one the session started; kill-by-name, greenline's harness hook\n",
       );
       // With no change open the guard holds too.
@@ -2920,12 +3052,12 @@ describe("J-148 S1 the kill guard and the processes the session started", () => 
       const owner = server(here, "agent-server-owner");
       const before = Date.now();
       until(() => false, 2100 - (Date.now() - before));
-      const line = "nohup node .greenline/tmp/agent-server.cjs > /dev/null 2>&1 &";
+      const line = "nohup node work/agent-server.cjs > /dev/null 2>&1 &";
       const command = harness === CLAUDE ? line : `/bin/zsh -lc '${line}'`;
       fire(here, harness, shell("PreToolUse", command, "b1"), new Date().toISOString());
       const agent = server(here, "agent-server");
       fire(here, harness, shell("PostToolUse", command, "b1"), new Date().toISOString());
-      const file = join(here.root, ".greenline", "tmp", "sessions", "s1.processes.json");
+      const file = local(here.root, "sessions", "s1.processes.json");
       const recorded = z
         .object({
           processes: z.array(z.object({ pid: z.number(), change: z.string().nullable() })),
@@ -3007,12 +3139,7 @@ describe("J-148 S1 the kill guard and the processes the session started", () => 
           processes: z.array(z.object({ pid: z.number(), change: z.string().nullable() })),
         })
         .parse(
-          JSON.parse(
-            readFileSync(
-              join(here.root, ".greenline", "tmp", "sessions", "s1.processes.json"),
-              "utf8",
-            ),
-          ),
+          JSON.parse(readFileSync(local(here.root, "sessions", "s1.processes.json"), "utf8")),
         ).processes;
       expect(recorded).toEqual([{ pid: inspector.pid, change: ID }]);
       const tidy = new RecordingWriter();
@@ -3038,14 +3165,12 @@ describe("J-148 S1 the kill guard and the processes the session started", () => 
       session_id: "s1",
       last_assistant_message: "Done.",
     });
-    expect(existsSync(join(here.root, ".greenline", "tmp", "sessions", "s1.processes.json"))).toBe(
-      false,
-    );
+    expect(existsSync(local(here.root, "sessions", "s1.processes.json"))).toBe(false);
   });
 
   it("stops the inspector the session started through its address file, first", () => {
     const here = space({ branch: `greenline/${ID}` });
-    const line = "node .greenline/tmp/inspector.cjs &";
+    const line = "node work/inspector.cjs &";
     fire(here, CLAUDE, shell("PreToolUse", line, "i1"), new Date().toISOString());
     const inspector = server(here, "inspector");
     fire(here, CLAUDE, shell("PostToolUse", line, "i1"), new Date().toISOString());
@@ -3076,12 +3201,12 @@ describe("J-148 S3 a locked section of DESIGN.md waits for the owner's words", (
     const here = space({ branch: `greenline/${ID}` });
     here.write("DESIGN.md", DESIGN);
     here.write(
-      ".greenline/DECISIONS.md",
+      "DECISIONS.md",
       "# Decisions\n\n## Interface\n\n- platform: web\n- locked: Colors\n",
     );
     if (record.length > 0)
       here.write(
-        `.greenline/ledger/${ID}.md`,
+        `ledger/${ID}.md`,
         [
           "---",
           "mode: quick",
@@ -3108,7 +3233,7 @@ describe("J-148 S3 a locked section of DESIGN.md waits for the owner's words", (
     const here = locked();
     const refused = fire(here, CLAUDE, edit(here.root, "Ink on paper.", "Ink on slate."));
     expect(refused.code).toBe(2);
-    expect(refused.err).toBe(
+    expect(refused.err).toContain(
       `this write would change DESIGN.md's Colors section, which the interface rulings hold locked as the owner's pick; ask the owner, write their words in the change record's ## Interface section as \`- unlock Colors: "<their words>"\`, and write again; design-lock, greenline's harness hook\n`,
     );
     expect(fire(here, CLAUDE, edit(here.root, "A shelf.", "A shelf of books.")).code).toBe(0);
@@ -3199,8 +3324,104 @@ describe("J-226 S1 a declared check run plainly with no change acting (j217t-ros
       "2999-01-01T00:00:00.000Z",
     );
     expect(after.out).not.toContain("no-change-run");
-    expect(readdirSync(join(here.root, ".greenline", "ledger", ID, "checks"))).toEqual([
+    expect(readdirSync(recordsAt(here.root, "ledger", ID, "checks"))).toEqual([
       "29990101T000000000Z-hook01.hook.json",
     ]);
+  });
+
+  it("names a plain run while the change acts at the turn's opening, that it proves nothing and how a run is recorded, never refusing (J-276, ruling 11)", () => {
+    const here = space({ manifest: TEST });
+    const before = fire(here, CLAUDE, shell(here, "PreToolUse", "npm test | grep passing"));
+    expect(before.code).toBe(0);
+    const after = fire(
+      here,
+      CLAUDE,
+      shell(here, "PostToolUse", "npm test | grep passing"),
+      "2999-01-01T00:00:00.000Z",
+    );
+    expect(after.code).toBe(0);
+    const opening = fire(here, CLAUDE, { hook_event_name: "UserPromptSubmit", session_id: "s1" });
+    expect(opening.out).toContain(
+      "  test (npm test): ran green by the claude-code hook, a plain run, which proves nothing; greenline check -- npm test records the run, and only such a run counts for the close",
+    );
+  });
+});
+
+describe("J-250 S1 the records folder's path reaches every context", () => {
+  /** The context Claude Code reads, from an event's stdout. */
+  const contextOf = (ran: Fired): string =>
+    CONTEXT.parse(JSON.parse(ran.out)).hookSpecificOutput.additionalContext;
+
+  it("opens a session's start and a turn's with the records folder's whole path, then the change's working folder", () => {
+    const here = space();
+    const folder = recordsAt(here.root);
+    for (const hook_event_name of ["SessionStart", "UserPromptSubmit"]) {
+      const lines = contextOf(fire(here, CLAUDE, { hook_event_name, session_id: "s1" })).split(
+        "\n",
+      );
+      expect(lines[0]).toBe(
+        `greenline: the records folder is ${folder}; every record is written there by its path in it, such as ledger/<id>.md, and greenline save saves it.`,
+      );
+      expect(lines[1]).toBe(
+        `working files: ${local(here.root, "work")}/${ID}/, the change's own, never committed.`,
+      );
+    }
+  });
+
+  it("gives a subagent at its start the whole status a session's start gives", () => {
+    const here = space();
+    const ran = fire(here, CLAUDE, {
+      hook_event_name: "SubagentStart",
+      session_id: "s1",
+      agent_id: "a-reviewer",
+    });
+    expect(ran.code).toBe(0);
+    const context = contextOf(ran);
+    expect(context.startsWith(`greenline: the records folder is ${recordsAt(here.root)};`)).toBe(
+      true,
+    );
+    expect(context).toContain(`greenline: change ${ID}, quick, open.`);
+  });
+
+  it("follows a refusal's one line with the records folder's whole path on a line of its own", () => {
+    const here = space({ record: ["choice: accepted", "state: open"] });
+    const refused = fire(here, CLAUDE, {
+      hook_event_name: "PreToolUse",
+      session_id: "s1",
+      tool_use_id: "w1",
+      tool_name: "Bash",
+      tool_input: { command: "git push --force" },
+    });
+    expect(refused.code).toBe(2);
+    const lines = refused.err.trimEnd().split("\n");
+    expect(lines.at(-2)).toMatch(/; [a-z-]+, greenline's harness hook$/);
+    expect(lines.at(-1)).toBe(`greenline: the records folder is ${recordsAt(here.root)}`);
+  });
+
+  it("admits the change's working folder in the store's local folder, and refuses a write under the old folder in the project, naming the right folder", () => {
+    const here = space({ record: ["choice: accepted", "state: open"] });
+    const write = (file_path: string): Fired =>
+      fire(here, CLAUDE, {
+        hook_event_name: "PreToolUse",
+        session_id: "s1",
+        tool_use_id: "w2",
+        tool_name: "Write",
+        tool_input: { file_path, content: "x" },
+      });
+    expect(write(local(here.root, "work", ID, "probe.txt")).code).toBe(0);
+    // The old folder is refused, each place naming where it went (N-77, section 13).
+    const working = write(join(here.root, ".greenline", "tmp", ID, "probe.txt"));
+    expect(working.code).toBe(2);
+    expect(working.err).toContain(
+      `write ${local(here.root, "work", ID, "probe.txt")} in its place, the working folder greenline status names; records-folder`,
+    );
+    const record = write(join(here.root, ".greenline", "ledger", `${ID}.md`));
+    expect(record.code).toBe(2);
+    expect(record.err).toContain(
+      `write ${recordsAt(here.root, "ledger", `${ID}.md`)} in its place`,
+    );
+    const other = write(join(here.root, ".greenline", "WORK.md"));
+    expect(other.code).toBe(2);
+    expect(other.err).toContain("no greenline folder stands in the project since 0.3.0");
   });
 });

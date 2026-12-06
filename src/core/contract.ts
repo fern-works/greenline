@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { err, ok, type Result } from "../commons/result.ts";
 
 /**
@@ -74,6 +75,34 @@ export function checkContractVersion(
     };
   }
   return undefined;
+}
+
+/**
+ * Check a file's `format` number (J-248): the one number a 0.3 file carries
+ * in place of a schema version. A newer number names the upgrade, since a
+ * CLI older than the file declines to read it (N-77, section 6, statement 5).
+ * @param raw the parsed JSON
+ * @param kind what the file is, for the message
+ * @param expected the format this build reads
+ * @returns the issue, or undefined when the number is the expected one
+ */
+export function checkFormat(
+  raw: JsonValue,
+  kind: string,
+  expected: number,
+): InvalidField | undefined {
+  if (!isJsonObject(raw))
+    return { path: "format", message: `${kind} must be a JSON object with a format number` };
+  const format = raw["format"];
+  if (format === expected) return undefined;
+  const number = z.number().safeParse(format);
+  return {
+    path: "format",
+    message:
+      number.success && number.data > expected
+        ? `${kind} is format ${format}, newer than this greenline reads (${expected}); upgrade greenline`
+        : `${kind} is not format ${expected}; its format is '${String(format)}'`,
+  };
 }
 
 function formatPath(parts: readonly (string | number | symbol)[]): string {

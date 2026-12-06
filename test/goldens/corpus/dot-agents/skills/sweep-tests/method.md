@@ -174,7 +174,7 @@ The baselines, the identified survivors and kills, both reports, the table and
 the resulting checks stay with the sweep's change in its folder, and
 acceptance is judged against those measurements: an aggregate score alone
 cannot prove that each baseline mutant remains killed. The sweep is
-implementation work. Commit its result with the change's trailer for its
+implementation work. Commit its result with the change's trailer, none on a personal install, for its
 review step, like any build; no review runs only
 where the owner chose quick, and the close section names that limit.
 

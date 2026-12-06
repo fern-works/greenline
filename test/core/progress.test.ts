@@ -7,8 +7,8 @@
  * and the inspector's step strip takes its states from the same stations,
  * so the two never disagree.
  */
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseRecordForm, type RecordForm } from "../../src/core/change.ts";
 import { driftLine, mirrorText } from "../../src/core/mirror.ts";
@@ -51,7 +51,7 @@ function form(
     ...lines,
     "---",
     "",
-    ...sections.flatMap(([heading, text]) => [`## ${heading}`, "", text, ""]),
+    ...sections.flatMap(([heading, body]) => [`## ${heading}`, "", body, ""]),
   ].join("\n");
   const parsed = parseRecordForm(`${ID}.md`, text);
   if (parsed._tag === "err") throw new Error(JSON.stringify(parsed.error));
@@ -130,7 +130,7 @@ describe("J-144 S1 the progress line names every step of the change's line with 
         ["verify", ""],
         ["close", ""],
       ],
-      ["plan: 001-household", "ticket: T1"],
+      ["plan: 2026-10-01-household", "ticket: T1"],
     );
     expect(recordPart(ticket, true)).toBe("ticket");
     const stations = lineStations(definition(), ticket, "ticket");
@@ -350,10 +350,10 @@ describe("J-110 S3 and S4 the mirror's drift and surface lines", () => {
     expect(open[5]).toBe("  ground: branch greenline/2026-10-25-a; agent: claude-code/opus");
   });
 
-  it("J-114 S2 names the three homes the fence admits before the record is written", () => {
+  it("J-114 S2 names the homes the fence admits before the record is written, the records folder and the change's working folder (J-249, J-250)", () => {
     const text = mirrorText({ ...base, change: { id: "2026-10-25-a", record: undefined } });
     expect(text).toContain(
-      "no write outside .greenline/ledger/, .greenline/tmp/2026-10-25-a/ and .greenline/visuals/2026-10-25-a/",
+      "greenline: change 2026-10-25-a has no record yet: no write outside the records folder and the change's working folder",
     );
   });
 });

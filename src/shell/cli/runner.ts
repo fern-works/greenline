@@ -1,10 +1,11 @@
 import { parseArgs, type CliInvocation, type WorkspaceRequest } from "./args.ts";
 import { installationUnavailable, runCommand, runUnavailableInstallation } from "./commands.ts";
+import { usePracticePayload } from "../code-tree.ts";
 import type { CliEnvironment } from "./command-environment.ts";
 import { fail, type CommandOutcome } from "./command-outcome.ts";
 import { runConnectorsChange, runConnectorsReport } from "./connectors.ts";
 import type { ContractParseFailed } from "../../core/contract.ts";
-import { serveInspector } from "../inspect/serve.ts";
+import { exportPages, serveInspector } from "../inspect/serve.ts";
 import {
   EXIT_FAILURE,
   EXIT_OK,
@@ -38,7 +39,33 @@ function envelopeOf(command: string, outcome: CommandOutcome): Envelope {
     outcome.hooks === undefined ? tidied : { ...tidied, hooks: outcome.hooks };
   const discussed: Envelope =
     outcome.discussions === undefined ? hooked : { ...hooked, discussions: outcome.discussions };
-  return outcome.facts === undefined ? discussed : { ...discussed, facts: outcome.facts };
+  const facted: Envelope =
+    outcome.facts === undefined ? discussed : { ...discussed, facts: outcome.facts };
+  const stored: Envelope =
+    outcome.store === undefined ? facted : { ...facted, store: outcome.store };
+  const paired: Envelope = outcome.pair === undefined ? stored : { ...stored, pair: outcome.pair };
+  const recorded: Envelope =
+    outcome.recordsFolder === undefined
+      ? paired
+      : { ...paired, recordsFolder: outcome.recordsFolder };
+  const located: Envelope =
+    outcome.localFolder === undefined
+      ? recorded
+      : { ...recorded, localFolder: outcome.localFolder };
+  const tailed: Envelope =
+    outcome.idTail === undefined ? located : { ...located, idTail: outcome.idTail };
+  const personal: Envelope =
+    outcome.personal === undefined ? tailed : { ...tailed, personal: outcome.personal };
+  const twinned: Envelope =
+    outcome.twin === undefined
+      ? personal
+      : {
+          ...personal,
+          twin: outcome.twin,
+          twinHolder: outcome.twinHolder ?? null,
+          twinHeld: outcome.twinHeld ?? null,
+        };
+  return outcome.others === undefined ? twinned : { ...twinned, others: outcome.others };
 }
 
 /** Render one outcome as the request asked and return its exit code. */
@@ -67,6 +94,8 @@ export function runCli(
     | CliEnvironment
     | (Omit<CliEnvironment, "installation"> & { readonly installationError: ContractParseFailed }),
 ): number {
+  // The practice's files a tree leaves out are rendered from this command's payload (J-250, ruling 20).
+  if ("installation" in env) usePracticePayload(() => env.installation);
   const invocation: CliInvocation = parseArgs(argv, version);
   switch (invocation.kind) {
     case "help":
@@ -105,6 +134,9 @@ export function runCli(
         return EXIT_FAILURE;
       }
       if (invocation.request.command === "inspect") {
+        // The static export writes pages and serves nothing (J-256, ruling 9).
+        if (invocation.request.export !== undefined)
+          return exportPages(invocation.request.export, writer, env);
         return serveInspector(
           invocation.request.port,
           writer,

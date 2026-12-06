@@ -4,4 +4,4 @@ This page holds where deep-modules's work lands in the workspace and the command
 
 ## Where its work lands
 
-A design agent of DESIGN-IT-TWICE.md gets the one brief every fresh agent gets, which the ledger guide states (`.greenline/ledger/README.md`, "The brief and the relay note"), and writes its design as its report, `.greenline/ledger/<id>/<step>-<n>.md`, named for the step the design serves.
+A design agent of DESIGN-IT-TWICE.md gets the one brief every fresh agent gets, which the ledger guide states (`LEDGER.md` beside the skills, "The brief and the relay note"), and writes its design as its report, `ledger/<id>/<step>-<n>.md`, named for the step the design serves.

@@ -6,10 +6,13 @@ import { recordFacts } from "../../src/core/git-hooks.ts";
 import { parseManifest, serializeManifest } from "../../src/core/manifest.ts";
 import { parseModes, type ModesDefinition } from "../../src/core/modes.ts";
 import {
+  parsePathEntry,
   parsePaths,
   parseSurvey,
-  serializeHomeFile,
-  withMeasuredRows,
+  parseSurveyRow,
+  pathEntryText,
+  surveyRowPath,
+  surveyRowText,
 } from "../../src/core/interface-home.ts";
 
 /**
@@ -38,15 +41,14 @@ const BLOCK = {
 
 describe("J-123 S1 the manifest's interface block", () => {
   it("round-trips the block after the hooks, and refuses a root that leaves the repository or a platform off the list", () => {
-    const text = JSON.stringify({ schemaVersion: 6, targets: ["codex"], interface: BLOCK });
+    const text = JSON.stringify({ format: 1, targets: ["codex"], interface: BLOCK });
     const parsed = parseManifest(text, "m");
     if (parsed._tag === "err") throw parsed.error;
     const written = serializeManifest(parsed.value);
     expect(Object.keys(JSON.parse(written))).toEqual([
-      "schemaVersion",
+      "format",
       "targets",
       "skills",
-      "proceed",
       "trials",
       "checks",
       "hooks",
@@ -61,7 +63,7 @@ describe("J-123 S1 the manifest's interface block", () => {
     ] as const) {
       const refused = parseManifest(
         JSON.stringify({
-          schemaVersion: 6,
+          format: 1,
           targets: ["codex"],
           interface: { ...BLOCK, [field]: value },
         }),
@@ -87,8 +89,7 @@ describe("J-123 S1 the record's interface field", () => {
     expect(refused._tag === "err" && refused.error.issues).toEqual([
       {
         path: "interface",
-        message:
-          'the interface line is no, or "yes, <register>" with site or app (.greenline/ledger/README.md)',
+        message: 'the interface line is no, or "yes, <register>" with site or app (LEDGER.md)',
       },
     ]);
   });
@@ -179,28 +180,18 @@ describe("J-123 S1 the interface ledger home", () => {
         },
       ],
     } as const;
-    const parsed = parseSurvey(serializeHomeFile(sheet));
-    expect(parsed).toEqual({ _tag: "ok", value: sheet });
-    const again = withMeasuredRows(
-      parsed._tag === "ok" ? parsed.value : undefined,
-      sheet.generatedBy,
-      [
-        {
-          fact: "colours",
-          value: "12 distinct colours",
-          source: {
-            kind: "measured",
-            command: "greenline check interface --survey",
-            commit: "def5678",
-          },
-        },
-      ],
-    );
-    expect(again.rows.map((row) => row.value)).toEqual([
-      "12 distinct colours",
-      "three faces",
-      "app at src",
+    // One file for each row, under its source's kind, so a measure written again replaces its own row of a fact alone (J-253, ruling 13).
+    expect(sheet.rows.map((row) => surveyRowPath(row))).toEqual([
+      "ledger/interface/survey/measured/colours.json",
+      "ledger/interface/survey/read/type.json",
+      "ledger/interface/survey/confirmed/register.json",
     ]);
+    for (const row of sheet.rows)
+      expect(parseSurveyRow(surveyRowText(sheet.generatedBy, row), "r")).toEqual({
+        _tag: "ok",
+        value: { generatedBy: sheet.generatedBy, value: row },
+      });
+    expect(parseSurvey(JSON.stringify(sheet))).toEqual({ _tag: "ok", value: sheet });
     expect(
       parseSurvey(
         JSON.stringify({
@@ -229,7 +220,12 @@ describe("J-123 S1 the interface ledger home", () => {
         },
       ],
     } as const;
-    expect(parsePaths(serializeHomeFile(index))).toEqual({ _tag: "ok", value: index });
+    expect(parsePaths(JSON.stringify(index))).toEqual({ _tag: "ok", value: index });
+    const [entry] = index.paths;
+    expect(parsePathEntry(pathEntryText(index.generatedBy, entry), "p")).toEqual({
+      _tag: "ok",
+      value: { generatedBy: index.generatedBy, value: entry },
+    });
     expect(
       parsePaths(JSON.stringify({ generatedBy: "x", paths: [{ address: "pricing" }] }))._tag,
     ).toBe("err");

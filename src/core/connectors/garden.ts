@@ -86,9 +86,22 @@ function hasControl(input: string): boolean {
 
 /** The executable an entry may name: `garden` itself, or an absolute path; undefined otherwise. */
 function gardenExecutable(input: string): string | undefined {
-  if (hasControl(input)) return undefined;
-  return input === GARDEN_COMMAND || ABSOLUTE.test(input) ? input : undefined;
+  return isGardenExecutable(input) ? input : undefined;
 }
+
+/**
+ * Whether a person's settings may name this garden executable (J-248, ruling
+ * 13): `garden` itself, or an absolute path, with no control character.
+ * @param input the executable named
+ * @returns true when it may
+ */
+export function isGardenExecutable(input: string): boolean {
+  if (hasControl(input)) return false;
+  return input === GARDEN_COMMAND || ABSOLUTE.test(input);
+}
+
+/** What the rule on a garden executable says, for a refusal. */
+export const GARDEN_EXECUTABLE_RULE: string = EXECUTABLE_RULE;
 
 /**
  * The endpoint garden accepts: HTTPS, or HTTP on a loopback address, which
@@ -101,8 +114,12 @@ function gardenEndpoint(input: string): string | undefined {
   return host === "[::1]" || /^127(?:\.[0-9]{1,3}){3}$/u.test(host) ? endpoint : undefined;
 }
 
-/** The manifest entry's grammar; an unknown field, a credential among them, is refused. */
-export const gardenConfigurationSchema: z.ZodType<GardenConfiguration> = z
+/**
+ * Garden's entry as the project's settings hold it: the endpoint alone, since
+ * the executable's path is the person's (J-248, ruling 13). An unknown field,
+ * a credential or the executable among them, is refused.
+ */
+export const gardenEntrySchema: z.ZodType<GardenEntry> = z
   .object({
     endpoint: z.string().transform((value, context) => {
       const endpoint = gardenEndpoint(value);
@@ -110,11 +127,13 @@ export const gardenConfigurationSchema: z.ZodType<GardenConfiguration> = z
       context.addIssue({ code: "custom", message: `use ${ENDPOINT_RULE}` });
       return z.NEVER;
     }),
-    executable: z
-      .string()
-      .refine((value) => gardenExecutable(value) === value, `use ${EXECUTABLE_RULE}`),
   })
   .strict();
+
+/** Garden's entry in the project's settings: the endpoint it is called with. */
+export interface GardenEntry {
+  readonly endpoint: string;
+}
 
 /** A refused enabling input, located at the flag that carried it. */
 export class GardenConfigurationRefused extends Error {

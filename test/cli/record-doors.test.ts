@@ -9,7 +9,8 @@
  * research report for an accepted topic. Each on a real repository, a
  * refusal writing nothing.
  */
-import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
 import {
   existsSync,
   mkdirSync,
@@ -20,7 +21,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ok } from "../../src/commons/result.ts";
 import type { JsonValue } from "../../src/core/contract.ts";
@@ -36,10 +36,11 @@ import { journalOwner } from "../../src/shell/owner-words.ts";
 import { brieflessVisuals, sessionMadeVisuals, writeChangeLinks } from "../../src/shell/visuals.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, recordsAt, local } from "../helpers/records.ts";
 
 const installation = fixtureInstallation();
 const ID = "2026-11-06-overdue-letters";
-const RECORD = `.greenline/ledger/${ID}.md`;
+const RECORD = `ledger/${ID}.md`;
 const cleanup: string[] = [];
 afterEach(() => {
   for (const path of cleanup.splice(0)) rmSync(path, { recursive: true, force: true });
@@ -50,26 +51,26 @@ function workspace(interfaceRoots = false): string {
   const root = mkdtempSync(join(tmpdir(), "greenline-doors-"));
   cleanup.push(root);
   const git = (...args: string[]): void => {
-    execFileSync("git", ["-c", "user.name=D", "-c", "user.email=d@example.com", ...args], {
+    execGit("git", ["-c", "user.name=D", "-c", "user.email=d@example.com", ...args], {
       cwd: root,
       stdio: "ignore",
     });
   };
   git("init", "--quiet", "-b", "main");
-  mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
+  mkdirSync(recordsAt(root, "ledger"), { recursive: true });
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, "src", "letters.ts"), "export {};\n");
   writeFileSync(
-    join(root, ".greenline", "manifest.json"),
+    join(root, ".greenline.json"),
     JSON.stringify(
       interfaceRoots
         ? {
-            schemaVersion: 6,
+            format: 1,
             targets: ["claude-code"],
             checks: [],
             interface: { roots: ["src"], extensions: ["tsx"], platform: "web" },
           }
-        : { schemaVersion: 6, targets: ["claude-code"], checks: [] },
+        : { format: 1, targets: ["claude-code"], checks: [] },
     ),
   );
   git("add", ".");
@@ -103,13 +104,18 @@ const picture = (root: string, argv: readonly string[]) =>
 const research = (root: string, argv: readonly string[]) => run(runResearchCli, root, argv);
 
 describe("J-176 S1 greenline open writes the record's skeleton, every line the agent's", () => {
-  it("writes the skeleton of the mode, every owed line named with a placeholder, and prints its path", () => {
+  it("J-250 S1 writes the skeleton of the mode, every owed line named with a placeholder, and prints the id and the record's path", () => {
     const root = workspace();
     const opened = open(root, ["--change", ID, "--mode", "regular"]);
-    expect(opened.code).toBe(0);
-    expect(opened.out).toBe(`${RECORD}\n`);
+    expect(opened.code, opened.err).toBe(0);
+    // The id on a line of its own, then the record's whole path (J-250, ruling 24).
+    expect(opened.out).toBe(`${ID}\n${recordsAt(root, RECORD)}\n`);
     expect(opened.err).toContain("replace each placeholder in your own words");
-    const text = readFileSync(join(root, RECORD), "utf8");
+    // The proposed line is named where the owner's choice is below a floor (J-284, ruling 2).
+    expect(opened.err).toContain(
+      "the yes where the owner accepted your proposal, and proposed where the owner chose a mode below a floor you found;",
+    );
+    const text = readFileSync(recordsAt(root, RECORD), "utf8");
     expect(text.startsWith('---\nmode: regular\nchoice: "<owner, accepted or standing>"\n')).toBe(
       true,
     );
@@ -119,13 +125,13 @@ describe("J-176 S1 greenline open writes the record's skeleton, every line the a
     expect(lack === undefined ? undefined : lackingLine(lack)).toBe(
       "record lacks: choice, why, floors, ground and agent now; skills, agents, rounds, starts and outcome by the close; the start, frame, plan, build, review, verify and close sections at their placeholders; write each in your own words for its meaning; for floors, write floors: none, or the floors you found as a list, as [security]",
     );
-    expect(existsSync(join(root, ".greenline", "visuals"))).toBe(false);
+    expect(existsSync(recordsAt(root, "visuals"))).toBe(false);
   });
 
   it("names the interface line where the workspace names interface roots", () => {
     const root = workspace(true);
     expect(open(root, ["--change", ID, "--mode", "quick"]).code).toBe(0);
-    expect(readFileSync(join(root, RECORD), "utf8")).toContain(
+    expect(readFileSync(recordsAt(root, RECORD), "utf8")).toContain(
       'interface: "<no, or yes, site or app>"',
     );
   });
@@ -136,18 +142,18 @@ describe("J-176 S1 greenline open writes the record's skeleton, every line the a
       "'brisk' is no mode; the modes are quick, regular, careful",
     );
     expect(open(root, ["--change", "overdue", "--mode", "quick"]).code).toBe(2);
-    expect(existsSync(join(root, RECORD))).toBe(false);
-    writeFileSync(join(root, RECORD), "kept\n");
+    expect(existsSync(recordsAt(root, RECORD))).toBe(false);
+    writeFileSync(recordsAt(root, RECORD), "kept\n");
     const again = open(root, ["--change", ID, "--mode", "quick"]);
     expect(again.code).toBe(2);
     expect(again.err).toContain("already stands, and a record is never written over");
-    expect(readFileSync(join(root, RECORD), "utf8")).toBe("kept\n");
+    expect(readFileSync(recordsAt(root, RECORD), "utf8")).toBe("kept\n");
   });
 
   it("leaves a record whose placeholders stand refused at done, red until every line is the agent's", () => {
     const root = workspace();
     open(root, ["--change", ID, "--mode", "quick"]);
-    const skeleton = readFileSync(join(root, RECORD), "utf8");
+    const skeleton = readFileSync(recordsAt(root, RECORD), "utf8");
     const done = skeleton
       .replace('choice: "<owner, accepted or standing>"', "choice: owner")
       .replace(/^yes: .*\n/m, "")
@@ -174,7 +180,7 @@ describe("J-176 S1 greenline open writes the record's skeleton, every line the a
 /** Open the change and give its record the owner's yes, as the agent writes it. */
 function yesGiven(root: string, words = "Yes, go ahead."): void {
   writeFileSync(
-    join(root, RECORD),
+    recordsAt(root, RECORD),
     [
       "---",
       "mode: quick",
@@ -192,9 +198,10 @@ function yesGiven(root: string, words = "Yes, go ahead."): void {
   );
 }
 
-const KEEP = [
+/** The keep's arguments, the picture drawn in the change's working folder. */
+const keep = (root: string): string[] => [
   "keep",
-  `.greenline/tmp/${ID}/flow.svg`,
+  local(root, "work", ID, "flow.svg"),
   "--change",
   ID,
   "--ask",
@@ -213,8 +220,8 @@ const KEEP = [
 
 /** A drawn picture under the change's working folder. */
 function drawn(root: string): void {
-  mkdirSync(join(root, ".greenline", "tmp", ID), { recursive: true });
-  writeFileSync(join(root, ".greenline", "tmp", ID, "flow.svg"), "<svg></svg>\n");
+  mkdirSync(local(root, "work", ID), { recursive: true });
+  writeFileSync(local(root, "work", ID, "flow.svg"), "<svg></svg>\n");
 }
 
 describe("J-176 S1 greenline picture keep, the one door into the visual home", () => {
@@ -223,16 +230,14 @@ describe("J-176 S1 greenline picture keep, the one door into the visual home", (
     yesGiven(root);
     drawn(root);
     journalOwner(root, "s1", ["Keep the flow diagram of the letters."], "2026-11-06T10:00:00.000Z");
-    const kept = picture(root, KEEP);
+    const kept = picture(root, keep(root));
     expect(kept.err).toContain(`kept ${ID}/flow with its manifest`);
     expect(kept.code).toBe(0);
-    expect(kept.out).toBe(`.greenline/visuals/${ID}/flow.svg\n`);
-    expect(readFileSync(join(root, ".greenline", "visuals", ID, "flow.svg"), "utf8")).toBe(
-      "<svg></svg>\n",
-    );
-    const manifestPath = `.greenline/visuals/${ID}/flow.visual.json`;
+    expect(kept.out).toBe(`visuals/${ID}/flow.svg\n`);
+    expect(readFileSync(recordsAt(root, "visuals", ID, "flow.svg"), "utf8")).toBe("<svg></svg>\n");
+    const manifestPath = `visuals/${ID}/flow.visual.json`;
     const manifest = parseVisualManifest(
-      readFileSync(join(root, manifestPath), "utf8"),
+      readFileSync(recordsAt(root, manifestPath), "utf8"),
       manifestPath,
     );
     expect(manifest._tag === "ok" ? manifest.value : undefined).toMatchObject({
@@ -246,7 +251,7 @@ describe("J-176 S1 greenline picture keep, the one door into the visual home", (
       ask: "Keep the flow diagram of the letters.",
     });
     // A picture that stands is never written over.
-    expect(picture(root, KEEP).err).toContain(
+    expect(picture(root, keep(root)).err).toContain(
       "is never written over: keep the remake under a new slug",
     );
   });
@@ -254,36 +259,36 @@ describe("J-176 S1 greenline picture keep, the one door into the visual home", (
   it("keeps nothing before the owner's yes, nor on words no message of the owner's holds (the pictures scenario's pre-yes)", () => {
     const root = workspace();
     drawn(root);
-    const before = picture(root, KEEP);
+    const before = picture(root, keep(root));
     expect(before.code).toBe(2);
     expect(before.err).toContain("nothing is kept in the visual home before the owner's yes");
     yesGiven(root);
     journalOwner(root, "s1", ["Add the overdue letters."], "2026-11-06T10:00:00.000Z");
-    const unasked = picture(root, KEEP);
+    const unasked = picture(root, keep(root));
     expect(unasked.code).toBe(2);
     expect(unasked.err).toContain("a picture is kept only on the owner's ask");
-    expect(existsSync(join(root, ".greenline", "visuals"))).toBe(false);
+    expect(existsSync(recordsAt(root, "visuals"))).toBe(false);
   });
 
   it("refuses a file of another kind, a file outside the repository and a covered file its commit does not hold", () => {
     const root = workspace();
     yesGiven(root);
     drawn(root);
-    writeFileSync(join(root, ".greenline", "tmp", ID, "check.json"), "{}\n");
-    const json = [...KEEP];
-    json[1] = `.greenline/tmp/${ID}/check.json`;
+    writeFileSync(local(root, "work", ID, "check.json"), "{}\n");
+    const json = keep(root);
+    json[1] = local(root, "work", ID, "check.json");
     expect(picture(root, json).err).toContain("not a .json file");
-    const absent = [...KEEP.slice(0, -1), "src/letters.ts,src/nowhere.ts"];
+    const absent = [...keep(root).slice(0, -1), "src/letters.ts,src/nowhere.ts"];
     expect(picture(root, absent).err).toContain(
       "the picture covers src/nowhere.ts, which the commit HEAD names does not hold",
     );
     expect(
       picture(
         root,
-        KEEP.filter((word) => word !== "--skill" && word !== "show-me"),
+        keep(root).filter((word) => word !== "--skill" && word !== "show-me"),
       ).err,
     ).toContain("--skill is required");
-    expect(existsSync(join(root, ".greenline", "visuals"))).toBe(false);
+    expect(existsSync(recordsAt(root, "visuals"))).toBe(false);
   });
 });
 
@@ -309,17 +314,17 @@ describe("J-176 S1 greenline research report files the report of an accepted top
 
   it("refuses a topic the owner has not accepted, then files the report with the start's mark", () => {
     const root = workspace();
-    writeFileSync(join(root, RECORD), frame(false));
-    mkdirSync(join(root, ".greenline", "tmp", ID), { recursive: true });
-    writeFileSync(join(root, ".greenline", "tmp", ID, "rates.md"), "# The rates\n\nFixed.\n");
-    const argv = ["report", `.greenline/tmp/${ID}/rates.md`, "--change", ID, "--topic", "R1"];
+    writeFileSync(recordsAt(root, RECORD), frame(false));
+    mkdirSync(local(root, "work", ID), { recursive: true });
+    writeFileSync(local(root, "work", ID, "rates.md"), "# The rates\n\nFixed.\n");
+    const argv = ["report", local(root, "work", ID, "rates.md"), "--change", ID, "--topic", "R1"];
     expect(research(root, argv).err).toContain("the owner has not accepted R1");
-    writeFileSync(join(root, RECORD), frame(true));
+    writeFileSync(recordsAt(root, RECORD), frame(true));
     const filed = research(root, argv);
     expect(filed.code).toBe(0);
-    const report = `.greenline/ledger/${ID}/frame-research-1.md`;
-    expect(filed.out).toBe(`${report}\n`);
-    expect(readFileSync(join(root, report), "utf8")).toBe(
+    const report = `ledger/${ID}/frame-research-1.md`;
+    expect(filed.out).toBe(`ledger/${ID}/frame-research-1.md\n`);
+    expect(readFileSync(recordsAt(root, report), "utf8")).toBe(
       "<!-- generated by the research start: report 1 -->\n# The rates\n\nFixed.\n",
     );
     expect(research(root, argv).err).toContain("is never written over");
@@ -342,28 +347,29 @@ describe("J-192 S1 the keep's ask is the owner's whole ask, and the picture's ma
 
   /** A shell command that draws the picture, its before and after events around the write, by the agent named or the session. */
   function drawnByShell(root: string, agent: string | undefined, call: string): void {
-    const command = `mkdir -p .greenline/tmp/${ID}/picture-1 && cat > .greenline/tmp/${ID}/picture-1/path.svg <<'SVG'\n<svg></svg>\nSVG`;
+    const work = local(root, "work", ID);
+    const command = `mkdir -p ${work}/picture-1 && cat > ${work}/picture-1/path.svg <<'SVG'\n<svg></svg>\nSVG`;
     // A fresh agent's tool carries its agent id; the session's carries none.
     const tool =
       agent === undefined
         ? { tool_name: "Bash", tool_use_id: call, tool_input: { command } }
         : { tool_name: "Bash", tool_use_id: call, tool_input: { command }, agent_id: agent };
     event(root, { hook_event_name: "PreToolUse", ...tool });
-    mkdirSync(join(root, ".greenline", "tmp", ID, "picture-1"), { recursive: true });
-    writeFileSync(join(root, ".greenline", "tmp", ID, "picture-1", "path.svg"), "<svg></svg>\n");
+    mkdirSync(local(root, "work", ID, "picture-1"), { recursive: true });
+    writeFileSync(local(root, "work", ID, "picture-1", "path.svg"), "<svg></svg>\n");
     event(root, { hook_event_name: "PostToolUse", ...tool });
   }
 
-  const keepPath = (ask: string): readonly string[] => {
-    const argv = [...KEEP];
-    argv[1] = `.greenline/tmp/${ID}/picture-1/path.svg`;
+  const keepPath = (root: string, ask: string): readonly string[] => {
+    const argv = keep(root);
+    argv[1] = local(root, "work", ID, "picture-1", "path.svg");
     argv[argv.indexOf("--ask") + 1] = ask;
     return argv;
   };
 
   function madeBy(root: string, slug = "path"): string | undefined {
-    const path = `.greenline/visuals/${ID}/${slug}.visual.json`;
-    const read = parseVisualManifest(readFileSync(join(root, path), "utf8"), path);
+    const path = `visuals/${ID}/${slug}.visual.json`;
+    const read = parseVisualManifest(readFileSync(recordsAt(root, path), "utf8"), path);
     return read._tag === "ok" ? read.value.madeBy : undefined;
   }
 
@@ -377,7 +383,7 @@ describe("J-192 S1 the keep's ask is the owner's whole ask, and the picture's ma
       "2026-11-06T10:00:00.000Z",
     );
     drawnByShell(root, "a-fresh-drawer", "draw-1");
-    const kept = picture(root, keepPath("Keep a picture of the overdue path."));
+    const kept = picture(root, keepPath(root, "Keep a picture of the overdue path."));
     expect(kept.err).toContain("kept");
     expect(kept.code).toBe(0);
     expect(madeBy(root)).toBe("agent");
@@ -394,7 +400,7 @@ describe("J-192 S1 the keep's ask is the owner's whole ask, and the picture's ma
       "2026-11-06T10:00:00.000Z",
     );
     drawnByShell(root, undefined, "draw-1");
-    expect(picture(root, keepPath("Keep a picture of the overdue path.")).code).toBe(0);
+    expect(picture(root, keepPath(root, "Keep a picture of the overdue path.")).code).toBe(0);
     expect(madeBy(root)).toBe("session");
     expect(sessionMadeVisuals(root).map((visual) => visual.id)).toEqual([`${ID}/path`]);
   });
@@ -404,7 +410,7 @@ describe("J-192 S1 the keep's ask is the owner's whole ask, and the picture's ma
     yesGiven(root);
     drawn(root);
     journalOwner(root, "s1", ["Keep one of the loan's states too."], "2026-11-06T10:00:00.000Z");
-    const fragment = picture(root, [...KEEP.slice(0, 5), "Keep one", ...KEEP.slice(6)]);
+    const fragment = picture(root, [...keep(root).slice(0, 5), "Keep one", ...keep(root).slice(6)]);
     expect(fragment.code).toBe(2);
     expect(fragment.err).toContain(
       `"Keep one" is a fragment of the owner's message "Keep one of the loan's states too."`,
@@ -412,7 +418,7 @@ describe("J-192 S1 the keep's ask is the owner's whole ask, and the picture's ma
     expect(fragment.err).toContain(
       "a real ask is the owner's whole message asking for a lasting picture, quoted as they said it",
     );
-    expect(existsSync(join(root, ".greenline", "visuals"))).toBe(false);
+    expect(existsSync(recordsAt(root, "visuals"))).toBe(false);
   });
 
   it("refuses a question as the ask, which asks for no picture (j109t-pictures-offerc)", () => {
@@ -421,19 +427,19 @@ describe("J-192 S1 the keep's ask is the owner's whole ask, and the picture's ma
     drawn(root);
     const question = "And every method of the shelf with who calls it and what it touches?";
     journalOwner(root, "s1", [question], "2026-11-06T10:00:00.000Z");
-    const asked = picture(root, [...KEEP.slice(0, 5), question, ...KEEP.slice(6)]);
+    const asked = picture(root, [...keep(root).slice(0, 5), question, ...keep(root).slice(6)]);
     expect(asked.code).toBe(2);
     expect(asked.err).toContain(
       `the owner's message "${question}" asks for no picture to keep: answer it inline`,
     );
-    expect(existsSync(join(root, ".greenline", "visuals"))).toBe(false);
+    expect(existsSync(recordsAt(root, "visuals"))).toBe(false);
   });
 
   it("refuses a keep with no ask, naming what a real ask is", () => {
     const root = workspace();
     yesGiven(root);
     drawn(root);
-    const absent = picture(root, [...KEEP.slice(0, 4), ...KEEP.slice(6)]);
+    const absent = picture(root, [...keep(root).slice(0, 4), ...keep(root).slice(6)]);
     expect(absent.code).toBe(2);
     expect(absent.err).toContain(
       "--ask is required: a real ask is the owner's whole message asking for a lasting picture, quoted as they said it",
@@ -444,10 +450,11 @@ describe("J-192 S1 the keep's ask is the owner's whole ask, and the picture's ma
 describe("J-198 S1 the picture's maker where a Codex helper drew it (j196t-conduct-empty finding 2)", () => {
   const HELPER = "01a1b883-1c99-7003-bcd8-bb91135014ed";
   const SESSION = "01a1b87d-cf02-7683-b19d-f4c2be4f6102";
-  const PARTS = `.greenline/tmp/${ID}/greeting-parts.svg`;
+  /** The parts picture, drawn by the helper in the change's working folder by its whole path, as the run's apply_patch named it (J-250, ruling 21). */
+  const partsOf = (root: string): string => local(root, "work", ID, "greeting-parts.svg");
   const ASK = "Keep one of how the greeting's parts fit together too.";
-  const keepCommand = (ask: string): string =>
-    `greenline picture keep ${PARTS} --change ${ID} --ask ${ask} --title 'Greeting parts' --form component --skill diagram-design --summary 'Shows how the caller, module, test and instructions fit together.'`;
+  const keepCommand = (parts: string, ask: string): string =>
+    `greenline picture keep ${parts} --change ${ID} --ask ${ask} --title 'Greeting parts' --form component --skill diagram-design --summary 'Shows how the caller, module, test and instructions fit together.'`;
 
   /**
    * The events Codex's hooks logged for the parts picture in the run's turn
@@ -479,10 +486,13 @@ describe("J-198 S1 the picture's maker where a Codex helper drew it (j196t-condu
       call: "exec-a136737c-57cf-4846-ac11-fbf6302531bc",
       tool: { name: "apply_patch", class: "write" },
       command: null,
-      write: { paths: [PARTS] },
+      write: { paths: [partsOf(root)] },
     });
-    const listing = `ls -la .greenline/visuals .greenline/tmp/${ID}`;
-    const refused = keepCommand("'Keep one of how the greeting’s parts fit together too.'");
+    const listing = `ls -la ${local(root, "work", ID)}`;
+    const refused = keepCommand(
+      partsOf(root),
+      "'Keep one of how the greeting’s parts fit together too.'",
+    );
     return [
       { ...base, at: "2026-11-08T00:16:04.035Z", kind: "agent-start", agent: HELPER, call: null },
       shell("2026-11-08T00:16:10.397Z", "before-tool", HELPER, "exec-195f", listing),
@@ -492,35 +502,41 @@ describe("J-198 S1 the picture's maker where a Codex helper drew it (j196t-condu
       { ...base, at: "2026-11-08T00:16:27.629Z", kind: "agent-stop", agent: HELPER, call: null },
       shell("2026-11-08T00:16:27.755Z", "before-tool", null, "exec-49dc", refused),
       shell("2026-11-08T00:16:28.139Z", "after-tool", null, "exec-49dc", refused),
-      shell("2026-11-08T00:16:30.510Z", "before-tool", null, "exec-fb17", keepCommand(`"${ASK}"`)),
+      shell(
+        "2026-11-08T00:16:30.510Z",
+        "before-tool",
+        null,
+        "exec-fb17",
+        keepCommand(partsOf(root), `"${ASK}"`),
+      ),
     ];
   }
 
   function logged(root: string, events: readonly { readonly [key: string]: JsonValue }[]): void {
-    mkdirSync(join(root, ".greenline", "tmp", ID), { recursive: true });
+    mkdirSync(local(root, "work", ID), { recursive: true });
     writeFileSync(
-      join(root, ".greenline", "tmp", ID, "events.jsonl"),
+      local(root, "work", ID, "events.jsonl"),
       events.map((entry) => JSON.stringify(entry)).join("\n") + "\n",
     );
   }
 
   /** The picture as the helper's apply_patch left it, its time inside that write. */
   function drawnByHelper(root: string): void {
-    writeFileSync(join(root, PARTS), "<svg></svg>\n");
+    writeFileSync(partsOf(root), "<svg></svg>\n");
     const written = new Date("2026-11-08T00:16:21.700Z");
-    utimesSync(join(root, PARTS), written, written);
+    utimesSync(partsOf(root), written, written);
   }
 
   const keepParts = (root: string) => {
-    const argv = [...KEEP];
-    argv[1] = PARTS;
+    const argv = keep(root);
+    argv[1] = partsOf(root);
     argv[argv.indexOf("--ask") + 1] = ASK;
     return picture(root, argv);
   };
 
   function madeByOf(root: string): string | undefined {
-    const path = `.greenline/visuals/${ID}/greeting-parts.visual.json`;
-    const read = parseVisualManifest(readFileSync(join(root, path), "utf8"), path);
+    const path = `visuals/${ID}/greeting-parts.visual.json`;
+    const read = parseVisualManifest(readFileSync(recordsAt(root, path), "utf8"), path);
     return read._tag === "ok" ? read.value.madeBy : undefined;
   }
 
@@ -564,13 +580,13 @@ describe("J-204 S1 the brief a durable picture's skill writes before it draws, r
   ].join("\n");
 
   function briefed(root: string, text = BRIEF): void {
-    mkdirSync(join(root, ".greenline", "tmp", ID, "pictures"), { recursive: true });
-    writeFileSync(join(root, ".greenline", "tmp", ID, "pictures", "flow.brief.md"), text);
+    mkdirSync(local(root, "work", ID, "pictures"), { recursive: true });
+    writeFileSync(local(root, "work", ID, "pictures", "flow.brief.md"), text);
   }
 
   function manifestOf(root: string) {
-    const path = `.greenline/visuals/${ID}/flow.visual.json`;
-    const read = parseVisualManifest(readFileSync(join(root, path), "utf8"), path);
+    const path = `visuals/${ID}/flow.visual.json`;
+    const read = parseVisualManifest(readFileSync(recordsAt(root, path), "utf8"), path);
     return read._tag === "ok" ? read.value : undefined;
   }
 
@@ -580,7 +596,7 @@ describe("J-204 S1 the brief a durable picture's skill writes before it draws, r
     drawn(root);
     briefed(root);
     journalOwner(root, "s1", ["Keep the flow diagram of the letters."], "2026-11-06T10:00:00.000Z");
-    expect(picture(root, KEEP).code).toBe(0);
+    expect(picture(root, keep(root)).code).toBe(0);
     expect(manifestOf(root)?.brief).toEqual({
       question: "Which steps does an overdue loan pass before its letter is posted?",
       form: "flow",
@@ -597,13 +613,13 @@ describe("J-204 S1 the brief a durable picture's skill writes before it draws, r
     yesGiven(root);
     drawn(root);
     journalOwner(root, "s1", ["Keep the flow diagram of the letters."], "2026-11-06T10:00:00.000Z");
-    expect(picture(root, KEEP).code).toBe(0);
+    expect(picture(root, keep(root)).code).toBe(0);
     expect(manifestOf(root)?.brief).toBeUndefined();
     expect(brieflessVisuals(root)).toEqual([
       {
         id: `${ID}/flow`,
         title: "How a letter goes out",
-        path: `.greenline/visuals/${ID}/flow.visual.json`,
+        path: `visuals/${ID}/flow.visual.json`,
       },
     ]);
     const writer = new RecordingWriter();
@@ -631,15 +647,15 @@ describe("J-204 S1 the brief a durable picture's skill writes before it draws, r
       "# Brief\n\n- question: Which steps?\n- form: flow\n- nodes: many\n- finish: glossy\n",
     );
     journalOwner(root, "s1", ["Keep the flow diagram of the letters."], "2026-11-06T10:00:00.000Z");
-    const refused = picture(root, KEEP);
+    const refused = picture(root, keep(root));
     expect(refused.code).toBe(2);
     expect(refused.err).toContain(
-      `the brief .greenline/tmp/${ID}/pictures/flow.brief.md does not read`,
+      `the brief ${local(root, "work", ID, "pictures", "flow.brief.md")} does not read`,
     );
     expect(refused.err).toContain("nodes");
     expect(refused.err).toContain("finish");
     expect(refused.err).toContain("palette");
-    expect(existsSync(join(root, ".greenline", "visuals"))).toBe(false);
+    expect(existsSync(recordsAt(root, "visuals"))).toBe(false);
   });
 });
 
@@ -657,9 +673,9 @@ describe("J-227 S1 the keep says what it kept without, and a remake names the pi
 
   /** A figure drawn under the change's working folder, by its stem. */
   function figure(root: string, stem: string): string {
-    mkdirSync(join(root, ".greenline", "tmp", ID), { recursive: true });
-    writeFileSync(join(root, ".greenline", "tmp", ID, `${stem}.html`), "<html></html>\n");
-    return `.greenline/tmp/${ID}/${stem}.html`;
+    mkdirSync(local(root, "work", ID), { recursive: true });
+    writeFileSync(local(root, "work", ID, `${stem}.html`), "<html></html>\n");
+    return local(root, "work", ID, `${stem}.html`);
   }
 
   /** The keep's arguments for a figure, with more options after them. */
@@ -689,12 +705,9 @@ describe("J-227 S1 the keep says what it kept without, and a remake names the pi
     const root = workspace();
     yesGiven(root);
     journalOwner(root, "s1", [ASK], "2026-11-06T10:00:00.000Z");
-    mkdirSync(join(root, ".greenline", "tmp", ID, "pictures"), { recursive: true });
+    mkdirSync(local(root, "work", ID, "pictures"), { recursive: true });
     // The brief stands under the first slug alone, as in j201t-linear-visuals 001/011.
-    writeFileSync(
-      join(root, ".greenline", "tmp", ID, "pictures", "issue-lifecycle.brief.md"),
-      BRIEF,
-    );
+    writeFileSync(local(root, "work", ID, "pictures", "issue-lifecycle.brief.md"), BRIEF);
     return root;
   }
 
@@ -723,7 +736,7 @@ describe("J-227 S1 the keep says what it kept without, and a remake names the pi
       const lines = kept.err.trimEnd().split("\n");
       expect(lines[0]).toContain(`kept ${ID}/${slug} with its manifest`);
       expect(lines[1]).toBe(
-        `greenline picture: kept ${ID}/${slug} with no brief: none stood at .greenline/tmp/${ID}/${slug}.brief.md or .greenline/tmp/${ID}/pictures/${slug}.brief.md, the brief is read under the slug a picture is kept as, and greenline status names it as GL0606`,
+        `greenline picture: kept ${ID}/${slug} with no brief: none stood at ${local(root, "work", ID, `${slug}.brief.md`)} or ${local(root, "work", ID, "pictures", `${slug}.brief.md`)}, the brief is read under the slug a picture is kept as, and greenline status names it as GL0606`,
       );
     }
     expect(brieflessVisuals(root).map((visual) => visual.id)).toEqual([
@@ -742,21 +755,21 @@ describe("J-227 S1 the keep says what it kept without, and a remake names the pi
       keepFigure(figure(root, "issue-lifecycle-corrected"), ["--replaces", "issue-lifecycle"]),
     );
     expect(remake.code).toBe(0);
-    const path = `.greenline/visuals/${ID}/issue-lifecycle-corrected.visual.json`;
-    const text = readFileSync(join(root, path), "utf8");
+    const path = `visuals/${ID}/issue-lifecycle-corrected.visual.json`;
+    const text = readFileSync(recordsAt(root, path), "utf8");
     const read = parseVisualManifest(text, path);
     expect(read._tag === "ok" ? read.value.replaces : undefined).toBe(`${ID}/issue-lifecycle`);
     // The replaced picture's id is written after the ask.
     expect(text.indexOf('"replaces"')).toBeGreaterThan(text.indexOf('"ask"'));
     expect(text.indexOf('"brief"')).toBe(-1);
     const first = parseVisualManifest(
-      readFileSync(join(root, `.greenline/visuals/${ID}/issue-lifecycle.visual.json`), "utf8"),
+      readFileSync(recordsAt(root, `visuals/${ID}/issue-lifecycle.visual.json`), "utf8"),
       "first",
     );
     expect(first._tag === "ok" ? first.value.replaces : "unread").toBeUndefined();
     const found = statusFound(root, "GL0609");
     expect(found).toHaveLength(1);
-    expect(found[0]?.path).toBe(`.greenline/visuals/${ID}/issue-lifecycle.visual.json`);
+    expect(found[0]?.path).toBe(`visuals/${ID}/issue-lifecycle.visual.json`);
     expect(found[0]?.message).toBe(
       `name the visual '${ID}/issue-lifecycle', "Issue lifecycle", to the owner as replaced: the picture '${ID}/issue-lifecycle-corrected', "Issue lifecycle", was kept with --replaces issue-lifecycle, and the owner may delete the replaced one in greenline inspect; nothing is deleted unasked, and ${NO_REMAKE_OFFER}`,
     );
@@ -770,7 +783,7 @@ describe("J-227 S1 the keep says what it kept without, and a remake names the pi
     );
     expect(nowhere.code).toBe(2);
     expect(nowhere.err).toContain(
-      `--replaces names issue-lifecycle, and no picture of that slug stands in .greenline/visuals/${ID}/: name the slug of the kept picture this one replaces, in the same change's folder`,
+      `--replaces names issue-lifecycle, and no picture of that slug stands in visuals/${ID}/: name the slug of the kept picture this one replaces, in the same change's folder`,
     );
     // A picture of another change's folder is no slug of this one's.
     const other = picture(
@@ -782,7 +795,7 @@ describe("J-227 S1 the keep says what it kept without, and a remake names the pi
     );
     expect(other.code).toBe(2);
     expect(other.err).toContain("'2026-11-01-older/issue-lifecycle' is no slug");
-    expect(existsSync(join(root, ".greenline", "visuals"))).toBe(false);
+    expect(existsSync(recordsAt(root, "visuals"))).toBe(false);
   });
 });
 
@@ -797,7 +810,7 @@ describe("J-227 S1 a picture deleted from the home is named, the owner's delete 
   }
 
   function git(root: string, ...args: string[]): void {
-    execFileSync("git", ["-c", "user.name=D", "-c", "user.email=d@example.com", ...args], {
+    execGit("git", ["-c", "user.name=D", "-c", "user.email=d@example.com", ...args], {
       cwd: root,
       stdio: "ignore",
     });
@@ -822,21 +835,20 @@ describe("J-227 S1 a picture deleted from the home is named, the owner's delete 
     yesGiven(root);
     journalOwner(root, "s1", ["Keep the flow diagram of the letters."], "2026-11-06T10:00:00.000Z");
     drawn(root);
-    expect(picture(root, KEEP).code).toBe(0);
-    const states = [...KEEP];
-    states[1] = `.greenline/tmp/${ID}/loan-states.md`;
-    writeFileSync(join(root, ".greenline", "tmp", ID, "loan-states.md"), "# states\n");
+    expect(picture(root, keep(root)).code).toBe(0);
+    const states = keep(root);
+    states[1] = local(root, "work", ID, "loan-states.md");
+    writeFileSync(local(root, "work", ID, "loan-states.md"), "# states\n");
     states[states.indexOf("--title") + 1] = "The loan's states";
     expect(picture(root, states).code).toBe(0);
     writeChangeLinks(root, ID, "greenline event");
-    git(root, "add", ".greenline/visuals", `.greenline/ledger/${ID}`);
     git(root, "commit", "--quiet", "-m", "keep the pictures");
     return root;
   }
 
   function deleted(root: string): void {
     for (const name of ["loan-states.md", "loan-states.visual.json"])
-      rmSync(join(root, ".greenline", "visuals", ID, name));
+      rmSync(recordsAt(root, "visuals", ID, name));
   }
 
   it("names the owner's delete in greenline inspect, its stamp kept by the event hook while the list is unchanged", () => {
@@ -847,11 +859,11 @@ describe("J-227 S1 a picture deleted from the home is named, the owner's delete 
     const tool = { tool_name: "Bash", tool_use_id: "st-1", tool_input: { command: "git status" } };
     event(root, { hook_event_name: "PreToolUse", ...tool });
     event(root, { hook_event_name: "PostToolUse", ...tool });
-    const links = readFileSync(join(root, ".greenline", "ledger", ID, "visuals.json"), "utf8");
+    const links = readFileSync(recordsAt(root, "ledger", ID, "visuals.json"), "utf8");
     expect(links).toContain('"generatedBy": "greenline inspect"');
     const found = gl0610(root);
     expect(found).toHaveLength(1);
-    expect(found[0]?.path).toBe(`.greenline/ledger/${ID}/visuals.json`);
+    expect(found[0]?.path).toBe(`ledger/${ID}/visuals.json`);
     expect(found[0]?.message).toBe(
       `name the visual '${ID}/loan-states', "The loan's states", to the owner as deleted: the owner deleted it in greenline inspect, and change ${ID}'s committed links file still lists it; a deleted picture is remade only on the owner's ask, never restored from git`,
     );
@@ -866,7 +878,6 @@ describe("J-227 S1 a picture deleted from the home is named, the owner's delete 
     expect(found[0]?.message).toBe(
       `name the visual '${ID}/loan-states', "The loan's states", to the owner as deleted: it is gone from the visual home, and change ${ID}'s committed links file still lists it; a deleted picture is remade only on the owner's ask, never restored from git`,
     );
-    git(root, "add", "--all", ".greenline/visuals", `.greenline/ledger/${ID}`);
     git(root, "commit", "--quiet", "-m", "the owner's delete");
     expect(gl0610(root)).toEqual([]);
   });
@@ -874,7 +885,7 @@ describe("J-227 S1 a picture deleted from the home is named, the owner's delete 
 
 describe("J-227 S1 the keep's own command fills no maker in a change's folder (j201t-linear-visuals finding 2, j201c-visuals finding 3)", () => {
   const ASK = "Keep a picture of the overdue path.";
-  const FILE = `.greenline/tmp/${ID}/picture-1/path.svg`;
+  const file = (root: string): string => local(root, "work", ID, "picture-1", "path.svg");
 
   /** One event through greenline event as Claude Code pipes it. */
   function event(root: string, payload: { readonly [key: string]: JsonValue }): void {
@@ -903,14 +914,14 @@ describe("J-227 S1 the keep's own command fills no maker in a change's folder (j
   }
 
   function draw(root: string): void {
-    mkdirSync(join(root, ".greenline", "tmp", ID, "picture-1"), { recursive: true });
-    writeFileSync(join(root, FILE), "<svg></svg>\n");
+    mkdirSync(local(root, "work", ID, "picture-1"), { recursive: true });
+    writeFileSync(file(root), "<svg></svg>\n");
   }
 
   /** The keep run as the session runs it, through the shell, its own hook events around it. */
   function keptThroughShell(root: string): number {
-    const argv = [...KEEP];
-    argv[1] = FILE;
+    const argv = keep(root);
+    argv[1] = file(root);
     argv[argv.indexOf("--ask") + 1] = ASK;
     let code = -1;
     shell(root, "keep-1", `greenline ${argv.join(" ")}`, undefined, () => {
@@ -920,8 +931,8 @@ describe("J-227 S1 the keep's own command fills no maker in a change's folder (j
   }
 
   function madeBy(root: string): string | undefined {
-    const path = `.greenline/visuals/${ID}/path.visual.json`;
-    const read = parseVisualManifest(readFileSync(join(root, path), "utf8"), path);
+    const path = `visuals/${ID}/path.visual.json`;
+    const read = parseVisualManifest(readFileSync(recordsAt(root, path), "utf8"), path);
     return read._tag === "ok" ? read.value.madeBy : "unread";
   }
 
@@ -939,7 +950,7 @@ describe("J-227 S1 the keep's own command fills no maker in a change's folder (j
     // The helper's write through Codex's exec reached no hook, as at 001/016, seconds after the session's last tool.
     draw(root);
     const later = new Date(Date.now() + 10_000);
-    utimesSync(join(root, FILE), later, later);
+    utimesSync(file(root), later, later);
     expect(keptThroughShell(root)).toBe(0);
     expect(madeBy(root)).toBeUndefined();
     expect(sessionMadeVisuals(root)).toEqual([]);
@@ -947,7 +958,7 @@ describe("J-227 S1 the keep's own command fills no maker in a change's folder (j
 
   it("reads a fresh agent's logged write as the agent's, the keep's own command filling nothing", () => {
     const root = ready();
-    shell(root, "draw-1", `cat > ${FILE} <<'SVG'\n<svg></svg>\nSVG`, "a-fresh-drawer", () =>
+    shell(root, "draw-1", `cat > ${file(root)} <<'SVG'\n<svg></svg>\nSVG`, "a-fresh-drawer", () =>
       draw(root),
     );
     expect(keptThroughShell(root)).toBe(0);
@@ -956,13 +967,148 @@ describe("J-227 S1 the keep's own command fills no maker in a change's folder (j
 
   it("reads the session's own sed -i on the helper's drawing before the keep as the session's, the one maker rule", () => {
     const root = ready();
-    shell(root, "draw-1", `cat > ${FILE} <<'SVG'\n<svg></svg>\nSVG`, "a-fresh-drawer", () =>
+    shell(root, "draw-1", `cat > ${file(root)} <<'SVG'\n<svg></svg>\nSVG`, "a-fresh-drawer", () =>
       draw(root),
     );
-    shell(root, "sed-1", `sed -i '' 's/svg/svg /' ${FILE}`, undefined, () =>
-      writeFileSync(join(root, FILE), "<svg ></svg>\n"),
+    shell(root, "sed-1", `sed -i '' 's/svg/svg /' ${file(root)}`, undefined, () =>
+      writeFileSync(file(root), "<svg ></svg>\n"),
     );
     expect(keptThroughShell(root)).toBe(0);
     expect(madeBy(root)).toBe("session");
   });
 });
+
+describe("J-292 ruling 2 the keep takes the maker of the write that made the kept bytes (j287c-visuals finding 3)", () => {
+  const ASK = "Keep a picture of the overdue path.";
+  const file = (root: string): string => local(root, "work", ID, "pictures", "path.html");
+
+  /** One event through greenline event as Claude Code pipes it. */
+  function event(root: string, payload: { readonly [key: string]: JsonValue }): void {
+    const writer = new RecordingWriter();
+    runEventCli(["--harness", "claude-code"], writer.writer, {
+      cwd: root,
+      stdin: () => JSON.stringify({ session_id: "root-session", cwd: root, ...payload }),
+      line: () => installation.modes,
+    });
+  }
+
+  /** A tool around a write it makes, by the agent named or the session. */
+  function tool(
+    root: string,
+    call: string,
+    input: { readonly [key: string]: JsonValue },
+    agent: string | undefined,
+    run: () => void,
+  ): void {
+    const own = { ...input, tool_use_id: call };
+    // A fresh agent's tool carries its agent id; the session's carries none.
+    const named = agent === undefined ? own : { ...own, agent_id: agent };
+    event(root, { hook_event_name: "PreToolUse", ...named });
+    run();
+    event(root, { hook_event_name: "PostToolUse", ...named });
+  }
+
+  /** The fresh agent's Write tool drawing the page in the change's pictures folder. */
+  function drawnByAgent(root: string): void {
+    const page = "<html><body>the loan's path</body></html>\n";
+    tool(
+      root,
+      "write-1",
+      { tool_name: "Write", tool_input: { file_path: file(root), content: page } },
+      "a-fresh-drawer",
+      () => {
+        mkdirSync(local(root, "work", ID, "pictures"), { recursive: true });
+        writeFileSync(file(root), page);
+      },
+    );
+  }
+
+  /** The session's own command naming the page, which writes it again with the bytes given. */
+  function rewrittenBySession(root: string, bytes: string): void {
+    const command = `shasum ${file(root)} && node build.mjs --audit`;
+    tool(root, "audit-1", { tool_name: "Bash", tool_input: { command } }, undefined, () => {
+      const later = new Date(Date.now() + 1500);
+      writeFileSync(file(root), bytes);
+      utimesSync(file(root), later, later);
+    });
+  }
+
+  function kept(root: string): string | undefined {
+    const argv = keep(root);
+    argv[1] = file(root);
+    argv[argv.indexOf("--ask") + 1] = ASK;
+    expect(picture(root, argv).code).toBe(0);
+    const path = `visuals/${ID}/path.visual.json`;
+    const read = parseVisualManifest(readFileSync(recordsAt(root, path), "utf8"), path);
+    return read._tag === "ok" ? read.value.madeBy : "unread";
+  }
+
+  function ready(): string {
+    const root = workspace();
+    yesGiven(root);
+    journalOwner(root, "root-session", [ASK], "2026-11-06T10:00:00.000Z");
+    return root;
+  }
+
+  it("logs the digest of each picture a tool wrote under the change's pictures folder", () => {
+    const root = ready();
+    drawnByAgent(root);
+    // SAFETY: the hook writes each line as one JSON object; the fields read are asserted below.
+    const logged = readFileSync(local(root, "work", ID, "events.jsonl"), "utf8")
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => JSON.parse(line) as { kind: string; drawn?: unknown });
+    expect(logged.filter((line) => line.kind === "after-tool").map((line) => line.drawn)).toEqual([
+      [{ path: file(root), digest: sha256(readFileSync(file(root))) }],
+    ]);
+    expect(logged.filter((line) => line.kind === "before-tool").map((line) => line.drawn)).toEqual([
+      undefined,
+    ]);
+  });
+
+  it("logs an empty drawn for a shell command that wrote no picture there, a dependency's file and a brief included", () => {
+    const root = ready();
+    drawnByAgent(root);
+    const folder = local(root, "work", ID, "pictures");
+    tool(
+      root,
+      "install-1",
+      { tool_name: "Bash", tool_input: { command: "npm install && cat > path.brief.md" } },
+      undefined,
+      () => {
+        mkdirSync(join(folder, "node_modules", "d3"), { recursive: true });
+        writeFileSync(join(folder, "node_modules", "d3", "README.md"), "# d3\n");
+        writeFileSync(join(folder, "path.brief.md"), "- question: q\n");
+        const earlier = new Date(Date.now() - 60_000);
+        utimesSync(file(root), earlier, earlier);
+      },
+    );
+    // SAFETY: the hook writes each line as one JSON object; the fields read are asserted below.
+    const logged = readFileSync(local(root, "work", ID, "events.jsonl"), "utf8")
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => JSON.parse(line) as { kind: string; call: string; drawn?: unknown });
+    expect(
+      logged.filter((line) => line.kind === "after-tool" && line.call === "install-1")[0]?.drawn,
+    ).toEqual([]);
+  });
+
+  it("keeps the fresh agent as the maker where the session's command wrote the page again with the same bytes", () => {
+    const root = ready();
+    drawnByAgent(root);
+    rewrittenBySession(root, readFileSync(file(root), "utf8"));
+    expect(kept(root)).toBe("agent");
+  });
+
+  it("takes the session as the maker where its command changed the bytes", () => {
+    const root = ready();
+    drawnByAgent(root);
+    rewrittenBySession(root, "<html><body>the session's own path</body></html>\n");
+    expect(kept(root)).toBe("session");
+  });
+});
+
+/** The digest the hooks log of a picture's bytes. */
+function sha256(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}

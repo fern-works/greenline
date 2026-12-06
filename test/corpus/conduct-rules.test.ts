@@ -70,7 +70,7 @@ describe("J-175 S1 the close's decisions", () => {
       'A resume, such as "carry on with that change", answers the stop and not a wait the "next" line names for the owner\'s review or answer: where the status line says `the wait on the owner stands`, set the record `open` as your first write, do the wait\'s act first, showing again what it waits on where this checkout holds none, and wait for the owner\'s answer to it.',
     );
     expect(close).toContain(
-      "keep them as `shown.patch` in the record's folder, `git diff HEAD -- <their paths>`, so the stop's commit carries them, since a clone carries commits alone;",
+      "the hooks name them, and the stop's save keeps them as `shown.patch` in the record's folder, so another clone of the records finds them;",
     );
   });
 });

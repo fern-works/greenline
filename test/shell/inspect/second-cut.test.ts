@@ -243,7 +243,7 @@ describe("J-166 S1 Knowledge", () => {
       h(PolicyEditor, { settings: SETTINGS, home: DECISIONS_HOME, saved: unpicked, mode: "edit" }),
     );
     expect(edit.text).toContain(
-      "Saving writes .greenline/DECISIONS.md; the agent reads it at its next turn. Installation sync is a separate action.",
+      "Saving writes DECISIONS.md; the agent reads it at its next turn. Installation sync is a separate action.",
     );
     expect(edit.text.indexOf("Saving writes")).toBeLessThan(edit.text.indexOf("Save decisions"));
     expect(draftLines("a\nb\nc", "a\nc\nd").map((line) => `${line.kind} ${line.line}`)).toEqual([
@@ -315,10 +315,10 @@ describe("J-166 S1 Practice", () => {
       text: "the record links to a file not in its folder",
       address: null,
       findings: [
-        { path: ".greenline/ledger/a.md" },
+        { path: "ledger/a.md" },
         {
           message: "the record links to a picture not in its folder",
-          path: ".greenline/ledger/b.md",
+          path: "ledger/b.md",
         },
         {},
       ],
@@ -336,8 +336,8 @@ describe("J-166 S1 Practice", () => {
     // The group's title and the two rows that carry no message of their own.
     expect(rows.split(group.text).length - 1).toBe(3);
     expect(rows).toContain("the record links to a picture not in its folder");
-    expect(rows).toContain(".greenline/ledger/a.md");
-    expect(rows).toContain(".greenline/ledger/b.md");
+    expect(rows).toContain("ledger/a.md");
+    expect(rows).toContain("ledger/b.md");
   });
 
   it("answers a skill's page: its sentence, its loads over the line, the changes that loaded it and every load", () => {
@@ -363,7 +363,9 @@ describe("J-166 S1 Practice", () => {
     expect(drawn.components).toContain("SyncBanner");
     expect(drawn.components).toContain("PendingBar");
     expect(drawn.text).toContain("The installed files do not match these settings: 51 files.");
-    expect(drawn.text).toContain("Saving writes .greenline/manifest.json; the sync is separate.");
+    expect(drawn.text).toContain(
+      "Saving writes .greenline.json, and proceed to your own settings; the sync is separate.",
+    );
     expect(drawn.text).toContain("Steps");
     const before = {
       targets: ["claude-code"],

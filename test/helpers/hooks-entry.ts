@@ -27,9 +27,16 @@ const line = () => {
   return parsed._tag === "ok" ? parsed.value : undefined;
 };
 const modes = (): readonly string[] | undefined => line()?.modes.map((mode) => mode.name);
+// The harness's marks on the shell the tests run in are dropped, so a fixture's commit is a person's unless the
+// test marks it an agent's with GREENLINE_TEST_SHELL_MARKS=1 and the mark it sets (J-247 S2).
+const MARKS = ["CLAUDECODE", "AI_AGENT", "CODEX_THREAD_ID"];
+const environment =
+  process.env["GREENLINE_TEST_SHELL_MARKS"] === "1"
+    ? process.env
+    : Object.fromEntries(Object.entries(process.env).filter(([key]) => !MARKS.includes(key)));
 process.exitCode =
   command === "hook"
-    ? runHookCli(rest, writer, { cwd, stdin, modes, line })
+    ? runHookCli(rest, writer, { cwd, stdin, modes, line, environment })
     : command === "event"
       ? runEventCli(rest, writer, { cwd, stdin, modes, line })
       : 0;

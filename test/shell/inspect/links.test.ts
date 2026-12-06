@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { repositoryResolver } from "../../../src/shell/inspect/links.ts";
 
 describe("J-110 S2 a link into the visual home", () => {
-  const fromLedger = repositoryResolver(".greenline/ledger");
+  const fromLedger = repositoryResolver("ledger");
 
   it("opens a change's visual, the map's and a journey's page by the visual's id", () => {
     expect(fromLedger("../visuals/2026-10-24-cache/request-path.svg")).toEqual({

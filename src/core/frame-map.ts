@@ -250,7 +250,7 @@ function reportNumber(file: string): number {
 }
 
 /**
- * A change's frame map file, `.greenline/ledger/<id>/frame-map.json`, opening
+ * A change's frame map file, `ledger/<id>/frame-map.json`, opening
  * with its `generatedBy` key as every generated JSON file beside a record does.
  * @param change the change's id
  * @param map its frame map

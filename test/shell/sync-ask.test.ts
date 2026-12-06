@@ -11,16 +11,18 @@
  * real git, as the harness's adapter pipes it.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { at } from "../helpers/records.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { HOOKS_NOT_INSTALLED_LINE } from "../../src/core/adapters.ts";
-import { GIT_HOOK_NAMES, gitHookScript, HOOKS_DIRECTORY } from "../../src/core/git-hooks.ts";
+import { suiteHome } from "../helpers/cli.ts";
 import { HOOKS_ON } from "../../src/core/manifest.ts";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { registerGitHooks } from "../../src/shell/hooks.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { withPersonalChoices } from "../helpers/settings.ts";
 
 const ID = "2026-11-10-find-by-year";
 const BRANCH = `greenline/${ID}`;
@@ -55,11 +57,11 @@ function git(root: string, ...args: string[]): string {
 
 function write(root: string, path: string, text: string): void {
   mkdirSync(join(root, path, ".."), { recursive: true });
-  writeFileSync(join(root, path), text);
+  writeFileSync(at(root, path), text);
 }
 
 function manifest(hooks: { readonly git: boolean; readonly adapters: boolean } = HOOKS_ON): string {
-  return `${JSON.stringify({ schemaVersion: 6, targets: ["claude-code"], proceed: "none", checks: [], hooks }, null, 2)}\n`;
+  return `${withPersonalChoices({ format: 1, targets: ["claude-code"], proceed: "none", checks: [], hooks })}\n`;
 }
 
 /** The owner's repository with its hooks registered, a change's branch holding a stopped record. */
@@ -68,17 +70,13 @@ function origin(): string {
   cleanup.push(root);
   git(root, "init", "--quiet", "-b", "main");
   write(root, "a.txt", "a\n");
-  write(root, ".greenline/manifest.json", manifest());
-  for (const name of GIT_HOOK_NAMES) {
-    write(root, `${HOOKS_DIRECTORY}/${name}`, gitHookScript(name));
-    chmodSync(join(root, HOOKS_DIRECTORY, name), 0o755);
-  }
+  write(root, ".greenline.json", manifest());
   git(root, "add", ".");
   git(root, "commit", "--quiet", "-m", "start");
   git(root, "checkout", "--quiet", "-b", BRANCH);
   write(
     root,
-    `.greenline/ledger/${ID}.md`,
+    `ledger/${ID}.md`,
     [
       "---",
       "mode: regular",
@@ -165,7 +163,7 @@ describe("J-224 S1 the agent's sync in a clone without hooks waits for a turn of
     expect(refused.err).toContain(RULE);
     expect(refused.err).toContain("tell the owner");
     // Every other command goes on in that turn.
-    for (const command of ["git status", "greenline status", `cat .greenline/ledger/${ID}.md`])
+    for (const command of ["git status", "greenline status", `cat ledger/${ID}.md`])
       expect(agent.runs(command).code, command).toBe(0);
     expect(agent.runs(CLAUDE_SYNC).code).toBe(2);
     agent.said("Yes, install them.");
@@ -283,9 +281,9 @@ describe("J-224 S1 the agent's sync in a clone without hooks waits for a turn of
 
   it("never holds it where the owner registered the hooks by hand or turned the git hooks off", () => {
     const byHand = clone();
-    git(byHand, "config", "core.hooksPath", join(realpathSync(byHand), HOOKS_DIRECTORY));
+    git(byHand, "config", "core.hooksPath", join(suiteHome(), "hooks"));
     const off = clone();
-    write(off, ".greenline/manifest.json", manifest({ git: false, adapters: true }));
+    write(off, ".greenline.json", manifest({ git: false, adapters: true }));
     for (const root of [byHand, off]) {
       const agent = session(root, "unheld");
       agent.start();
@@ -294,7 +292,7 @@ describe("J-224 S1 the agent's sync in a clone without hooks waits for a turn of
     }
   });
 
-  it("says in the hooks line and the commit's refusal who runs the sync, never telling its reader to run it", () => {
+  it("says in the hooks line who runs the sync, never telling its reader to run it, and holds no commit for the hooks' absence (J-247 S2)", () => {
     expect(HOOKS_NOT_INSTALLED_LINE).toContain("greenline sync installs them");
     expect(HOOKS_NOT_INSTALLED_LINE).toContain("the owner's word");
     expect(HOOKS_NOT_INSTALLED_LINE).not.toContain("run greenline sync");
@@ -303,11 +301,10 @@ describe("J-224 S1 the agent's sync in a clone without hooks waits for a turn of
     const started = agent.start();
     expect(started.out).not.toContain("run greenline sync");
     agent.said(RESUME);
+    // The refusal hooks-installed is gone: the line is a fact, and the guard's own doors hold the commit.
     const commit = agent.runs('git commit -am "resume the change"');
-    expect(commit.code).toBe(2);
-    expect(commit.err).toContain(HOOKS_NOT_INSTALLED_LINE);
+    expect(commit.err).not.toContain("hooks-installed");
     expect(commit.err).not.toContain("run greenline sync");
-    expect(commit.err).toContain("hooks-installed, greenline's harness hook");
   });
 });
 

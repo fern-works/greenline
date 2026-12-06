@@ -3,6 +3,20 @@ import { join, sep } from "node:path";
 import { z } from "zod";
 import { err } from "../../commons/result.ts";
 import { AtomicWriteFailed, createNodeFileIo, type FileIo } from "../fs/io.ts";
+import { placeOf, recordsRoot } from "../store.ts";
+
+/**
+ * The folder a path of the practice is read under (J-249, ruling 20): this
+ * checkout's records folder for a path in it, the ledger, the plans, the
+ * visuals, the policy changes and the decisions book, else the repository's
+ * root, so a path is held inside the folder it belongs to.
+ * @param root the repository root
+ * @param path the path, from the records folder or the root
+ * @returns the folder
+ */
+function baseOf(root: string, path: string): string {
+  return placeOf(root, path) === join(root, path) ? root : recordsRoot(root);
+}
 
 /** A document larger than this is named and not shown: the page stays quick to open. */
 const SHOWN_LIMIT = 512 * 1024;
@@ -24,8 +38,9 @@ export interface ShownText {
 export function readShownFile(root: string, path: string): ShownText {
   try {
     // The containment check comes first, so not even the size of a file outside reaches the page.
-    const resolved = realpathSync(join(root, path));
-    if (!resolved.startsWith(realpathSync(root) + sep))
+    const base = baseOf(root, path);
+    const resolved = realpathSync(join(base, path));
+    if (!resolved.startsWith(realpathSync(base) + sep))
       return { text: null, problem: "it resolves outside the repository" };
     const size = statSync(resolved).size;
     if (size > SHOWN_LIMIT)
@@ -48,7 +63,8 @@ export function readShownFile(root: string, path: string): ShownText {
  */
 export function resolvesOutside(root: string, path: string): boolean {
   try {
-    return !realpathSync(join(root, path)).startsWith(realpathSync(root) + sep);
+    const base = baseOf(root, path);
+    return !realpathSync(join(base, path)).startsWith(realpathSync(base) + sep);
   } catch {
     return false;
   }
@@ -71,8 +87,9 @@ export interface MarkdownListing {
  */
 export function listMarkdownFiles(root: string, path: string): MarkdownListing {
   try {
-    const resolved = realpathSync(join(root, path));
-    if (!resolved.startsWith(realpathSync(root) + sep))
+    const base = baseOf(root, path);
+    const resolved = realpathSync(join(base, path));
+    if (!resolved.startsWith(realpathSync(base) + sep))
       return { files: [], problem: "it resolves outside the repository" };
     const files = readdirSync(resolved, { withFileTypes: true })
       .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
@@ -100,10 +117,11 @@ export function readInstalledFile(
   io: FileIo,
   path: string,
 ): ReturnType<FileIo["read"]> {
-  const location = join(root, path);
+  const base = baseOf(root, path);
+  const location = join(base, path);
   try {
     const resolved = realpathSync(location);
-    if (!resolved.startsWith(realpathSync(root) + sep))
+    if (!resolved.startsWith(realpathSync(base) + sep))
       return err(
         new AtomicWriteFailed(path, "read", "installed context resolves outside the repository"),
       );

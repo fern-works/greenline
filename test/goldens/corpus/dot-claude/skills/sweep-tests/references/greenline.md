@@ -4,4 +4,4 @@ This page holds where sweep-tests's work lands in the workspace and the commands
 
 ## Where its work lands
 
-The sweep's change record is `.greenline/ledger/<id>.md` and its folder `.greenline/ledger/<id>/`.
+The sweep's change record is `ledger/<id>.md` and its folder `ledger/<id>/`.

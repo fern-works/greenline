@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { sha256Hex } from "../commons/hash.ts";
-import { CHANGE_ID } from "./change.ts";
 import { parseJson } from "./contract.ts";
 import { boxedElementSchema, type Box, type BoxedElement } from "./interface-boxes.ts";
+import { CHANGE_ID, RECORDS } from "./store.ts";
 
 /**
  * The marks (J-124 S2; design's marks page; `corpus/runtime/ledger.md`,
@@ -21,7 +21,7 @@ import { boxedElementSchema, type Box, type BoxedElement } from "./interface-box
 export const MARKS_FILE = "marks.jsonl";
 
 /** The interface ledger home's marks file, for marks no open change takes. */
-export const INTERFACE_MARKS: string = `.greenline/ledger/interface/${MARKS_FILE}`;
+export const INTERFACE_MARKS: string = `${RECORDS.interface}/${MARKS_FILE}`;
 
 /** What the owner wants of a mark. */
 export const MARK_INTENTS: readonly ["fix", "question", "options", "idea"] = [
@@ -213,7 +213,7 @@ export function markId(seed: string): string {
 export function marksFileOf(change: string | undefined): string {
   return change === undefined || !CHANGE_ID.test(change)
     ? INTERFACE_MARKS
-    : `.greenline/ledger/${change}/${MARKS_FILE}`;
+    : `${RECORDS.ledger}/${change}/${MARKS_FILE}`;
 }
 
 /** An open mark with where it stands and whether the files its capture shows moved since. */

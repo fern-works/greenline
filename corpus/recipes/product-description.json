@@ -17,6 +17,13 @@
       "path": "SKILL.md",
       "passages": [
         {
+          "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
           "passage": "taken",
           "source": "product-description",
           "file": "product-description/SKILL.md",
@@ -134,10 +141,10 @@
         },
         {
           "passage": "written",
-          "text": "A new directory of its own, outside this repository and never under the workspace's own folder; `git init`, first commit `Initial commit`. Where a change of this repository commissioned the program, its record links to it.",
+          "text": "A new directory of its own, outside this repository and never under the store's folders; `git init`, first commit `Initial commit`. Where a change of this repository commissioned the program, its record links to it.",
           "kind": "home",
-          "reason": "Phase 0's where the repo goes names a directory of its own outside this repository and never under .greenline/, linked from the record of a change that commissioned it, so the description program never becomes workspace state. Re-cut at S18b onto the change record, in place of .greenline/work/ and an initiative's ticket. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
-          "gist": "The description repository lives outside this one, never under .greenline/",
+          "reason": "Phase 0's where the repo goes names a directory of its own outside this repository and never under the records folder, linked from the record of a change that commissioned it, so the description program never becomes workspace state. Re-cut at S18b onto the change record, in place of work/ and an initiative's ticket. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+          "gist": "The description repository lives outside this one, never in the records folder",
           "join": " "
         },
         {
@@ -982,7 +989,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe workspace's own folder is `.greenline/`; a new repository is never made under it.",
+          "text": "## Where its work lands\n\nThe workspace's own folder is the records folder; a new repository is never made under it.",
           "kind": "home",
           "reason": "product-description's mechanics: the workspace's own folder a new repository never goes under, held apart since J-93 S2.",
           "gist": "The workspace's own folder"
@@ -1081,11 +1088,11 @@
       "cost": "cheap"
     },
     {
-      "promise": "The description repository goes in a new directory outside this repository, never under .greenline/, with git init and a first commit.",
+      "promise": "The description repository goes in a new directory outside this repository, never under the records folder, with git init and a first commit.",
       "page": "method.md",
       "kind": "gap",
       "warrants": "prose",
-      "reason": "The write hook admits .greenline/tmp/ while no change is open, so a repository made there would not be refused. No run of this start is cited."
+      "reason": "The write hook admits the working files' folder while no change is open, so a repository made there would not be refused. No run of this start is cited."
     },
     {
       "promise": "The scope answers are recorded in the README's \"Scope decisions\" section, and AGENTS.md (and any other harness's instructions file) holds the one entry line, never left empty.",

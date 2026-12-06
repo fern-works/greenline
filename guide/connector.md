@@ -25,9 +25,9 @@ greenline connectors enable garden --url https://garden.example/
 greenline connectors status garden
 ```
 
-Enabling writes one entry to .greenline/manifest.json: the endpoint garden is
-called with and the executable that runs, `garden` on your PATH unless
-`--executable` names an absolute path. The URL is HTTPS, or HTTP on a loopback
+Enabling writes one entry to `.greenline.json`, the endpoint garden is
+called with, and one to your own settings, the executable that runs,
+`garden` on your PATH unless `--executable` names an absolute path. The URL is HTTPS, or HTTP on a loopback
 address for a local test. In the same change greenline installs the use-garden
 skill and adds one line to the managed block that points the agent at it.
 Enabling contacts nothing and needs no key. garden reads its key from
@@ -57,8 +57,8 @@ repository already decided, and your decisions outrank it.
 
 ## What a receipt records
 
-Each request keeps one collection under .greenline/ledger/receipts/, and each
-call is written there before any result is shown: the source, garden; the
+Each request keeps one collection under `ledger/receipts/` in the records
+folder, and each call is written there before any result is shown: the source, garden; the
 publication the request read; each call's operation; the units it received,
 with their revisions and content hashes; its outcome; and, for a failed call,
 its kind. [A receipt records what a request received, never what was applied.]{claim: A receipt records what a request received, never what was applied}

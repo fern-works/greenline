@@ -17,6 +17,13 @@
       "path": "SKILL.md",
       "passages": [
         {
+          "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
           "passage": "taken",
           "source": "tjcages",
           "file": "pr-writing/SKILL.md",
@@ -63,10 +70,10 @@
         },
         {
           "passage": "written",
-          "text": "Read `git diff --staged --stat` for a commit, and for a PR the change's commits, which the change's status lists by their trailer; then the real hunks.",
+          "text": "Read `git diff --staged --stat` for a commit, and for a PR the change's commits, which the change's status lists by their bindings; then the real hunks.",
           "kind": "pointer",
-          "reason": "The diff read first is the staged one for a commit and the change's commits for a PR, which greenline finds by their trailer as a set, never a branch's range against main. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
-          "gist": "Reads the staged diff, or the change's commits found by their trailer",
+          "reason": "The diff read first is the staged one for a commit and the change's commits for a PR, which greenline finds by their trailer as a set, never a branch's range against main. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page. J-252 S1: a change's commits are found by their bindings, never a typed change line, and every commit carries three trailers, the record's between the agent's and the change's.",
+          "gist": "Reads the staged diff, or the change's commits found by their bindings",
           "credits": ["tjcages"]
         },
         {
@@ -150,10 +157,10 @@
         },
         {
           "passage": "written",
-          "text": "The last lines of every commit of a change are the practice's two trailers, as build's commit page says.",
+          "text": "The last lines of every commit of a change are the practice's three trailers, but on a personal install, as build's commit page says.",
           "kind": "scope",
-          "reason": "The commit message carries the change's trailer, which the block requires of every commit and the build step writes on its last line. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page. J-114 S2: the agent's trailer stands beside the change's, both last, as build's commit page says.",
-          "gist": "Every commit of a change ends with the practice's two trailers"
+          "reason": "The commit message carries the change's trailer, which the block requires of every commit and the build step writes on its last line. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page. J-114 S2: the agent's trailer stands beside the change's, both last, as build's commit page says. J-252 S1: a change's commits are found by their bindings, never a typed change line, and every commit carries three trailers, the record's between the agent's and the change's.",
+          "gist": "Every commit of a change ends with the practice's three trailers"
         },
         {
           "passage": "written",
@@ -173,7 +180,7 @@
         },
         {
           "passage": "written",
-          "text": "```markdown\n## What changed\n<1 to 3 sentences. Active voice, present tense.>\n\n## Why\n<The problem. The reason for this solution. What you rejected.>\n\n## How to verify\n1. <One action per step.>\n2. <Expected result, stated concretely.>\n\n## Risk\n<What breaks if this is wrong. How to roll it back.>\n\n## Special things to note\n- <A reviewer warning, a migration, a deliberate omission, or None.>\n\nChange record: `.greenline/ledger/<id>.md`\n```",
+          "text": "```markdown\n## What changed\n<1 to 3 sentences. Active voice, present tense.>\n\n## Why\n<The problem. The reason for this solution. What you rejected.>\n\n## How to verify\n1. <One action per step.>\n2. <Expected result, stated concretely.>\n\n## Risk\n<What breaks if this is wrong. How to roll it back.>\n\n## Special things to note\n- <A reviewer warning, a migration, a deliberate omission, or None.>\n\nChange record: `ledger/<id>.md`\n```",
           "kind": "method",
           "reason": "The template keeps pr-writing's order and fields, adds visual-pr's notes field, and ends on the link to the change record in place of a tracker's closing line, since the PR body is a projection of the record.",
           "gist": "The template gains a notes field and links the change record last",
@@ -356,9 +363,9 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\n`greenline status --change <id>` lists a change's commits by their trailer, `Greenline-Change: <id>`, the last line of every commit of the change, with `Greenline-Agent: <harness>/<model>`, the record's `agent` line, just above it; the checks the change recorded are those `greenline check` wrote. A change's durable visuals stand under `.greenline/visuals/<id>/`, listed in `.greenline/ledger/<id>/visuals.json`.",
+          "text": "## Where its work lands\n\n`greenline status --change <id>` lists a change's commits by their bindings; `Greenline-Change: <id>` is the last line of every commit of the change, with `Greenline-Record: <commit>`, the record's commit, just above it and `Greenline-Agent: <harness>/<model>`, the record's `agent` line, above that, but on a personal install, whose commits carry none of the three; the checks the change recorded are those `greenline check` wrote. A change's durable visuals stand under `visuals/<id>/`, listed in `ledger/<id>/visuals.json`.",
           "kind": "home",
-          "reason": "pr-writing's mechanics: the command that lists a change's commits, the trailer's form and the recorder, held apart since J-93 S2; where a change's durable visuals stand, since J-110 S4. J-114 S2: the agent's trailer stands above the change's.",
+          "reason": "pr-writing's mechanics: the command that lists a change's commits, the trailer's form and the recorder, held apart since J-93 S2; where a change's durable visuals stand, since J-110 S4. J-114 S2: the agent's trailer stands above the change's. J-252 S1: a change's commits are found by their bindings, never a typed change line, and every commit carries three trailers, the record's between the agent's and the change's.",
           "gist": "The commit listing, the trailer's form, the recorder, the visuals"
         },
         {
@@ -1695,18 +1702,18 @@
       "cost": "free"
     },
     {
-      "promise": "The last line of every commit of a change is the trailer Greenline-Change: <id>.",
+      "promise": "The last line of every commit of a change but a personal install's is the trailer Greenline-Change: <id>.",
       "page": "method.md",
-      "kind": "hold",
-      "where": "message-trailer",
+      "kind": "fact",
+      "where": "raw commits:",
       "cost": "cheap",
       "oracle": "The commits and the landing"
     },
     {
-      "promise": "Every commit of a change carries Greenline-Agent: <harness>/<model> just above the change's trailer.",
+      "promise": "Every commit of a change but a personal install's carries Greenline-Agent: <harness>/<model> above the record's and the change's trailers.",
       "page": "method.md",
-      "kind": "hold",
-      "where": "message-trailer",
+      "kind": "fact",
+      "where": "raw commits:",
       "cost": "cheap",
       "oracle": "The commits and the landing"
     },

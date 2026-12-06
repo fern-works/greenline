@@ -15,10 +15,11 @@ import type {
   InspectorDocument,
 } from "./documents.ts";
 import { DOCUMENT_SCHEMAS } from "./schemas.ts";
+import { RECORDS } from "../store.ts";
 
 /*
  * The inspector's contract (docs/SPEC.md, "The inspector's contract"): one
- * typed JSON document per artefact kind, each opening with the contract's
+ * typed JSON document per artifact kind, each opening with the contract's
  * version, its kind and when it was read with the revision of the state it
  * read, served by `greenline inspect` under `/api/`. Every record a
  * document holds carries its reference, a name with its address; every
@@ -31,78 +32,85 @@ import { DOCUMENT_SCHEMAS } from "./schemas.ts";
  * refuses another by name. J-165 S1 grew it with the version unchanged, on
  * the operator's word: the change document became a light head whose parts
  * moved to addresses of their own, the settings' one revision became one
- * per file, and fields were added across the documents.
+ * per file, and fields were added across the documents. Version 3 (J-256,
+ * ruling 10) moves by the design's own statement (N-77, section 18,
+ * statement 2), with no converter: every item gains its author, its
+ * branch, its twin with its holder and its binding state, and the Bindings,
+ * People and picture's age documents are added.
  */
 
 /** The version every document carries. */
-export const INSPECT_SCHEMA: InspectSchema = "greenline.inspect/v2";
+export const INSPECT_SCHEMA: InspectSchema = "greenline.inspect/v3";
 
 const SOURCE = "inspector document";
 
-/** Every document the inspector serves, by kind, with the artefact it carries and its address. */
+/** Every document the inspector serves, by kind, with the artifact it carries and its address. */
 export const CONTRACT_DOCUMENTS: readonly ContractEntry[] = [
-  { kind: "contract", artefact: "the contract", address: "GET /api/contract" },
-  { kind: "desk", artefact: "change", address: "GET /api/desk?since=<time>" },
-  { kind: "changes", artefact: "change", address: "GET /api/changes" },
-  { kind: "change", artefact: "change", address: "GET /api/changes/<id>" },
+  { kind: "contract", artifact: "the contract", address: "GET /api/contract" },
+  { kind: "desk", artifact: "change", address: "GET /api/desk?since=<time>" },
+  { kind: "changes", artifact: "change", address: "GET /api/changes" },
+  { kind: "change", artifact: "change", address: "GET /api/changes/<id>" },
   {
     kind: "changed-files",
-    artefact: "change",
+    artifact: "change",
     address: "GET /api/changes/<id>/changed",
   },
-  { kind: "source", artefact: "change", address: "GET /api/changes/<id>/source" },
-  { kind: "step", artefact: "step", address: "GET /api/changes/<id>/steps/<step>" },
-  { kind: "file", artefact: "change", address: "GET /api/changes/<id>/files/<path>" },
-  { kind: "diff", artefact: "commit", address: "GET /api/changes/<id>/changed/<path>" },
-  { kind: "check-facts", artefact: "check fact", address: "GET /api/changes/<id>/checks" },
-  { kind: "commits", artefact: "commit", address: "GET /api/changes/<id>/commits" },
-  { kind: "skill-loads", artefact: "skill load", address: "GET /api/changes/<id>/loads" },
-  { kind: "frame-map", artefact: "frame map", address: "GET /api/changes/<id>/frame" },
+  { kind: "source", artifact: "change", address: "GET /api/changes/<id>/source" },
+  { kind: "step", artifact: "step", address: "GET /api/changes/<id>/steps/<step>" },
+  { kind: "file", artifact: "change", address: "GET /api/changes/<id>/files/<path>" },
+  { kind: "diff", artifact: "commit", address: "GET /api/changes/<id>/changed/<path>" },
+  { kind: "check-facts", artifact: "check fact", address: "GET /api/changes/<id>/checks" },
+  { kind: "commits", artifact: "commit", address: "GET /api/changes/<id>/commits" },
+  { kind: "skill-loads", artifact: "skill load", address: "GET /api/changes/<id>/loads" },
+  { kind: "frame-map", artifact: "frame map", address: "GET /api/changes/<id>/frame" },
   {
     kind: "interface-checks",
-    artefact: "design section and tiered check fact",
+    artifact: "design section and tiered check fact",
     address: "GET /api/changes/<id>/interface",
   },
-  { kind: "deal", artefact: "catalog entry", address: "GET /api/changes/<id>/deal" },
+  { kind: "deal", artifact: "catalog entry", address: "GET /api/changes/<id>/deal" },
   {
     kind: "pictures",
-    artefact: "visual and manifest",
+    artifact: "visual and manifest",
     address: "GET /api/changes/<id>/pictures",
   },
-  { kind: "notes", artefact: "capture and mark", address: "GET /api/changes/<id>/notes" },
-  { kind: "plans", artefact: "plan and ticket", address: "GET /api/plans" },
-  { kind: "plan", artefact: "plan and ticket", address: "GET /api/plans/<name>" },
-  { kind: "discussions", artefact: "discussion", address: "GET /api/discussions" },
-  { kind: "discussion", artefact: "discussion", address: "GET /api/discussions/<id>" },
+  { kind: "notes", artifact: "capture and mark", address: "GET /api/changes/<id>/notes" },
+  { kind: "plans", artifact: "plan and ticket", address: "GET /api/plans" },
+  { kind: "plan", artifact: "plan and ticket", address: "GET /api/plans/<name>" },
+  { kind: "discussions", artifact: "discussion", address: "GET /api/discussions" },
+  { kind: "discussion", artifact: "discussion", address: "GET /api/discussions/<id>" },
   {
     kind: "file",
-    artefact: "discussion",
+    artifact: "discussion",
     address: "GET /api/discussions/<id>/research/<file>",
   },
-  { kind: "interface", artefact: "path index", address: "GET /api/interface" },
-  { kind: "mark", artefact: "capture and mark", address: "GET /api/marks/<id>" },
-  { kind: "homes", artefact: "knowledge home", address: "GET /api/knowledge" },
-  { kind: "home", artefact: "knowledge home", address: "GET /api/knowledge/<home>" },
-  { kind: "pictures", artefact: "visual and manifest", address: "GET /api/pictures" },
-  { kind: "picture", artefact: "visual and manifest", address: "GET /api/pictures/<visual id>" },
-  { kind: "atlas", artefact: "subsystem page and journey", address: "GET /api/atlas" },
+  { kind: "interface", artifact: "path index", address: "GET /api/interface" },
+  { kind: "mark", artifact: "capture and mark", address: "GET /api/marks/<id>" },
+  { kind: "homes", artifact: "knowledge home", address: "GET /api/knowledge" },
+  { kind: "home", artifact: "knowledge home", address: "GET /api/knowledge/<home>" },
+  { kind: "pictures", artifact: "visual and manifest", address: "GET /api/pictures" },
+  { kind: "picture", artifact: "visual and manifest", address: "GET /api/pictures/<visual id>" },
+  { kind: "atlas", artifact: "subsystem page and journey", address: "GET /api/atlas" },
   {
     kind: "subsystem",
-    artefact: "subsystem page and journey",
+    artifact: "subsystem page and journey",
     address: "GET /api/atlas/subsystems/<name>",
   },
   {
     kind: "document",
-    artefact: "subsystem page and journey",
+    artifact: "subsystem page and journey",
     address: "GET /api/atlas/documents/<path>",
   },
-  { kind: "practice", artefact: "diagnostic", address: "GET /api/practice" },
-  { kind: "installed-file", artefact: "settings", address: "GET /api/practice/files/<path>" },
-  { kind: "roster", artefact: "skill load", address: "GET /api/roster" },
-  { kind: "skill", artefact: "skill load", address: "GET /api/roster/<skill>" },
-  { kind: "settings", artefact: "settings", address: "GET /api/settings" },
-  { kind: "catalog", artefact: "catalog entry", address: "GET /api/catalog" },
-  { kind: "search", artefact: "reference", address: "GET /api/search" },
+  { kind: "practice", artifact: "diagnostic", address: "GET /api/practice" },
+  { kind: "installed-file", artifact: "settings", address: "GET /api/practice/files/<path>" },
+  { kind: "roster", artifact: "skill load", address: "GET /api/roster" },
+  { kind: "skill", artifact: "skill load", address: "GET /api/roster/<skill>" },
+  { kind: "settings", artifact: "settings", address: "GET /api/settings" },
+  { kind: "catalog", artifact: "catalog entry", address: "GET /api/catalog" },
+  { kind: "search", artifact: "reference", address: "GET /api/search" },
+  { kind: "bindings", artifact: "commit", address: "GET /api/bindings" },
+  { kind: "people", artifact: "person", address: "GET /api/people" },
+  { kind: "picture-age", artifact: "person", address: "GET /api/picture" },
 ];
 
 /**
@@ -126,12 +134,12 @@ export const REMAINING_DOCUMENTS: readonly RemainingDocument[] = [
  * append-only JSON Lines file is marked by its name and home alone, each line
  * a record; a Markdown file opens with a `<!-- generated by ... -->` line.
  * `greenline tidy` removes only a finished change's working folder under
- * `.greenline/tmp/`, so it removes none of them: each is the change's record.
+ * the store's local `work/`, so it removes none of them: each is the change's record.
  */
 export const GENERATED_FILES: readonly GeneratedFile[] = [
   {
     name: "skills/<date>.jsonl",
-    home: ".greenline/ledger/<id>/",
+    home: `${RECORDS.ledger}/<id>/`,
     header: "none: append-only JSON Lines, one load per line, marked by its home",
     writer: "greenline event, from the harness's hook payloads",
     tidy: false,
@@ -139,7 +147,7 @@ export const GENERATED_FILES: readonly GeneratedFile[] = [
   },
   {
     name: "sessions/<date>-<session>.jsonl",
-    home: ".greenline/ledger/",
+    home: `${RECORDS.ledger}/`,
     header:
       "none: append-only JSON Lines, one load or one change named per line, marked by its home",
     writer: "greenline event, from the harness's hook payloads",
@@ -148,7 +156,7 @@ export const GENERATED_FILES: readonly GeneratedFile[] = [
   },
   {
     name: "frame-map.json",
-    home: ".greenline/ledger/<id>/",
+    home: `${RECORDS.ledger}/<id>/`,
     header: '"generatedBy": the command that derived it, the first key',
     writer: "`greenline event`, after each tool, from the record's frame section",
     tidy: false,
@@ -156,7 +164,7 @@ export const GENERATED_FILES: readonly GeneratedFile[] = [
   },
   {
     name: "frame-research-<n>.md",
-    home: ".greenline/ledger/<id>/",
+    home: `${RECORDS.ledger}/<id>/`,
     header: "<!-- generated by the research start: report <n> --> as the first line",
     writer: "the research start's fresh agent, one report per accepted topic",
     tidy: false,
@@ -164,33 +172,33 @@ export const GENERATED_FILES: readonly GeneratedFile[] = [
   },
   {
     name: "visuals.json",
-    home: ".greenline/ledger/<id>/",
+    home: `${RECORDS.ledger}/<id>/`,
     header: '"generatedBy": the command that wrote it, the first key',
     writer:
       "greenline event, after each tool once the change's folder in the visual home holds a visual, and greenline inspect after a delete",
     tidy: false,
-    note: "the change's links to its visuals in .greenline/visuals/<id>/",
+    note: `the change's links to its visuals in ${RECORDS.visuals}/<id>/`,
   },
   {
-    name: "survey.json",
-    home: ".greenline/ledger/interface/",
+    name: "survey/<source>/<fact>.json",
+    home: `${RECORDS.interface}/`,
     header: '"generatedBy": the command that wrote it, the first key',
     writer:
       "the CLI's survey, each row measured by a command, read by the agent or confirmed by the owner",
     tidy: false,
-    note: "the interface survey sheet, one source per row",
+    note: "one row of the interface survey sheet under its one source, one file for each row (J-253, ruling 13)",
   },
   {
-    name: "paths.json",
-    home: ".greenline/ledger/interface/",
+    name: "paths/<address>.json",
+    home: `${RECORDS.interface}/`,
     header: '"generatedBy": the command that wrote it, the first key',
     writer: "the capture command",
     tidy: false,
-    note: "the path index: per path of the interface its register, its last capture and its last scores",
+    note: "one address of the path index, its register, its last capture and its last scores, one file for each address (J-253, ruling 13)",
   },
   {
     name: "interface/<stamp>.json",
-    home: ".greenline/ledger/<id>/",
+    home: `${RECORDS.ledger}/<id>/`,
     header: '"generatedBy": the command that wrote it, the first key',
     writer: "greenline check interface",
     tidy: false,
@@ -198,7 +206,7 @@ export const GENERATED_FILES: readonly GeneratedFile[] = [
   },
   {
     name: "kept.json",
-    home: ".greenline/ledger/<id>/",
+    home: `${RECORDS.ledger}/<id>/`,
     header: '"generatedBy": the command that wrote it, the first key',
     writer: "greenline check interface --url --path, from a redesign's before",
     tidy: false,
@@ -206,7 +214,7 @@ export const GENERATED_FILES: readonly GeneratedFile[] = [
   },
   {
     name: "design-pick.json",
-    home: ".greenline/ledger/<id>/",
+    home: `${RECORDS.ledger}/<id>/`,
     header: '"generatedBy": the command that wrote it, the first key',
     writer: "greenline inspect's deal view, with the revision check",
     tidy: false,
@@ -214,7 +222,7 @@ export const GENERATED_FILES: readonly GeneratedFile[] = [
   },
   {
     name: "marks.jsonl",
-    home: ".greenline/ledger/<id>/, or .greenline/ledger/interface/ when no change is open on the mark's path",
+    home: `${RECORDS.ledger}/<id>/, or ${RECORDS.interface}/ when no change is open on the mark's path`,
     header:
       "none: append-only JSON Lines, the whole mark after each act per line, marked by its name",
     writer:

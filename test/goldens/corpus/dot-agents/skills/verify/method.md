@@ -100,7 +100,7 @@ When safe to write artifacts:
 └── verdict.md
 ```
 
-For a change, every probe, scratch script and before-and-after copy goes under the change's working folder, `<working folder>` in this skill's pages, never the host's temporary directory, and a check's facts cite paths inside the repository. The working files are deleted at close, so promote the relied-on instruments and results together, before the verdict is written, to the claim's evidence in the change's folder; an evidence reference into the working files never resolves. Asked for by name with no change open, the artifacts stay outside the repository and no repository file changes.
+For a change, every probe, scratch script and before-and-after copy goes in the change's working folder, `<working folder>` in this skill's pages, never the host's temporary directory, and a check's facts cite paths inside the repository. The working files are deleted at close, so promote the relied-on instruments and results together, before the verdict is written, to the claim's evidence in the change's folder; an evidence reference into the working files never resolves. Asked for by name with no change open, the artifacts stay outside the repository and no repository file changes.
 
 If artifacts may contain sensitive code, prompts, screenshots, HTTP bodies, or heap data, keep only the minimal inline evidence unless the user agrees to disk storage.
 

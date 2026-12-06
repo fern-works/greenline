@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Diagnose",
           "kind": "name",
           "reason": "The skill's title is its roster name, diagnose, which R22 gives the start diagnosing-bugs became.",
@@ -56,7 +63,7 @@
         },
         {
           "passage": "written",
-          "text": "## Handoff\n\nConsumes: the request's failure, or a red that resists a first read inside an open change\nProduces: the loop, the minimal reproducer and the confirmed cause, in the working files under .greenline/tmp/<id>/ and in the reply; nothing durable for a diagnosis alone\nNext: frame, under the mode the owner approves, with the cause in the record's start section, and the build step runs Phase 5; inside an open change, the step it stopped at; a diagnosis alone returns its findings in the reply",
+          "text": "## Handoff\n\nConsumes: the request's failure, or a red that resists a first read inside an open change\nProduces: the loop, the minimal reproducer and the confirmed cause, in the working files, `<id>/` in the folder the status's working files' line names under the id the change will take, and in the reply; nothing durable for a diagnosis alone\nNext: frame, under the mode the owner approves, with the cause in the record's start section, and the build step runs Phase 5; inside an open change, the step it stopped at; a diagnosis alone returns its findings in the reply",
           "kind": "pointer",
           "reason": "A start's handoff: what diagnose consumes, the loop and the cause it produces in the working files, and the step its hand reaches, frame under the approved mode, or the open change's step.",
           "gist": "The handoff: the loop and cause in working files; next is frame"
@@ -240,10 +247,10 @@
             {
               "segment": "4a3f63ca3a42",
               "find": "l.",
-              "replace": "l, in the working files, which git ignores.",
+              "replace": "l, in the working files, outside the project.",
               "kind": "home",
               "reason": "A throwaway harness is built in the change's working files, greenline's git-ignored home for them, named at the step that builds it. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
-              "gist": "A throwaway harness is built in .greenline/tmp/, which git ignores"
+              "gist": "A throwaway harness is built in the change's working files"
             },
             {
               "segment": "8bdbace1776f",
@@ -1024,7 +1031,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe loop, the reproducer and the probes live in the working files, `.greenline/tmp/<id>/`, which git ignores and the close step deletes; what the change's record relies on is copied into its folder, `.greenline/ledger/<id>/`.",
+          "text": "## Where its work lands\n\nThe loop, the reproducer and the probes live in the working files, `<id>/` in the folder the status's working files' line names, under the id the change will take, which the project never holds and the close step deletes; what the change's record relies on is copied into its folder, `ledger/<id>/`.",
           "kind": "home",
           "reason": "diagnose's mechanics: the working files its loop and probes live in and the change's folder that keeps what the record relies on, held apart since J-93 S2.",
           "gist": "The loop's working files and the change's folder"
@@ -4889,15 +4896,15 @@
     {
       "promise": "Declare done only after the original repro no longer reproduces and the regression test passes.",
       "page": "method.md",
-      "kind": "hold",
-      "where": "done-checks",
+      "kind": "fact",
+      "where": "done-checks, greenline's writer",
       "cost": "cheap"
     },
     {
       "promise": "Throwaway probes stay in the working files that the close deletes, and what the record relies on is copied into the change's folder first.",
       "page": "method.md",
       "kind": "fact",
-      "where": "the working files nudge, \"its working files remain in .greenline/tmp/ID/\"",
+      "where": "the working files nudge, \"its working files remain in the working folder ID/\"",
       "cost": "free",
       "oracle": "The situation line and the setup"
     },

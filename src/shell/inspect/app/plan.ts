@@ -8,7 +8,7 @@ import type {
 } from "../../../core/inspector/documents.ts";
 import { pathOf } from "./addresses.ts";
 import {
-  ArtefactFold,
+  ArtifactFold,
   Callout,
   Empty,
   PartFailed,
@@ -17,6 +17,7 @@ import {
   StateWord,
   Tag,
 } from "./ui.ts";
+import { RECORDS } from "../../../core/store.ts";
 
 /*
  * The plan's components: a plan's row with its tickets' progress, a
@@ -114,7 +115,7 @@ export function PlansEmpty(props: { readonly unavailable: string | null }): Comp
         h(
           "p",
           null,
-          "A plan directory exists only when a change's plan step splits the work into tickets, under .greenline/plans/, listed here with each ticket's progress.",
+          `A plan directory exists only when a change's plan step splits the work into tickets, under ${RECORDS.plans}/, listed here with each ticket's progress.`,
         ),
       )
     : h(PartFailed, { reads: "the plans", reason: props.unavailable });
@@ -237,7 +238,7 @@ export function PlanDocumentCard(props: {
   readonly plan?: string;
 }): ComponentChild {
   const document = props.document;
-  return h(ArtefactFold, {
+  return h(ArtifactFold, {
     id: document.file,
     kind: "plan document",
     component: "PlanDocumentCard",

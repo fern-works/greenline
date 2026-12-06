@@ -1,15 +1,15 @@
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
 import { parseJson } from "../core/contract.ts";
 import { dealAskQuery } from "../core/deal-ask.ts";
 import { atomicWriteFile } from "./fs/io.ts";
 import { pathOf } from "./inspect/app/addresses.ts";
+import { localPath } from "./store.ts";
 
 /*
  * The deal a change last dealt, kept for its address (J-142 S1): `greenline
  * deal` writes the deal view's ask to the change's working folder,
- * `.greenline/tmp/<id>/deal.json`, and `greenline view deal` and the view
+ * `deal.json` in the change's working folder, and `greenline view deal` and the view
  * line read it back, so the address shows the three directions the command
  * dealt rather than a deal of their own. A working file, which tidy removes
  * with the folder.
@@ -31,7 +31,7 @@ const DEAL_RECORD = z
 export function recordDeal(root: string, change: string, view: string): void {
   const ask = dealAskQuery(view.includes("?") ? view.slice(view.indexOf("?")) : "");
   atomicWriteFile(
-    join(root, ".greenline", "tmp", change, DEAL_FILE),
+    localPath(root, "work", change, DEAL_FILE),
     `${JSON.stringify({ generatedBy: "greenline deal", ask }, null, 2)}\n`,
   );
 }
@@ -45,7 +45,7 @@ export function recordDeal(root: string, change: string, view: string): void {
 export function keptDealAsk(root: string, change: string): string | undefined {
   try {
     const read = DEAL_RECORD.safeParse(
-      parseJson(readFileSync(join(root, ".greenline", "tmp", change, DEAL_FILE), "utf8")),
+      parseJson(readFileSync(localPath(root, "work", change, DEAL_FILE), "utf8")),
     );
     return read.success ? dealAskQuery(read.data.ask) : undefined;
   } catch {
@@ -62,7 +62,7 @@ export function keptDealAsk(root: string, change: string): string | undefined {
  */
 export function keptDealAt(root: string, change: string): number | undefined {
   try {
-    return statSync(join(root, ".greenline", "tmp", change, DEAL_FILE)).mtimeMs;
+    return statSync(localPath(root, "work", change, DEAL_FILE)).mtimeMs;
   } catch {
     return undefined;
   }
@@ -81,7 +81,7 @@ export function dealPath(root: string, change: string, direction?: string): stri
   let ask = "";
   try {
     const read = DEAL_RECORD.safeParse(
-      parseJson(readFileSync(join(root, ".greenline", "tmp", change, DEAL_FILE), "utf8")),
+      parseJson(readFileSync(localPath(root, "work", change, DEAL_FILE), "utf8")),
     );
     if (read.success) ask = dealAskQuery(read.data.ask);
   } catch {

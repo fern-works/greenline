@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  CLAUDE_RULES_FILE,
+  harnessOfFile,
+  personalProjection,
   POLICY_BLOCK_KEY,
   renderAgentsPolicyBlock,
   renderClaudePolicyBlock,
@@ -293,35 +296,28 @@ describe("renderClaudePolicyBlock", () => {
   });
 });
 
-/** The git hooks' scripts and dsh's adapter, which every default workspace holds (J-93 S3). */
-const HOOK_FILES = [
-  ".greenline/hooks/commit-msg",
-  ".greenline/hooks/dsh.json",
-  ".greenline/hooks/post-rewrite",
-  ".greenline/hooks/pre-commit",
-  ".greenline/hooks/pre-push",
-  ".greenline/hooks/pre-rebase",
-  ".greenline/hooks/prepare-commit-msg",
-  ".greenline/hooks/reference-transaction",
-];
+/** dsh's adapter, which every default workspace holds (J-93 S3), in that harness's own wiring (J-250, ruling 21); the git hooks write no script into the project (J-248, ruling 12). */
+const HOOK_FILES = [".dsh/hooks/greenline.json"];
 
 describe("renderProjection (golden)", () => {
   it("renders the fixture corpus byte-exactly for both targets", () => {
     const projection = renderProjection(fixtureConfiguration, fixtureInstallation());
     expect(projection.map((file) => file.path)).toEqual([
+      ".agents/skills/LEDGER.md",
+      ".agents/skills/THIRD_PARTY_NOTICES.md",
+      ".agents/skills/WORK.md",
       ".agents/skills/delivery-review/SKILL.md",
       ".agents/skills/delivery-review/agents/openai.yaml",
       ".agents/skills/grilling/SKILL.md",
       ".agents/skills/grilling/agents/openai.yaml",
       ".claude/settings.json",
+      ".claude/skills/LEDGER.md",
+      ".claude/skills/THIRD_PARTY_NOTICES.md",
+      ".claude/skills/WORK.md",
       ".claude/skills/delivery-review/SKILL.md",
       ".claude/skills/grilling/SKILL.md",
       ".codex/hooks.json",
-      ".greenline/THIRD_PARTY_NOTICES.md",
-      ".greenline/WORK.md",
       ...HOOK_FILES,
-      ".greenline/ledger/README.md",
-      ".greenline/tmp/.gitignore",
       "AGENTS.md",
       "CLAUDE.md",
       "agents/openai.yaml",
@@ -395,34 +391,31 @@ describe("renderProjection (golden)", () => {
     expect(roster).toContain("review: `delivery-review`");
   });
 
-  it("keeps both policy blocks and the tmp gitignore even with an empty corpus", () => {
+  it("J-250 S1 keeps both policy blocks and the guides even with an empty corpus", () => {
     const projection = renderProjection(fixtureConfiguration, fixtureInstallation({ skills: [] }));
     expect(projection.map((file) => file.path)).toEqual([
+      ".agents/skills/LEDGER.md",
+      ".agents/skills/THIRD_PARTY_NOTICES.md",
+      ".agents/skills/WORK.md",
       ".claude/settings.json",
+      ".claude/skills/LEDGER.md",
+      ".claude/skills/THIRD_PARTY_NOTICES.md",
+      ".claude/skills/WORK.md",
       ".codex/hooks.json",
-      ".greenline/THIRD_PARTY_NOTICES.md",
-      ".greenline/WORK.md",
       ...HOOK_FILES,
-      ".greenline/ledger/README.md",
-      ".greenline/tmp/.gitignore",
       "AGENTS.md",
       "CLAUDE.md",
     ]);
   });
 
-  it("renders the self-ignoring tmp workspace gitignore for every target", () => {
-    // The ephemeral home (operator ruling, 2026-08-29): skills scratch in
-    // .greenline/tmp/<skill>/ instead of host temp dirs; the directory
-    // ignores itself and only the ignore file survives a clone.
-    const projection = renderProjection(fixtureConfiguration, fixtureInstallation());
-    const tmp = projection.find((file) => file.path === ".greenline/tmp/.gitignore");
-    expect(tmp?.kind).toBe("file");
-    expect(tmp?.content).toContain("*\n!.gitignore\n");
+  it("J-250 S1 writes no greenline folder into the project: the guides stand in each target's skills folder alone", () => {
     const claudeOnly = renderProjection(
       manifestWith({ targets: ["claude-code"] }),
       fixtureInstallation(),
-    );
-    expect(claudeOnly.some((file) => file.path === ".greenline/tmp/.gitignore")).toBe(true);
+    ).map((file) => file.path);
+    expect(claudeOnly.some((path) => path.startsWith(".greenline/"))).toBe(false);
+    expect(claudeOnly).toContain(".claude/skills/LEDGER.md");
+    expect(claudeOnly.some((path) => path.startsWith(".agents/"))).toBe(false);
   });
 
   it("emits a deterministic projection for identical inputs", () => {
@@ -599,7 +592,7 @@ describe("S16b the ledger guide carries the skeleton of each mode", () => {
   const installation = fixtureInstallation();
   const guideOf = (manifest: Manifest): string =>
     renderProjection(manifest, installation).find(
-      (file) => file.path === ".greenline/ledger/README.md",
+      (file) => file.path === ".claude/skills/LEDGER.md",
     )?.content ?? "";
 
   it("S16b replaces the skeletons line with one skeleton per mode, generated from the definition", () => {
@@ -632,5 +625,67 @@ describe("S16b the ledger guide carries the skeleton of each mode", () => {
     expect(guideOf(manifestWith({ trials: [] }))).toBe(
       renderLedgerGuide(installation.ledgerGuide, installation.modes),
     );
+  });
+});
+
+describe("J-251 the personal layout", () => {
+  const paths = (files: readonly { readonly path: string }[]): readonly string[] =>
+    files.map((file) => file.path);
+
+  it("writes the block in the rules file, the hooks in the local settings file and no CLAUDE.md, the same skills as the team's", () => {
+    const manifest = manifestWith({ targets: ["claude-code"] });
+    const team = renderProjection(manifest, fixtureInstallation());
+    const personal = renderProjection(manifest, fixtureInstallation(), new Set(), "personal");
+    expect(paths(personal)).toContain(CLAUDE_RULES_FILE);
+    expect(paths(personal)).toContain(".claude/settings.local.json");
+    expect(paths(personal)).not.toContain("CLAUDE.md");
+    expect(paths(personal)).not.toContain("AGENTS.md");
+    expect(paths(personal)).not.toContain(".claude/settings.json");
+    const block = team.find((file) => file.path === "AGENTS.md")?.content ?? "";
+    expect(personal.find((file) => file.path === CLAUDE_RULES_FILE)?.content).toBe(`${block}\n`);
+    expect(paths(personal).filter((path) => path.startsWith(".claude/skills/"))).toEqual(
+      paths(team).filter((path) => path.startsWith(".claude/skills/")),
+    );
+  });
+
+  it("writes the AGENTS.md block where Codex is a target, and every adapter's file as the team's does", () => {
+    const personal = renderProjection(
+      manifestWith({ targets: ["codex", "claude-code"] }),
+      fixtureInstallation(),
+      new Set(["cursor"]),
+      "personal",
+    );
+    expect(paths(personal)).toContain("AGENTS.md");
+    expect(paths(personal)).toContain(".codex/hooks.json");
+    expect(paths(personal)).toContain(".cursor/hooks.json");
+    expect(paths(personal)).toContain(".dsh/hooks/greenline.json");
+  });
+
+  it("leaves out each harness with a tracked file, names that file, and never keeps a tracked file of no harness", () => {
+    const files = renderProjection(
+      manifestWith({ targets: ["codex", "claude-code"] }),
+      fixtureInstallation(),
+      new Set(["cursor"]),
+      "personal",
+    );
+    const kept = personalProjection(files, new Set(["AGENTS.md", ".cursor/hooks.json"]));
+    expect(kept.leftOut).toEqual([
+      { harness: "codex", tracked: "AGENTS.md" },
+      { harness: "cursor", tracked: ".cursor/hooks.json" },
+    ]);
+    expect(paths(kept.files).some((path) => harnessOfFile(path) === "codex")).toBe(false);
+    expect(paths(kept.files)).toContain(CLAUDE_RULES_FILE);
+    expect(paths(kept.files)).not.toContain(".cursor/hooks.json");
+    expect(personalProjection(files, new Set()).leftOut).toEqual([]);
+  });
+
+  it("names each rendered file's harness", () => {
+    expect(harnessOfFile("AGENTS.md")).toBe("codex");
+    expect(harnessOfFile("agents/openai.yaml")).toBe("codex");
+    expect(harnessOfFile(".agents/skills/WORK.md")).toBe("codex");
+    expect(harnessOfFile(CLAUDE_RULES_FILE)).toBe("claude-code");
+    expect(harnessOfFile(".dsh/hooks/greenline.json")).toBe("dsh");
+    expect(harnessOfFile(".gemini/settings.json")).toBe("gemini");
+    expect(harnessOfFile("README.md")).toBeUndefined();
   });
 });

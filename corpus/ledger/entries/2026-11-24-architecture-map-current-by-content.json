@@ -1,0 +1,101 @@
+{
+  "schema": "greenline.entry/v2",
+  "id": "2026-11-24-architecture-map-current-by-content",
+  "kind": "change",
+  "previous": {
+    "id": "2026-11-24-explain-atlas-one-file-per-page",
+    "sha256": "6e7c9f94b9070042a18eb2daba983d40157881987fc6d88f801eec27eaec6086"
+  },
+  "subject": "skill:architecture-map",
+  "recipe": "c1eb09f5e34dc13f5582fc68170036670b4917c738e8fb6c4d7e2401e94e7735",
+  "result": "8d0bec000976b11c9ae2acf4598b1205de17e5394d0028b41dbdb59a0ec969a2",
+  "pages": [
+    {
+      "path": "references/greenline.md"
+    }
+  ],
+  "gist": "The map is current by the content it covers",
+  "reason": "The map's manifest names the content of the files it covers, which greenline writes, so the map is current while that content stands, and the atlas line says whether it is current.",
+  "authorisedBy": {
+    "date": "2026-11-24",
+    "words": "J-253 S1, on the operator's words of 2026-11-22, \"now start the promotion\" and \"we want super fast implementation for the jobs like implementer + one reviewer + one fix loop per job\": a branch's records ride its twin and reach the artifacts' main when the code lands, by merge, rebase or squash, found four ways and merged; the knowledge's pages are one file each, naming the content of the files they cover, current while that content stands, and a current page another twin holds is taken before a refresh"
+  },
+  "ruling": [
+    {
+      "date": "2026-10-04",
+      "words": "the operator's rulings of 2026-10-04, \"cool then lock everything in\": every change in every mode has one record its steps write, which replaced the tickets' execution accounts, and a habit writes none of its own"
+    },
+    {
+      "date": "2026-10-08",
+      "words": "R21 of 2026-10-08: a candidate bound to orchestration, a harness's mechanisms or subagent configuration is never taken as written; its portable form is taken (\"greenline is supposed to work in any harness cli\"), ruled with \"yes go ahead\""
+    },
+    {
+      "date": "2026-10-09",
+      "words": "J-59, on the operator's words of 2026-10-09 ('okay then implement all of this'): a gist of at most twelve words on every account whose reason is stated; no text, measure or method changes"
+    },
+    {
+      "date": "2026-10-18",
+      "words": "The operator's words of 2026-10-18 on the redesign (N-56, items 2 and 7), \"we need the upstream prose upfront and references hold how to work meaning the artefacts etc\" and, on the ingest procedures, \"we wanna have there prose .. what we don't wanna have is there artefact system and fit them to use ours\"; and J-93 S2's finalise words of 2026-10-19, \"Fast route, merged slices, parallel jobs (Recommended)\": a skill's front is the upstream prose its recipe cuts, and its mechanics, where its work lands, its section's form, its depths at each mode and its commands, stand on its references page"
+    },
+    {
+      "date": "2026-10-22",
+      "words": "the register's rows of 2026-10-22 on the visual system, on the operator's words of 2026-10-22 (\"we will include all good sources, we will use each source for specific kind of diagram representation\" and \"nothing goes to trial, all the visual systems are done now and permanently part of the greenline agent and system\"): one home for every durable visual, .greenline/visuals/, each visual with its manifest; every visual source a permanent default, each for its kind of picture; the atlas a system of its own whose refresh is offered, never taken unasked; and the register's row of 2026-10-24, no migration code (J-110)"
+    },
+    {
+      "date": "2026-10-28",
+      "words": "J-147, under J-147's finalise words, the operator's words of 2026-10-28: and we get this done earliest so this can be seen in the qa runs as they work or not; and the card of 2026-10-28: Adopt both, with the improvements; on the register's rows of 2026-10-28 on the visual system's flow, the documents' drift, the one maker rule and the offer at every turn with the permanent pages refreshed at the close. The series' finding on the pictures: over 101 runs the agent never offered a lasting visual on its own, never proposed the atlas's first pages and never refreshed a subsystem page"
+    },
+    {
+      "date": "2026-10-28",
+      "words": "The operator's words of 2026-10-28 on the keeper of a prose method, \"ingestion of prose skills from upstream kind of needs a thinking in direction of a cli based keeper, holder kind of architecture which makes sure the prose worked\", with the card \"Draft J-153 now, with the roster audit\" and the card \"Adopt the four-part test with the cost classes and the caps\": a feature of greenline is prose plus its keeper, and each skill's recipe lists the promises its pages state, each with the fact, hold, record or oracle that keeps it, or its gap marked by the keeper test (J-153 S4)"
+    },
+    {
+      "date": "2026-11-05",
+      "words": "The operator's words of 2026-11-05, \"okay we will do this as you laid out\", on the design laid before them, a computed situation line for the proposal widened to the skills a change owes, and the register's row of that day, \"The keeper over the oracle\": a skill's invocation cases are trigger rows carried as data, widened by rows and bounded by the mode's reading budget, never by sentences in the block"
+    },
+    {
+      "date": "2026-11-05",
+      "words": "J-175 S1, on the operator's lock words of 2026-11-05, \"okay then please lock on both these jobs\", over the design they accepted that day, \"okay we will do this as you laid out\", and the register's rows of that day, \"The keeper over the oracle\" and \"The seven cuts\": the conduct the 0.2.0 series on Codex found missing enters the skills as words with the conduct row or scenario that tests it, and the words the mechanisms now hold leave"
+    },
+    {
+      "date": "2026-11-05",
+      "words": "The operator's words of 2026-11-05, \"I saw the linear run inspect and realised very less skills were invoked and I have a feeling that more could have been selected and used; we need widening of invocation cases and make it a bit loose\", and \"okay then please lock on both these jobs\": every start and habit carries its invocation cases as trigger rows, loosened by mode within the mode's reading budget, its description naming the same cases"
+    },
+    {
+      "date": "2026-11-06",
+      "words": "The operator's card of 2026-11-06, \"Finalise at 300 words a front (Recommended)\", on the sixth of the seven cuts of the card of 2026-11-05, \"Cut all seven (Recommended)\": the block under 1,500 words and a skill's front under 300; each front keeps the sentences its step reads first, and every other sentence moves unchanged, in its order, to the page the front points to"
+    },
+    {
+      "date": "2026-11-08",
+      "words": "J-204 S1, on the operator's words of 2026-11-08, \"you have my go, see this through release of 0.2.0\" and \"draft it the way you recommend and we fold this within 0.2.0 as well\", fast with the review waived, under the register's row of 2026-11-08, \"One offer per change at the caps\": the picture decision a table in show-me's method that the block points at, one offer of a kept picture per change at the caps in one line the turn's end counts, never a lost picture's remake, and a brief before every durable picture, read into its manifest and shown on its card"
+    },
+    {
+      "date": "2026-11-23",
+      "words": "J-249 S1, on the operator's words of 2026-11-22, \"now start the promotion\" and \"we want super fast implementation for the jobs like implementer + one reviewer + one fix loop per job\": a change's record lives in its checkout's records folder outside the project, and the checks on a record's claims are greenline's writer's, at greenline save and at every commit it makes, so each promise those checks keep names the writer as its keeper"
+    },
+    {
+      "date": "2026-11-23",
+      "words": "J-250 S1, on the operator's words of 2026-11-22, \"now start the promotion\" and \"we want super fast implementation for the jobs like implementer + one reviewer + one fix loop per job\": the last greenline files leave the project, so the shipped text names no greenline folder there, names a record's place by its path in the records folder the status prints, and each skill opens with the sentence that makes it inert where greenline is not installed, an edit of the kind home"
+    },
+    {
+      "date": "2026-11-24",
+      "words": "J-253 S1, on the operator's words of 2026-11-22, \"now start the promotion\" and \"we want super fast implementation for the jobs like implementer + one reviewer + one fix loop per job\": a branch's records ride its twin and reach the artifacts' main when the code lands, by merge, rebase or squash, found four ways and merged; the knowledge's pages are one file each, naming the content of the files they cover, current while that content stands, and a current page another twin holds is taken before a refresh"
+    }
+  ],
+  "measure": {
+    "stub": false,
+    "sources": [
+      {
+        "source": "almendili",
+        "segments": 285,
+        "taken": 236,
+        "exact": 230,
+        "retention": 0.9745762711864406,
+        "coverage": 0.8280701754385965,
+        "meetsMinimum": true,
+        "creditLine": false
+      }
+    ],
+    "growth": 1465
+  }
+}

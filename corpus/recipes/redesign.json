@@ -25,6 +25,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Redesign\n\nA redesign changes how a working interface looks without breaking what it does. Start it before any edit when the owner asks for a page, a screen or a whole site to be redesigned, or for a working page to look different while it keeps what it does, such as denser, cleaner or like another product; it captures what stands, writes down what must survive, states the constraint, and hands the work on at careful, where the design step and two reviews carry it.\n\n1. **Name the depth.** A polish keeps the system and fixes its details; a restyle replaces the material and keeps the structure; a full redesign replaces both. An audit alone writes findings and changes nothing.",
           "kind": "method",
           "reason": "The start redesign's part 1 of 2 in greenline's words, from the sources J-122's verdicts route to it (J-123 S3). J-174 widens when the start runs to a working page asked to look different while it keeps what it does, before any edit (j109t-linear request 6, report finding 5 and verdict F4: \"Make the issues list denser, like Linear's\" built without the start), a scope correction that keeps the method.",
@@ -113,7 +120,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\n- The before's captures are visuals of the form `capture` under the change's folder in the visual home, `.greenline/visuals/<id>/`, each with its manifest naming the route, the width and the commit; `greenline check interface --url <address> --path <route>` takes them at the three widths.\n- The kept list is `.greenline/ledger/<id>/kept.json`: per route its links, fields, handlers, test hooks, script hooks and headings, as the capture command reads them from the page, with any entry you add by hand. At verify the same command takes the after and compares it with the list.\n- The constraint stands in the record's `## start` section, with the depth, the routes in scope and the owner's words confirming it.",
+          "text": "## Where its work lands\n\n- The before's captures are visuals of the form `capture` under the change's folder in the visual home, `visuals/<id>/`, each with its manifest naming the route, the width and the commit; `greenline check interface --url <address> --path <route>` takes them at the three widths.\n- The kept list is `ledger/<id>/kept.json`: per route its links, fields, handlers, test hooks, script hooks and headings, as the capture command reads them from the page, with any entry you add by hand. At verify the same command takes the after and compares it with the list.\n- The constraint stands in the record's `## start` section, with the depth, the routes in scope and the owner's words confirming it.",
           "kind": "home",
           "reason": "The start redesign's references page: where its work lands in the workspace and its commands (J-123 S3).",
           "gist": "States where redesign's work lands and its commands"
@@ -150,7 +157,7 @@
       "reason": "It reaches the owner's working pages. The Linear replay's F5 (part 004, 004/005 to 004/008, oracle 009) records a redesign with no before capture and no kept list, and a free fact would fire once per turn per change. In that run the start was never named, so this fact fires only once the design step routes a redesign to the start. No fix-round job names this."
     },
     {
-      "promise": "The kept list is written page by page to .greenline/ledger/<id>/kept.json: every link, field, form action, handler, test hook, queried id and class, and the headings, figures and images.",
+      "promise": "The kept list is written page by page to ledger/<id>/kept.json: every link, field, form action, handler, test hook, queried id and class, and the headings, figures and images.",
       "page": "method.md",
       "kind": "gap",
       "cost": "free",
@@ -185,8 +192,8 @@
     {
       "promise": "At verify the after is compared with the kept list, and a kept entry that is gone holds the close.",
       "page": "method.md",
-      "kind": "hold",
-      "where": "done-checks",
+      "kind": "fact",
+      "where": "done-checks, greenline's writer",
       "cost": "cheap",
       "oracle": "A redesign with the kept list"
     },

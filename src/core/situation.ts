@@ -15,6 +15,7 @@
  */
 
 import { groundLine, groundSettingLine, type GroundSetting } from "./ground.ts";
+import { RECORDS } from "./store.ts";
 
 /** The commits HEAD reaches and the branch it names, or why git cannot say. */
 export type CommitsReading =
@@ -46,7 +47,7 @@ export const KNOWLEDGE_HOMES: readonly {
   readonly path: string;
   readonly folder: boolean;
 }[] = [
-  { kind: "decisions", path: ".greenline/DECISIONS.md", folder: false },
+  { kind: "decisions", path: RECORDS.decisions, folder: false },
   { kind: "adr", path: "docs/adr", folder: true },
   { kind: "glossary", path: "GLOSSARY.md", folder: false },
   { kind: "glossary", path: "GLOSSARY-MAP.md", folder: false },
@@ -67,16 +68,19 @@ export type LanguagesReading =
   | { readonly kind: "unknown"; readonly why: string };
 
 /**
- * The ids of the changes stopped on other local `greenline/*` branches, and
+ * The ids of the changes stopped on the store's twins of other `greenline/*`
+ * branches, whatever branches the clone holds (J-274, ruling 3), and
  * for each whose branch a worktree has checked out, that worktree's path,
- * from the main checkout's root where it stands inside it, or why git cannot
- * say.
+ * from the main checkout's root where it stands inside it, and for each
+ * another live clone holds stopped by its holding twin, that clone's folder
+ * (J-303, ruling 3), or why git cannot say.
  */
 export type StoppedElsewhere =
   | {
       readonly kind: "known";
       readonly changes: readonly string[];
       readonly worktrees: readonly { readonly id: string; readonly path: string }[];
+      readonly clones?: readonly { readonly id: string; readonly path: string }[];
     }
   | { readonly kind: "unknown"; readonly why: string };
 
@@ -86,7 +90,7 @@ export type StoppedElsewhere =
  * and whose agent, on main, found it and asked the owner for direction
  * before it asked for the merge): the local branches, and the
  * remote-tracking ones no local branch names, whose tree holds no
- * `.greenline/manifest.json` where the default branch holds one, the
+ * `.greenline.json` where the default branch holds one, the
  * default branch's own copies and the branch HEAD names left out; `base`
  * is that default branch, null where none holds the manifest; `proceed` is
  * the manifest's mode where it names one, null otherwise. Unknown where git
@@ -109,8 +113,9 @@ const PREDATING_NAMED = 10;
  * the mirror print (J-213 S1): their names, the first ten and a count of the
  * rest, or none; where `proceed` names a mode, what a request for their
  * files owes, the merge of the default branch into the branch proposed as
- * the one yes with no direction asked first, and a new session there once
- * it is done, as J-206 S1's status line says of the session
+ * the one yes with no direction asked first, and, once it is done, the
+ * record opened with that yes and a new session there that carries on from
+ * it (J-276, ruling 10), as J-206 S1's status line says of the session
  * (`./ground.ts`, `predatesStatusLine`).
  * @param reading the branches
  * @returns the line, unindented
@@ -124,7 +129,7 @@ export function predatingText(reading: PredatingBranches): string {
   const owed =
     proceed === null
       ? ""
-      : `; a request for their files under proceed ${proceed} proposes the merge of ${base} into the branch as the one yes, asks no direction first, and once it is done the owner starts a new session there`;
+      : `; a request for their files under proceed ${proceed} proposes the merge of ${base} into the branch as the one yes, asks no direction first, and once it is done opens the record with that yes, a record being no edit of the code, and the owner starts a new session there, which carries on from it`;
   return `branches before the practice: ${named}${owed}`;
 }
 
@@ -148,6 +153,8 @@ export type GroundReading =
       readonly setting: GroundSetting | null;
       readonly branch?: string | null;
       readonly offered?: boolean;
+      /** True on a personal install, whose proposal offers the branch alone (J-251, ruling 8); absent elsewhere. */
+      readonly personal?: boolean;
     };
 
 /** How many change records the ledger holds, or why that cannot be said. */
@@ -201,6 +208,10 @@ export interface Situation {
   /** The orientation the facts above call for, which the agent reads rather than derives. */
   readonly orientation: Orientation;
   readonly stoppedElsewhere: StoppedElsewhere;
+  /** The done changes on other branches' twins whose records have not landed, read on the default branch alone (J-289, ruling 3); none where none is, or off the base. */
+  readonly doneElsewhere?: readonly DoneElsewhere[];
+  /** The open changes whose records stand on other branches' twins, read on the default branch alone (J-296, ruling 4); none where none is, or off the base. */
+  readonly openOnTwins?: readonly OpenOnTwin[];
   /** The branches cut before the install (J-213 S1); the reader always gives it, a situation built without it prints no line. */
   readonly predating?: PredatingBranches;
   /** The changes open in another checkout git lists, each with its path (J-143 S2); none where none is. */
@@ -208,6 +219,86 @@ export interface Situation {
   /** The remote and whether it is a forge, which the close's landing offer reads (J-130 S1). */
   readonly remote: RemoteReading;
   readonly ground: GroundReading;
+}
+
+/**
+ * A done change whose record another branch's twin holds and whose records
+ * have not reached the artifacts' `main` (J-289, ruling 3): the branch, and
+ * why: its code has not landed, its landing was declined on the owner's
+ * words, or, with no code of its own, its records wait on another change's
+ * landing.
+ */
+export interface DoneElsewhere {
+  readonly id: string;
+  readonly branch: string;
+  readonly waits: "code" | "records" | "declined";
+  /** The folder of another live clone that holds the branch and the change done there, by its holding twin (J-303, ruling 3). */
+  readonly clone?: string | undefined;
+}
+
+/** Why a done change's records stay off the artifacts' `main`, in the words the status and the opening give (J-289, ruling 3). */
+export function doneWaitWords(waits: DoneElsewhere["waits"]): string {
+  switch (waits) {
+    case "code":
+      return "its records wait on its code's landing to reach the artifacts' main";
+    case "records":
+      return "it made no code commit, and its records wait on another change's landing to reach the artifacts' main";
+    case "declined":
+      return "its landing was declined on the owner's words, so its records stay off the artifacts' main";
+  }
+}
+
+/**
+ * The situation's line naming the done changes on other branches whose
+ * records have not landed (J-289, ruling 3), or undefined where none is.
+ * @param done the changes
+ * @returns the line, unindented
+ */
+function doneElsewhereText(done: readonly DoneElsewhere[]): string | undefined {
+  if (done.length === 0) return undefined;
+  return `done on other branches, not landed: ${done
+    .map(
+      (entry) =>
+        `${entry.id} on ${entry.branch}${entry.clone === undefined ? "" : `, done in the clone at ${entry.clone}`}, ${doneWaitWords(entry.waits)}`,
+    )
+    .join("; ")}`;
+}
+
+/**
+ * An open change whose record another branch's twin holds as last saved
+ * (J-296, ruling 4), as after a removed clone's saves joined that twin: the
+ * change, and the branch it resumes on; or open in another live clone that
+ * holds the branch by its holding twin, and that clone's folder (J-303,
+ * ruling 3).
+ */
+export interface OpenOnTwin {
+  readonly id: string;
+  readonly branch: string;
+  /** The folder of another live clone that holds the branch and the change open there, where it goes on. */
+  readonly clone?: string | undefined;
+}
+
+/**
+ * The words for an open change on another branch's twin, which the
+ * situation and the opening give (J-296, ruling 4).
+ * @param open the change and its branch
+ * @returns the words
+ */
+export function openOnTwinWords(open: OpenOnTwin): string {
+  return open.clone === undefined
+    ? `${open.id} on ${open.branch}, its record saved on that branch's twin; it resumes on ${open.branch}, switched to first`
+    : `${open.id} on ${open.branch}, open in the clone at ${open.clone}, which holds ${open.branch}; it goes on in that clone`;
+}
+
+/**
+ * The situation's line naming the open changes whose records stand on
+ * other branches' twins (J-296, ruling 4), or undefined where none is.
+ * @param open the changes
+ * @returns the line, unindented
+ */
+function openOnTwinsText(open: readonly OpenOnTwin[]): string | undefined {
+  if (open.length === 0) return undefined;
+  return `open on other branches: ${open.map(openOnTwinWords).join("; ")}`;
 }
 
 /** A change whose record stands open in another checkout git lists, and that checkout's path from the main checkout's root. */
@@ -382,7 +473,7 @@ const EXTENSIONS: ReadonlyMap<string, string> = new Map([
 /**
  * The languages at the roots: each file's language by its extension, under
  * the root it stands in, `.` for a file at the top of the tree and the
- * top-level folder otherwise; the workspace's own `.greenline/` and the files
+ * top-level folder otherwise; the workspace's own `.greenline.json` and the files
  * greenline installed are left out.
  * @param files the repository's files, from its root, forward slashes
  * @param installed the paths greenline installed, from the lock
@@ -394,7 +485,7 @@ export function languagesAt(
 ): readonly LanguageRoots[] {
   const found = new Map<string, Set<string>>();
   for (const file of files) {
-    if (file.startsWith(".greenline/") || installed.has(file)) continue;
+    if (installed.has(file)) continue;
     const extension = extensionOf(file);
     const language = extension === undefined ? undefined : EXTENSIONS.get(extension);
     if (language === undefined) continue;
@@ -437,7 +528,7 @@ function extensionOf(file: string): string | undefined {
 }
 
 /**
- * How many documents the tree holds, by extension, with `.greenline/` and the
+ * How many documents the tree holds, by extension, with `.greenline.json` and the
  * files greenline installed left out as {@link languagesAt} leaves them.
  * @param files the repository's files, from its root, forward slashes
  * @param installed the paths greenline installed, from the lock
@@ -445,7 +536,7 @@ function extensionOf(file: string): string | undefined {
  */
 export function documentsAt(files: readonly string[], installed: ReadonlySet<string>): number {
   return files.filter((file) => {
-    if (file.startsWith(".greenline/") || installed.has(file)) return false;
+    if (installed.has(file)) return false;
     const extension = extensionOf(file);
     return extension !== undefined && DOCUMENT_EXTENSIONS.has(extension);
   }).length;
@@ -533,7 +624,12 @@ function stoppedText(stopped: StoppedElsewhere): string {
   return stopped.changes
     .map((id) => {
       const worktree = stopped.worktrees.find((entry) => entry.id === id);
-      return worktree === undefined ? id : `${id} (in the worktree ${worktree.path})`;
+      const clone = stopped.clones?.find((entry) => entry.id === id);
+      return clone !== undefined
+        ? `${id} (in the clone at ${clone.path})`
+        : worktree === undefined
+          ? id
+          : `${id} (in the worktree ${worktree.path})`;
     })
     .join(", ");
 }
@@ -545,6 +641,7 @@ function groundOf(ground: GroundReading): string {
         ground.branch === undefined
           ? undefined
           : { branch: ground.branch ?? undefined, offered: ground.offered === true },
+        ground.personal === true,
       )
     : groundLine({
         branch: ground.branch ?? undefined,
@@ -567,6 +664,12 @@ export function renderSituationText(situation: Situation): string {
     `  languages: ${languagesText(situation.languages)}`,
     `  ${orientationText(situation.orientation)}`,
     `  stopped on other branches: ${stoppedText(situation.stoppedElsewhere)}`,
+    ...[doneElsewhereText(situation.doneElsewhere ?? [])].flatMap((text) =>
+      text === undefined ? [] : [`  ${text}`],
+    ),
+    ...[openOnTwinsText(situation.openOnTwins ?? [])].flatMap((text) =>
+      text === undefined ? [] : [`  ${text}`],
+    ),
     ...(situation.predating === undefined ? [] : [`  ${predatingText(situation.predating)}`]),
     ...[openElsewhereText(situation.openElsewhere ?? [])].flatMap((text) =>
       text === undefined ? [] : [`  ${text}`],

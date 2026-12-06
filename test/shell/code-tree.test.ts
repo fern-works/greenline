@@ -1,3 +1,4 @@
+import { recordsAt, at, local } from "../helpers/records.ts";
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
@@ -12,7 +13,6 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { LOCK_SCHEMA_VERSION, serializeLock } from "../../src/core/lock.ts";
 import {
   commitTreeByIndex,
   commitTreeId,
@@ -23,8 +23,13 @@ import {
   readGit,
   withPinnedHead,
   workingTreeChanges,
+  practiceFiles,
+  recordedPracticeFiles,
+  recordedWorkingTree,
+  usePracticePayload,
   workingTreeId,
 } from "../../src/shell/code-tree.ts";
+import { fixtureInstallation } from "../fixtures/corpus.ts";
 
 const roots: string[] = [];
 
@@ -64,17 +69,16 @@ afterEach(() => {
 });
 
 describe("the tree id of the code", () => {
-  it("S4 the working tree and the commit made of it give the same tree id, .greenline left out of both", () => {
+  it("J-250 S1 the working tree and the commit made of it give the same tree id, the settings file left out of both", () => {
     const { root, git } = repository();
     writeFileSync(join(root, "a.txt"), "a\n");
-    mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
-    writeFileSync(join(root, ".greenline", "ledger", "2026-10-04-a.md"), "record\n");
+    writeFileSync(join(root, ".greenline.json"), '{"format":1}\n');
     git("add", "--all");
     git("commit", "--quiet", "-m", "one");
     const commit = git("rev-parse", "HEAD");
     expect(commitTreeId(root, commit)).toEqual({ kind: "tree", id: treeOf(root) });
     expect(headCommit(root)).toEqual({ kind: "commit", id: commit });
-    // The commit's own tree holds .greenline, so the rule is what makes the two agree.
+    // The commit's own tree holds the settings file, so the rule is what makes the two agree.
     expect(git("rev-parse", "HEAD^{tree}")).not.toBe(treeOf(root));
   });
 
@@ -97,27 +101,40 @@ describe("the tree id of the code", () => {
     });
   });
 
-  it("S4 an older commit whose ledger changed later still has its tree id", () => {
+  it("J-250 S1 leaves the project's old greenline folder out of the code's tree, committed or written since (ruling 26, N-78)", () => {
     const { root, git } = repository();
     writeFileSync(join(root, "a.txt"), "a\n");
     mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
-    writeFileSync(join(root, ".greenline", "ledger", "r.md"), "one\n");
+    writeFileSync(join(root, ".greenline", "ledger", "2026-10-04-a.md"), "record\n");
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "one");
+    const commit = git("rev-parse", "HEAD");
+    const before = treeOf(root);
+    expect(commitTreeId(root, commit)).toEqual({ kind: "tree", id: before });
+    expect(git("rev-parse", "HEAD^{tree}")).not.toBe(before);
+    writeFileSync(join(root, ".greenline", "ledger", "2026-10-04-a.md"), "record, moved\n");
+    expect(treeOf(root)).toBe(before);
+  });
+
+  it("J-250 S1 an older commit whose settings file changed later still has its tree id", () => {
+    const { root, git } = repository();
+    writeFileSync(join(root, "a.txt"), "a\n");
+    writeFileSync(join(root, ".greenline.json"), '{"format":1}\n');
     git("add", "--all");
     git("commit", "--quiet", "-m", "one");
     const first = git("rev-parse", "HEAD");
     const before = treeOf(root);
-    writeFileSync(join(root, ".greenline", "ledger", "r.md"), "two\n");
+    writeFileSync(join(root, ".greenline.json"), '{"format":1,"proceed":"quick"}\n');
     git("add", "--all");
     git("commit", "--quiet", "-m", "two");
     expect(commitTreeId(root, first)).toEqual({ kind: "tree", id: before });
   });
 
-  it("S4 reading the tree id writes no file under .greenline into git's object store", () => {
+  it("J-250 S1 reading the tree id writes no file of greenline's own into git's object store", () => {
     const { root, git } = repository();
     writeFileSync(join(root, "a.txt"), "a\n");
-    mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
-    writeFileSync(join(root, ".greenline", "ledger", "facts.json"), "unique ledger bytes 4e1c\n");
-    const blob = git("hash-object", ".greenline/ledger/facts.json");
+    writeFileSync(join(root, ".greenline.json"), '{"format":1,"unique":"4e1c"}\n');
+    const blob = git("hash-object", ".greenline.json");
     treeOf(root);
     expect(() =>
       execFileSync("git", ["cat-file", "-e", blob], { cwd: root, stdio: "ignore" }),
@@ -143,8 +160,8 @@ describe("the tree id of the code", () => {
   it("S4 reading a commit's id writes nothing into the owner's object store", () => {
     const { root, git } = repository();
     writeFileSync(join(root, "a.txt"), "a\n");
-    mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
-    writeFileSync(join(root, ".greenline", "ledger", "r.md"), "one\n");
+    mkdirSync(recordsAt(root, "ledger"), { recursive: true });
+    writeFileSync(recordsAt(root, "ledger", "r.md"), "one\n");
     git("add", "--all");
     git("commit", "--quiet", "-m", "one");
     const before = objectCount(git);
@@ -178,8 +195,8 @@ describe("the tree id of the code", () => {
     const { root } = repository();
     writeFileSync(join(root, "a.txt"), "a\n");
     const before = treeOf(root);
-    mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
-    const locked = join(root, ".greenline", "ledger", "being-written.tmp");
+    mkdirSync(recordsAt(root, "ledger"), { recursive: true });
+    const locked = recordsAt(root, "ledger", "being-written.tmp");
     writeFileSync(locked, "half a facts file\n");
     chmodSync(locked, 0o000);
     try {
@@ -213,8 +230,8 @@ describe("the tree id of the code", () => {
     const { root } = repository();
     writeFileSync(join(root, "a.txt"), "a\n");
     const before = treeOf(root);
-    mkdirSync(join(root, ".greenline", "ledger", "x", "checks"), { recursive: true });
-    writeFileSync(join(root, ".greenline", "ledger", "x", "checks", "f.json"), "{}\n");
+    mkdirSync(recordsAt(root, "ledger", "x", "checks"), { recursive: true });
+    writeFileSync(recordsAt(root, "ledger", "x", "checks", "f.json"), "{}\n");
     expect(treeOf(root)).toBe(before);
   });
 
@@ -272,14 +289,14 @@ describe("J-154 S2 a commit's code tree from one read, and a pinned reading", ()
     chmodSync(join(root, "run.sh"), 0o755);
     symlinkSync("run.sh", join(root, "link"));
     writeFileSync(join(root, "odd name here"), "odd\n");
-    mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
-    writeFileSync(join(root, ".greenline", "ledger", "2026-10-04-a.md"), "record\n");
+    mkdirSync(recordsAt(root, "ledger"), { recursive: true });
+    writeFileSync(recordsAt(root, "ledger", "2026-10-04-a.md"), "record\n");
     git("add", "--all");
     git("commit", "--quiet", "-m", "one");
     // A commit of the ledger alone: its code tree is the empty tree.
     const ledgerOnly = repository();
     mkdirSync(join(ledgerOnly.root, ".greenline"), { recursive: true });
-    writeFileSync(join(ledgerOnly.root, ".greenline", "manifest.json"), "{}\n");
+    writeFileSync(join(ledgerOnly.root, ".greenline.json"), "{}\n");
     ledgerOnly.git("add", "--all");
     ledgerOnly.git("commit", "--quiet", "-m", "ledger");
     for (const [where, commit] of [
@@ -343,61 +360,61 @@ describe("J-154 S2 a commit's code tree from one read, and a pinned reading", ()
   });
 });
 
-/** A lock naming these paths as greenline's, as sync writes it. */
-function lockNaming(paths: readonly string[]): string {
-  return serializeLock({
-    schemaVersion: LOCK_SCHEMA_VERSION,
-    cliVersion: "0.2.0",
-    installationRevision: "c".repeat(64),
-    sources: [],
-    files: new Map(paths.map((path) => [path, "d".repeat(64)])),
-  });
-}
+/** The settings a test's install writes, one harness its target. */
+const SETTINGS = { format: 1, targets: ["claude-code"] };
 
-/** The practice's files a sync writes, as the run's workspace held them (j217c-workspace-010). */
-const INSTALLED = [
-  "AGENTS.md",
-  "CLAUDE.md",
-  ".claude/settings.json",
-  ".agents/skills/build/SKILL.md",
-  ".agents/skills/build/references/greenline.md",
-  ".claude/skills/build/SKILL.md",
-  "agents/openai.yaml",
-  ".greenline/WORK.md",
-];
+/** The practice's files the installed version renders for the settings, read from the payload (J-250, ruling 20). */
+function installedPaths(root: string): readonly string[] {
+  return practiceFiles(root).paths;
+}
 
 /** A repository with the practice installed and committed, the owner's code beside it. */
 function installed(): Repository & { readonly write: (path: string, text: string) => void } {
+  usePracticePayload(() => fixtureInstallation());
   const space = repository();
   const write = (path: string, text: string): void => {
     mkdirSync(join(space.root, path, ".."), { recursive: true });
-    writeFileSync(join(space.root, path), text);
+    writeFileSync(at(space.root, path), text);
   };
   write("src/a.ts", "export const a = 1;\n");
-  // The owner's own file in a folder the lock also writes into stays code.
+  // The owner's own file in a folder the install also writes into stays code.
   write(".claude/agents/mine.md", "the owner's agent\n");
-  for (const path of INSTALLED) write(path, `${path}, as 0.1.0 wrote it\n`);
-  write(".greenline/lock.json", lockNaming(INSTALLED));
+  write(".greenline.json", `${JSON.stringify(SETTINGS)}\n`);
+  for (const path of installedPaths(space.root)) write(path, `${path}, as 0.1.0 wrote it\n`);
   space.git("add", "--all");
   space.git("commit", "--quiet", "-m", "install");
   return { ...space, write };
 }
 
 describe("J-229 S1 the practice's files leave the code's tree", () => {
+  it("J-250 S1 names the files the installed version's payload renders for the settings, the guides beside the skills among them", () => {
+    const { root } = installed();
+    const paths = installedPaths(root);
+    expect(paths).toContain("AGENTS.md");
+    expect(paths).toContain(".claude/skills/LEDGER.md");
+    expect(paths).toContain(".claude/skills/WORK.md");
+    expect(paths.some((path) => path.startsWith(".greenline/"))).toBe(false);
+  });
+
   it("a check run before a sync rewrites the installed files still reads on the final code", () => {
     const { root, write } = installed();
     const before = treeOf(root);
-    // What a sync does: the installed files change, a skill is added, and the lock names it.
-    for (const path of INSTALLED) write(path, `${path}, as 0.2.0 writes it\n`);
-    write(".agents/skills/anatomy/SKILL.md", "a new skill\n");
-    write(".greenline/lock.json", lockNaming([...INSTALLED, ".agents/skills/anatomy/SKILL.md"]));
+    // What a sync does: the installed files change, and a target the settings add brings files of its own.
+    const had = new Set(installedPaths(root));
+    write(
+      ".greenline.json",
+      `${JSON.stringify({ ...SETTINGS, targets: ["claude-code", "codex"] })}\n`,
+    );
+    const added = installedPaths(root).filter((path) => !had.has(path));
+    expect(added.some((path) => path.startsWith(".agents/skills/"))).toBe(true);
+    for (const path of installedPaths(root)) write(path, `${path}, as 0.2.0 writes it\n`);
     expect(treeOf(root)).toBe(before);
     expect(workingTreeChanges(root, "HEAD")).toEqual({ kind: "files", files: [] });
   });
 
   it("a check run while the installation stands uncommitted reads on the commit of the change's code alone", () => {
     const { root, git, write } = installed();
-    for (const path of INSTALLED) write(path, `${path}, as 0.2.0 writes it\n`);
+    for (const path of installedPaths(root)) write(path, `${path}, as 0.2.0 writes it\n`);
     write("src/a.ts", "export const a = 2;\n");
     const ran = treeOf(root);
     git("add", "src/a.ts");
@@ -411,7 +428,7 @@ describe("J-229 S1 the practice's files leave the code's tree", () => {
     const before = treeOf(root);
     write("src/a.ts", "export const a = 3;\n");
     write(".claude/agents/mine.md", "the owner's agent, edited\n");
-    for (const path of INSTALLED) write(path, `${path}, edited\n`);
+    for (const path of installedPaths(root)) write(path, `${path}, edited\n`);
     expect(treeOf(root)).not.toBe(before);
     expect(workingTreeChanges(root, "HEAD")).toEqual({
       kind: "files",
@@ -432,28 +449,149 @@ describe("J-229 S1 the practice's files leave the code's tree", () => {
     expect(git("rev-parse", "HEAD^{tree}")).not.toBe(treeOf(root));
   });
 
-  it("a lock that cannot be read leaves .greenline/ alone out of the tree", () => {
+  it("J-250 S1 a payload that cannot be read leaves .greenline.json alone out of the tree", () => {
     const { root, write } = installed();
-    write(".greenline/lock.json", "not a lock\n");
+    usePracticePayload(() => undefined);
     const before = treeOf(root);
     write("AGENTS.md", "the block, rewritten\n");
     expect(treeOf(root)).not.toBe(before);
-    write(".greenline/WORK.md", "the work guide, rewritten\n");
     const after = treeOf(root);
-    write(".greenline/ledger/r.md", "a record\n");
+    write(".greenline.json", `${JSON.stringify({ ...SETTINGS, checks: [] })}\n`);
     expect(treeOf(root)).toBe(after);
   });
 
-  it("one process asks a commit's code tree, the lock's list changes, and asking again gives the new tree", () => {
+  it("J-250 S1 the settings' targets change, and asking a commit's code tree again gives the new tree", () => {
     const { root, git, write } = installed();
     const head = git("rev-parse", "HEAD");
+    git("commit", "--quiet", "--allow-empty", "-m", "two");
+    const next = git("rev-parse", "HEAD");
     const first = commitTreeId(root, head);
-    write(".greenline/lock.json", lockNaming(INSTALLED.filter((path) => path !== "AGENTS.md")));
+    // Two commits take the batched reader, which keeps each answer by the commit and the practice's files.
+    expect([...commitTreeIds(root, [head, next]).values()]).toEqual([first, first]);
+    // Codex alone: the Claude Code skills are no file the payload renders now, so the commit's tree holds them.
+    write(".greenline.json", `${JSON.stringify({ ...SETTINGS, targets: ["codex"] })}\n`);
     const second = commitTreeId(root, head);
     expect(second.kind).toBe("tree");
     expect(second).not.toEqual(first);
     expect(second).toEqual(commitTreeByIndex(root, head));
-    expect(commitTreeIds(root, [head, head])).toEqual(new Map([[head, second]]));
+    // The batched reader answers the new tree too, never the one it kept for the old list.
+    expect([...commitTreeIds(root, [head, next]).values()]).toEqual([second, second]);
+  });
+
+  it("J-250 S1 a clone with no artifacts computes the same tree: the practice's files come from the settings and the payload, never the lock", () => {
+    const { root } = installed();
+    const before = treeOf(root);
+    const home = process.env["GREENLINE_HOME"];
+    process.env["GREENLINE_HOME"] = mkdtempSync(join(tmpdir(), "code-tree-no-artifacts-"));
+    try {
+      expect(treeOf(root)).toBe(before);
+    } finally {
+      process.env["GREENLINE_HOME"] = home;
+    }
+  });
+});
+
+describe("J-251 a personal install leaves out what it wrote and never a file the team tracks", () => {
+  /** A team's repository with its own AGENTS.md and settings file, and a personal install's files untracked and excluded. */
+  function personal(): Repository & { readonly write: (path: string, text: string) => void } {
+    usePracticePayload(() => fixtureInstallation());
+    const space = repository();
+    const write = (path: string, text: string): void => {
+      mkdirSync(join(space.root, path, ".."), { recursive: true });
+      writeFileSync(at(space.root, path), text);
+    };
+    write("src/a.ts", "export const a = 1;\n");
+    write("AGENTS.md", "# The team's agents\n");
+    write("CLAUDE.md", "# The team's Claude\n");
+    write(".claude/settings.json", "{}\n");
+    space.git("add", "--all");
+    space.git("commit", "--quiet", "-m", "the team's code");
+    space.git("config", "--local", "greenline.personal", "true");
+    write(".greenline.json", `${JSON.stringify(SETTINGS)}\n`);
+    const paths = practiceFiles(space.root).paths;
+    for (const path of paths) write(path, `${path}, as the personal install wrote it\n`);
+    write(
+      ".git/info/exclude",
+      ["/.greenline.json", ...paths.map((path) => `/${path}`)].join("\n") + "\n",
+    );
+    return { ...space, write };
+  }
+
+  it("leaves out none of a harness's files where the team tracks one of them, Codex's AGENTS.md and its hooks", () => {
+    const { root, write } = personal();
+    write(
+      ".greenline.json",
+      `${JSON.stringify({ ...SETTINGS, targets: ["claude-code", "codex"] })}\n`,
+    );
+    const paths = practiceFiles(root).paths;
+    expect(paths).not.toContain("AGENTS.md");
+    expect(paths.some((path) => path.startsWith(".agents/") || path.startsWith(".codex/"))).toBe(
+      false,
+    );
+    expect(paths).toContain(".claude/rules/greenline.md");
+  });
+
+  it("names the personal files and none the team tracks", () => {
+    const { root, git } = personal();
+    const paths = practiceFiles(root).paths;
+    expect(paths).toContain(".claude/rules/greenline.md");
+    expect(paths).toContain(".claude/settings.local.json");
+    const tracked = new Set(git("ls-files").split("\n"));
+    expect(paths.filter((path) => tracked.has(path))).toEqual([]);
+    expect(paths).not.toContain("AGENTS.md");
+    expect(paths).not.toContain("CLAUDE.md");
+    expect(paths).not.toContain(".claude/settings.json");
+  });
+
+  it("an edit of the team's tracked AGENTS.md changes the code's tree and shows in a change's files; the install's own files never do", () => {
+    const { root, write } = personal();
+    const before = treeOf(root);
+    expect(workingTreeChanges(root, "HEAD")).toEqual({ kind: "files", files: [] });
+    for (const path of practiceFiles(root).paths) write(path, `${path}, edited\n`);
+    expect(treeOf(root)).toBe(before);
+    write("AGENTS.md", "# The team's agents, edited\n");
+    write(".claude/settings.json", '{ "env": {} }\n');
+    expect(treeOf(root)).not.toBe(before);
+    expect(workingTreeChanges(root, "HEAD")).toEqual({
+      kind: "files",
+      files: [".claude/settings.json", "AGENTS.md"],
+    });
+  });
+});
+
+describe("J-292 ruling 3 a check's practice set kept by its key", () => {
+  it("keeps the set a check's tree left out by its key, which reads back after the layout became the team's and rebuilds the same tree", () => {
+    usePracticePayload(() => fixtureInstallation());
+    const { root, git } = repository();
+    writeFileSync(join(root, "src.ts"), "export const a = 1;\n");
+    writeFileSync(join(root, "AGENTS.md"), "# The team's agents\n");
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "the team's code");
+    git("config", "--local", "greenline.personal", "true");
+    writeFileSync(join(root, ".greenline.json"), `${JSON.stringify(SETTINGS)}\n`);
+    const personal = practiceFiles(root);
+    const ran = recordedWorkingTree(root);
+    expect(ran.practice).toBe(personal.key);
+    expect(ran.tree).toEqual(workingTreeId(root));
+    // The team's layout leaves out another set, AGENTS.md among it.
+    git("config", "--local", "--unset", "greenline.personal");
+    expect(practiceFiles(root).key).not.toBe(personal.key);
+    expect(practiceFiles(root).paths).toContain("AGENTS.md");
+    const kept = recordedPracticeFiles(root, personal.key);
+    expect(kept).toEqual({ paths: personal.paths, key: personal.key });
+    expect(workingTreeId(root, kept)).toEqual(ran.tree);
+    expect(workingTreeId(root)).not.toEqual(ran.tree);
+  });
+
+  it("reads the empty key as .greenline.json alone, and no set where none is kept or the kept one is another's", () => {
+    usePracticePayload(() => fixtureInstallation());
+    const { root } = repository();
+    expect(recordedPracticeFiles(root, "")).toEqual({ paths: [], key: "" });
+    expect(recordedPracticeFiles(root, "0123456789abcdef")).toBeUndefined();
+    const path = local(root, "practices", "0123456789abcdef.json");
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, `${JSON.stringify({ paths: ["AGENTS.md"] })}\n`);
+    expect(recordedPracticeFiles(root, "0123456789abcdef")).toBeUndefined();
   });
 });
 

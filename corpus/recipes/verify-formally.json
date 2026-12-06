@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Verify formally",
           "kind": "name",
           "reason": "The start's own name heads its page.",
@@ -493,7 +500,7 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe change that writes or updates a verification has its record at `.greenline/ledger/<id>.md`, its `## start` section naming verify-formally and the target. The verification's files, the model, the harness or the property files, stand in the repository as its own code, in the directory the repository keeps such code in or beside its tests, and the note stands beside them as a Markdown file of the repository: the property and the harm, the covered files and functions, the bounds and the assumptions, the one command, and the sync commit. A scratch change that breaks the property and a counterexample's trace live in the change's working files, `.greenline/tmp/<id>/verify-formally/`, and the scratch change is dropped before the close.",
+          "text": "## Where its work lands\n\nThe change that writes or updates a verification has its record at `ledger/<id>.md`, its `## start` section naming verify-formally and the target. The verification's files, the model, the harness or the property files, stand in the repository as its own code, in the directory the repository keeps such code in or beside its tests, and the note stands beside them as a Markdown file of the repository: the property and the harm, the covered files and functions, the bounds and the assumptions, the one command, and the sync commit. A scratch change that breaks the property and a counterexample's trace live in `verify-formally/` in the change's working folder, and the scratch change is dropped before the close.",
           "kind": "home",
           "reason": "Where the record, the verification, its note and the scratch break land.",
           "gist": "Lands the verification and its note in the repository",
@@ -673,7 +680,7 @@
       "reason": "A file in the owner's repository that no reading checks. No observed failure."
     },
     {
-      "promise": "The note is followed once on a scratch change under .greenline/tmp/<id>/verify-formally/, which is dropped before the close.",
+      "promise": "The note is followed once on a scratch change under verify-formally/ in the change's working folder, which is dropped before the close.",
       "page": "method.md",
       "kind": "gap",
       "warrants": "prose",

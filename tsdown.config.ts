@@ -19,7 +19,7 @@ const cli: UserConfig = {
   outDir: "dist/bin",
   format: "esm",
   platform: "node",
-  target: "node22",
+  target: "node24",
   fixedExtension: true,
   clean: true,
   dts: false,
@@ -78,7 +78,7 @@ const readers: UserConfig = {
   outDir: "dist/readers",
   format: "esm",
   platform: "node",
-  target: "node22",
+  target: "node24",
   fixedExtension: true,
   clean: true,
   // The types are the compiler's: this tsdown reads the isolated-declarations emit in a form the installed oxc no longer returns.

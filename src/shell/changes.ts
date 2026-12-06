@@ -1,14 +1,17 @@
+import { BINDINGS_FILE } from "../core/binding.ts";
 import { FRAME_MAP_FILE } from "../core/frame-map.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { err, ok, type Result } from "../commons/result.ts";
 import { isBriefFile } from "../core/brief.ts";
-import { isChangeId, parseChangeRecord } from "../core/change.ts";
+import { isChangeId, parseChangeRecord, typedChange, type TypedChange } from "../core/change.ts";
 import { z } from "zod";
 import { contractFailure, ContractParseFailed, parseJson } from "../core/contract.ts";
 import { LINKS_FILE } from "../core/visuals.ts";
 import { parseChecksFile, type CheckFacts, type HookRun } from "../core/facts.ts";
 import type { ModesDefinition } from "../core/modes.ts";
+import { agentsCounted } from "../core/mirror.ts";
+import { methodAgents, type MethodAgents } from "../core/method-agents.ts";
 import { parsePlanDocument, parseTicketsFile } from "../core/plan-documents.ts";
 import {
   oldestFirst,
@@ -20,18 +23,21 @@ import {
 import type {
   ChangeEntry,
   ChangeFolder,
+  ChangeOnDisk,
   ChangesOnDisk,
   ParsedFile,
   PlanContents,
   PlanOnDisk,
 } from "../core/status.ts";
 import { listFilesRecursive } from "./fs/walk.ts";
+import { RECORDS } from "../core/store.ts";
+import { recordsPath, localPath } from "./store.ts";
 
 /**
  * The changes on disk, gathered and never judged: every Markdown file
- * directly under the workspace's `.greenline/ledger/` is a change record,
+ * directly under the workspace's `ledger/` is a change record,
  * parsed against the loaded modes; a change's folder of the same name holds
- * its reports and its check facts; and `.greenline/plans/` holds the plan
+ * its reports and its check facts; and `plans/` holds the plan
  * directories. The ledger's managed `README.md` and every folder that is no
  * change's, such as the garden connector's `receipts/`, are not read. The
  * types it gathers into are the inputs of
@@ -54,7 +60,7 @@ function recordFiles(ledger: string): Result<readonly string[], ContractParseFai
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return ok([]);
     return err(
-      new ContractParseFailed(".greenline/ledger", [
+      new ContractParseFailed(RECORDS.ledger, [
         { path: "", message: `the ledger folder cannot be read: ${String(error)}` },
       ]),
     );
@@ -68,8 +74,21 @@ function recordFiles(ledger: string): Result<readonly string[], ContractParseFai
  * @returns the ids, sorted; none when the ledger is absent; undefined when it cannot be read
  */
 export function recordIds(root: string): readonly string[] | undefined {
-  const names = recordFiles(join(root, ".greenline", "ledger"));
+  const names = recordFiles(recordsPath(root, "ledger"));
   return names._tag === "ok" ? names.value.map((name) => name.slice(0, -".md".length)) : undefined;
+}
+
+/**
+ * The change a typed id names among this checkout's records (J-250, ruling
+ * 18): a whole id, or any unique prefix of one; a prefix of several is
+ * refused with the ids named. Hooks and guards read whole ids only and never
+ * call this.
+ * @param root the repository root
+ * @param typed what the person typed
+ * @returns the id, or the refusal
+ */
+export function resolveChange(root: string, typed: string): TypedChange {
+  return typedChange(recordIds(root) ?? [], typed);
 }
 
 /**
@@ -82,7 +101,7 @@ export function listChangeRecords(
   root: string,
   definition: ModesDefinition,
 ): Result<readonly ChangeEntry[], ContractParseFailed> {
-  const ledger = join(root, ".greenline", "ledger");
+  const ledger = recordsPath(root, "ledger");
   const names = recordFiles(ledger);
   if (names._tag === "err") return names;
   return ok(
@@ -153,7 +172,7 @@ export function lintFolder(
   root: string,
   id: string,
 ): { readonly files: readonly string[]; readonly visuals: number } | undefined {
-  const folder = join(root, ".greenline", "ledger", id);
+  const folder = recordsPath(root, "ledger", id);
   try {
     if (!existsSync(folder) || !statSync(folder).isDirectory()) return undefined;
     return { files: listFilesRecursive(folder), visuals: linkedVisualCount(folder) };
@@ -162,13 +181,42 @@ export function lintFolder(
   }
 }
 
+/**
+ * The briefs of a change, local files of its working folder (J-250, ruling
+ * 13), each with its text, undefined where it cannot be read.
+ * @param root the repository root
+ * @param id the change's id
+ * @returns the briefs, by their file names
+ */
+export function briefsOf(root: string, id: string): ChangeFolder["briefs"] {
+  const folder = localPath(root, "work", id);
+  let names: readonly string[];
+  try {
+    names = readdirSync(folder).filter(isBriefFile).sort();
+  } catch {
+    return [];
+  }
+  return names.map((file) => {
+    try {
+      return { file, text: readFileSync(join(folder, file), "utf8"), path: join(folder, file) };
+    } catch {
+      return { file, text: undefined, path: join(folder, file) };
+    }
+  });
+}
+
 function folderOf(
   folder: string,
   where: string,
+  briefs: ChangeFolder["briefs"],
 ): Result<ChangeFolder, ContractParseFailed> | undefined {
   let files: readonly string[];
   try {
-    if (!existsSync(folder) || !statSync(folder).isDirectory()) return undefined;
+    // A change whose ledger folder stands nowhere yet still shows the briefs its working folder holds.
+    if (!existsSync(folder) || !statSync(folder).isDirectory())
+      return briefs.length === 0
+        ? undefined
+        : ok({ reports: [], loads: [], briefs, checks: [], hookRuns: [], visuals: 0 });
     files = listFilesRecursive(folder);
   } catch (error) {
     return unreadable(where, String(error));
@@ -176,8 +224,9 @@ function folderOf(
   const isFacts = (file: string): boolean => file.startsWith("checks/") && file.endsWith(".json");
   // The loads the hooks write are generated facts, never a report the record cites.
   const isLoads = (file: string): boolean => /^skills\/[^/]+\.jsonl$/.test(file);
-  // The frame map is derived from the record's own frame section (J-117 S1), so it is never a report.
-  const isFrameMap = (file: string): boolean => file === FRAME_MAP_FILE;
+  // The frame map is derived from the record's own frame section (J-117 S1), so it is never a report;
+  // nor the change's bindings, which the binder appends (J-252).
+  const isFrameMap = (file: string): boolean => file === FRAME_MAP_FILE || file === BINDINGS_FILE;
   const checks: ParsedFile<CheckFacts>[] = [];
   const hookRuns: ParsedFile<HookRun>[] = [];
   for (const file of files.filter(isFacts)) {
@@ -204,17 +253,21 @@ function folderOf(
       // A loads file that cannot be read shows no load; the facts are generated, never cited.
     }
   }
+  // Each step report's text at the folder's top, whose links cite the folder's files beside the record's (J-291, ruling 6).
+  const reportTexts: { file: string; text: string }[] = [];
+  for (const file of files.filter((each) => /^[a-z]+-[1-9]\d*\.md$/.test(each))) {
+    try {
+      reportTexts.push({ file, text: readFileSync(join(folder, file), "utf8") });
+    } catch {
+      // A report that cannot be read cites nothing, and the record's links still count.
+    }
+  }
   return ok({
     reports: files.filter((file) => !isFacts(file) && !isLoads(file) && !isFrameMap(file)),
+    reportTexts,
     // A read the harness cut, settled into the load it cut (J-203 S1); one fact per load, where two hooks wrote one load twice (J-208 S1).
     loads: settledLoads(oldestFirst(onePerLoad(loads))),
-    briefs: files.filter(isBriefFile).map((file) => {
-      try {
-        return { file, text: readFileSync(join(folder, file), "utf8") };
-      } catch {
-        return { file, text: undefined };
-      }
-    }),
+    briefs,
     checks,
     hookRuns,
     visuals: files.includes(LINKS_FILE) ? linkedVisualCount(folder) : 0,
@@ -258,8 +311,8 @@ function contentsOf(
  */
 export function planHasTickets(root: string, name: string, definition: ModesDefinition): boolean {
   const contents = contentsOf(
-    join(root, ".greenline", "plans", name),
-    `.greenline/plans/${name}`,
+    recordsPath(root, "plans", name),
+    `${RECORDS.plans}/${name}`,
     definition,
   );
   return contents._tag === "ok" && contents.value.tickets !== undefined;
@@ -269,7 +322,7 @@ function plansOf(
   root: string,
   definition: ModesDefinition,
 ): Result<readonly PlanOnDisk[], ContractParseFailed> {
-  const plans = join(root, ".greenline", "plans");
+  const plans = recordsPath(root, "plans");
   let names: readonly string[];
   try {
     if (!existsSync(plans)) return ok([]);
@@ -278,18 +331,101 @@ function plansOf(
       .map((entry) => entry.name)
       .sort();
   } catch (error) {
-    return unreadable(".greenline/plans", String(error));
+    return unreadable(RECORDS.plans, String(error));
   }
   return ok(
     names.map((name) => ({
       name,
-      contents: contentsOf(join(plans, name), `.greenline/plans/${name}`, definition),
+      contents: contentsOf(join(plans, name), `${RECORDS.plans}/${name}`, definition),
     })),
   );
 }
 
+/** A raw log line's kind and the method an agent's start names, the fields the count reads. */
+const KIND_LINE = z.object({
+  kind: z.string(),
+  method: z.string().nullable().optional().catch(undefined),
+  agent: z.string().nullable().optional().catch(undefined),
+});
+
+/** The fresh agents the events counted against the mode's limit, and the agents a method started, by change. */
+export interface AgentsFromEvents {
+  readonly counted: ReadonlyMap<string, number>;
+  readonly methods: ReadonlyMap<string, readonly MethodAgents[]>;
+}
+
 /**
- * A fresh agent's own scratch folder, `.greenline/tmp/<id>/<step>-<n>/`, by
+ * The fresh agents each change's harness events counted, read from the raw
+ * logs under the store's local `work/`, and apart the agents a method started
+ * (J-134 S2); a change with none has no entry.
+ * @param root the repository root
+ * @param working the changes whose working folders to read
+ * @returns the two counts, by change
+ */
+export function agentsFromEvents(root: string, working: readonly string[]): AgentsFromEvents {
+  const counted = new Map<string, number>();
+  const methods = new Map<string, readonly MethodAgents[]>();
+  for (const id of working) {
+    let text: string;
+    try {
+      text = readFileSync(localPath(root, "work", id, "events.jsonl"), "utf8");
+    } catch {
+      continue;
+    }
+    const lines = text.split("\n").flatMap((line) => {
+      const read = KIND_LINE.safeParse(parseJson(line));
+      return read.success ? [read.data] : [];
+    });
+    const count = agentsCounted(lines);
+    if (count > 0) counted.set(id, count);
+    const started = methodAgents(lines);
+    if (started.length > 0) methods.set(id, started);
+  }
+  return { counted, methods };
+}
+
+/**
+ * One change as `status` reads it from disk, its text the one given (J-271,
+ * ruling 2): the record the save would commit, parsed against the modes,
+ * with its folder and its briefs as the checkout holds them.
+ * @param root the repository root
+ * @param definition the loaded modes definition
+ * @param id the change
+ * @param text the record's text
+ * @returns the change on disk
+ */
+export function changeHere(
+  root: string,
+  definition: ModesDefinition,
+  id: string,
+  text: string,
+): ChangeOnDisk {
+  return {
+    id,
+    text,
+    record: parseChangeRecord(definition, `${id}.md`, text),
+    folder: folderOf(
+      recordsPath(root, "ledger", id),
+      `${RECORDS.ledger}/${id}`,
+      briefsOf(root, id),
+    ),
+  };
+}
+
+/**
+ * The plan directories as `status` reads them, none where the plans folder
+ * cannot be read, which status names itself.
+ * @param root the repository root
+ * @param definition the loaded modes definition
+ * @returns the plans
+ */
+export function plansHere(root: string, definition: ModesDefinition): readonly PlanOnDisk[] {
+  const plans = plansOf(root, definition);
+  return plans._tag === "ok" ? plans.value : [];
+}
+
+/**
+ * A fresh agent's own scratch folder, `<step>-<n>/` in the change's working folder, by
  * its absolute path: the folder its brief names and `greenline check
  * --round` sets `TMPDIR` to, inside the change's working folder that
  * `greenline tidy` removes.
@@ -300,11 +436,11 @@ function plansOf(
  * @returns the folder's absolute path
  */
 export function scratchFolder(root: string, change: string, step: string, round: number): string {
-  return join(root, ".greenline", "tmp", change, `${step}-${String(round)}`);
+  return localPath(root, "work", change, `${step}-${String(round)}`);
 }
 
 /**
- * The working folders under `.greenline/tmp/`: each entry that is a
+ * The working folders under the store's local `work/`: each entry that is a
  * directory, not a link, and is named by a change id, sorted; none when the
  * folder is absent or cannot be listed, since the folder is git-ignored
  * scratch and a notice about it never hides a change.
@@ -313,7 +449,7 @@ export function scratchFolder(root: string, change: string, step: string, round:
  */
 function workingFolders(root: string): readonly string[] {
   try {
-    return readdirSync(join(root, ".greenline", "tmp"), { withFileTypes: true })
+    return readdirSync(localPath(root, "work"), { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && isChangeId(entry.name))
       .map((entry) => entry.name)
       .sort();
@@ -326,7 +462,7 @@ function workingFolders(root: string): readonly string[] {
  * Gather every input `status` derives from: each change record with its
  * folder's reports and parsed check facts, and each plan directory with its
  * tickets file and plan documents, and the working folders under
- * `.greenline/tmp/`. One file that fails to parse, or one
+ * the store's local `work/`. One file that fails to parse, or one
  * change folder or plan directory that cannot be listed, is kept as a failure
  * on its own entry beside the others; the ledger's earlier formats are left alone.
  * @param root the repository root
@@ -345,8 +481,9 @@ export function readChangesOnDisk(
     changes: records.value.map((entry) => ({
       ...entry,
       folder: folderOf(
-        join(root, ".greenline", "ledger", entry.id),
-        `.greenline/ledger/${entry.id}`,
+        recordsPath(root, "ledger", entry.id),
+        `${RECORDS.ledger}/${entry.id}`,
+        briefsOf(root, entry.id),
       ),
     })),
     plans: plans.value,

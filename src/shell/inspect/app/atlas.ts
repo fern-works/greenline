@@ -1,4 +1,5 @@
 import { h, type ComponentChild } from "preact";
+import { OriginLine } from "./origin.ts";
 import type {
   AtlasRefreshView,
   AtlasStandingView,
@@ -33,8 +34,13 @@ import {
 
 const visualPath = (id: string): string => pathOf({ page: "picture", id });
 
-/** The commits since a visual's or a page's commit that touched its files, in words. */
-function since(count: number | null): string | null {
+/**
+ * The commits since a change's picture's commit that touched its files, in
+ * words; the map and a journey are read by the content they cover, no
+ * commit counted (J-253, ruling 13).
+ */
+function since(count: number | null, place?: string): string | null {
+  if (place === "map" || place === "journey") return "by the content it covers";
   if (count === null) return "its commit is not in the history";
   return `${String(count)} commit${count === 1 ? "" : "s"} since`;
 }
@@ -172,8 +178,7 @@ export function SubsystemPage(props: {
       h(
         "span",
         { class: "meta" },
-        `${subsystem.name} · ${subsystem.layer} · read at `,
-        h("span", { class: "mono" }, subsystem.commit.slice(0, 7)),
+        `${subsystem.name} · ${subsystem.layer} · read on ${subsystem.read}`,
       ),
     ),
     h("p", { class: "lede" }, subsystem.summary),
@@ -319,7 +324,7 @@ export function VisualCard(props: { readonly visual: VisualView }): ComponentChi
             href: pathOf({ page: "change", id: visual.change, part: null }),
           }),
       h("span", { class: "mono" }, visual.commit.slice(0, 7)),
-      h("span", null, since(visual.commitsSince)),
+      h("span", null, since(visual.commitsSince, visual.place)),
     ),
   );
 }
@@ -370,7 +375,7 @@ export function VisualPage(props: {
   readonly html: string | null;
   readonly deletion: DeleteState;
   /** Ask, confirm or cancel the delete; absent where the page takes no write, as in the catalogue. */
-  readonly onDelete?: (step: "ask" | "confirm" | "cancel") => void;
+  readonly onDelete?: ((step: "ask" | "confirm" | "cancel") => void) | undefined;
 }): ComponentChild {
   const { visual, deletion, onDelete } = props;
   return h(
@@ -393,10 +398,11 @@ export function VisualPage(props: {
         { class: "meta" },
         `${visual.form}${visual.finish === null ? "" : ` · ${visual.finish}`} · ${visual.skill} · made ${visual.made.slice(0, 10)}${makerText(visual)} at `,
         h("span", { class: "mono" }, visual.commit.slice(0, 7)),
-        ` · ${since(visual.commitsSince) ?? ""}`,
+        ` · ${since(visual.commitsSince, visual.place) ?? ""}`,
       ),
     ),
     h("p", { class: "lede" }, visual.summary),
+    h(OriginLine, { origin: visual.origin }),
     h(BriefLine, { visual }),
     visual.change === null
       ? null
@@ -559,7 +565,7 @@ export function MapCard(props: { readonly visual: VisualView }): ComponentChild 
       { class: "row-top" },
       h("a", { class: "title", href: full, "data-item": "" }, visual.title),
       h(TierWord, { tier: visual.tier }),
-      h("span", { class: "meta" }, since(visual.commitsSince)),
+      h("span", { class: "meta" }, since(visual.commitsSince, visual.place)),
     ),
     h(BriefLine, { visual }),
     h(
@@ -705,7 +711,7 @@ export function DocumentPage(props: {
       "p",
       { class: "meta" },
       h(TierWord, { tier: document.tier }),
-      ` ${since(document.commitsSince) ?? ""} ${document.commit.slice(0, 7)}; ${authorWords(document.author)}`,
+      ` by the content it covers; ${authorWords(document.author)}`,
       document.change === null
         ? null
         : [

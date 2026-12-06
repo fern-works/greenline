@@ -1,11 +1,12 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseLock } from "../../../src/core/lock.ts";
 import { startInspector, type InspectorHandle } from "../../../src/shell/inspect/server.ts";
 import { CAREFUL, changesWorkspace } from "./fixture.ts";
+import { storedLockText } from "../../helpers/settings.ts";
+import { execGit, recordsAt } from "../../helpers/records.ts";
 
 /**
  * J-232 S1: a check run is bound to the commit whose code it ran on, the
@@ -47,21 +48,22 @@ beforeAll(async () => {
   const scratch = mkdtempSync(join(tmpdir(), "greenline-binding-"));
   const index = join(scratch, "index");
   const git = (...args: string[]): string =>
-    execFileSync("git", ["-C", root, ...args], {
+    execGit("git", ["-C", root, ...args], {
       encoding: "utf8",
       env: { ...process.env, GIT_INDEX_FILE: index },
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
-  const lock = parseLock(readFileSync(join(root, ".greenline/lock.json"), "utf8"), "lock");
+  const lock = parseLock(storedLockText(root), "lock");
   if (lock._tag !== "ok") throw new Error("the workspace's lock does not parse");
   const named = [...lock.value.files.keys()].filter((path) => !path.startsWith(".greenline/"));
   git("read-tree", finalCommit);
-  git("rm", "-r", "-q", "--cached", ".greenline");
+  // The practice's own files: the settings file and its folder (J-248).
+  git("rm", "-r", "-q", "--cached", "--ignore-unmatch", ".greenline", ".greenline.json");
   earlier = git("write-tree");
   git("rm", "-q", "--cached", "--", ...named);
   current = git("write-tree");
   rmSync(scratch, { recursive: true, force: true });
-  const checks = join(root, ".greenline/ledger", CAREFUL, "checks");
+  const checks = recordsAt(root, "ledger", CAREFUL, "checks");
   writeFileSync(
     join(checks, "20261008T130000000Z-d4.json"),
     facts("2026-10-08T13:00:00.000Z", current, finalCommit),

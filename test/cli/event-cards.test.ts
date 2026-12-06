@@ -28,8 +28,8 @@ function workspace(): string {
   execFileSync("git", ["init", "--quiet", "-b", "main"], { cwd: root });
   mkdirSync(join(root, ".greenline"), { recursive: true });
   writeFileSync(
-    join(root, ".greenline", "manifest.json"),
-    JSON.stringify({ schemaVersion: 6, targets: ["claude-code", "codex"], checks: [] }),
+    join(root, ".greenline.json"),
+    JSON.stringify({ format: 1, targets: ["claude-code", "codex"], checks: [] }),
   );
   return root;
 }

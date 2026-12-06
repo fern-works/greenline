@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Architecture survey",
           "kind": "name",
           "reason": "The skill's title is its roster name, architecture-survey, which R22 gives the start improve-codebase-architecture became.",
@@ -56,7 +63,7 @@
         },
         {
           "passage": "written",
-          "text": "## Handoff\n\nConsumes: the repository; .greenline/visuals/map/snapshot.json when architecture-map has written it (optional); GLOSSARY.md and the decision records\nProduces: the offline HTML report under .greenline/tmp/<id>/, never opened, its path and the viewer's address told to the owner, copied into the change's folder under .greenline/ledger/<id>/ only when a finding taken up cites it; its result in the knowledge homes under a quick record; the survey returns to the owner, and a recommendation is not authorization\nNext: frame, under the mode the owner approves, for a finding the owner takes up; otherwise none, the survey staying in the reply",
+          "text": "## Handoff\n\nConsumes: the repository; visuals/map/snapshot.json when architecture-map has written it (optional); GLOSSARY.md and the decision records\nProduces: the offline HTML report in the working files, under an id named as a change's is, never opened, its path and the viewer's address told to the owner, copied into the change's folder under ledger/<id>/ only when a finding taken up cites it; its result in the knowledge homes under a quick record; the survey returns to the owner, and a recommendation is not authorization\nNext: frame, under the mode the owner approves, for a finding the owner takes up; otherwise none, the survey staying in the reply",
           "kind": "pointer",
           "reason": "A start's handoff: the report produced in the working files, and the step its hand reaches, frame under the approved mode for a finding taken up, or none. The report is never opened and its path is told to the owner; at an orientation the result goes into the knowledge homes. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the handoff names the address and the knowledge homes' result.",
           "gist": "Produces the unopened offline report; frame follows a finding taken up"
@@ -75,7 +82,7 @@
         },
         {
           "passage": "written",
-          "text": "The survey is a report and edits no code, so it needs no mode: its report lives in the working files, the id a date and a slug as a change's is, and a change that takes a finding up holds the report under its own id. When `architecture-map` has written the map's snapshot, read it before walking the codebase; once a deepening lands, the map's refresh folds it back in. The owner decides what is taken up, and a finding taken up becomes a change under the mode the owner approves.",
+          "text": "The survey is a report and edits no code, so it needs no mode: its report lives in the working files under an id named as a change's is, its date, a slug and the status's four characters, and a change that takes a finding up holds the report under its own id. When `architecture-map` has written the map's snapshot, read it before walking the codebase; once a deepening lands, the map's refresh folds it back in. The owner decides what is taken up, and a finding taken up becomes a change under the mode the owner approves.",
           "kind": "method",
           "reason": "The opening in the start's own voice: when the block's situation sends an agent here, that the survey edits no file and keeps its report in the working files, the map read first where architecture-map has written it, and a finding taken up becoming a change under an approved mode. At an orientation the result goes into the knowledge homes and the report stays in the working files; where a change record exists the survey runs only when asked, since QA runs surveyed as an orientation where a record existed (J-60, the fourth family). Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page. J-102 S2: at an orientation the survey opens a quick record before it writes its result into the knowledge homes, as every write does. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the survey is no orientation run before the first change (j109t-wait-named-1 F1, j109t-situation-brownfield-proceed F2); it hands its report over with its path and the viewer's address and writes its result into the knowledge homes before it ends, never tidied away unpresented (j109t-handoff F3, j109t-starts-habits-brownfield, j109t-states-stop-2 F2, j109t-starts-habits-failure F2).",
           "gist": "Opens the survey: working-file report, orientation only where no record exists",
@@ -135,7 +142,7 @@
           "passage": "written",
           "text": "When the map's snapshot exists, start from it: its drifting nodes and churn tint are these hot spots, already measured, and its unclaimed-files list is ground the map has not described, so inspect that ground before making a finding.",
           "kind": "pointer",
-          "reason": "Step 1's hot-spot search starts from .greenline/visuals/map/snapshot.json when it exists: its drifting nodes and churn tint are the hot spots already measured and its unclaimed-files list is ground to inspect before a finding; an optional consume of the opt-in map's home, so the survey does not re-walk what the map measured. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+          "reason": "Step 1's hot-spot search starts from visuals/map/snapshot.json when it exists: its drifting nodes and churn tint are the hot spots already measured and its unclaimed-files list is ground to inspect before a finding; an optional consume of the opt-in map's home, so the survey does not re-walk what the map measured. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
           "gist": "Starts from the map snapshot when present, not re-walking measured hot spots",
           "join": " "
         },
@@ -175,8 +182,8 @@
           "passage": "written",
           "text": "Write a self-contained HTML file to the working files as `architecture-review-<timestamp>.html` so each run gets a fresh file and nothing lands in the repo: a survey need not create implementation work, and git never sees the working files.",
           "kind": "home",
-          "reason": "Step 2 writes the report into the working files, `.greenline/tmp/<id>/`, git-ignored, so each run gets a fresh file and nothing lands in the repository, where upstream wrote to the OS temp directory. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
-          "gist": "The report goes in .greenline/tmp/, not the OS temp directory",
+          "reason": "Step 2 writes the report into the working files, the change's working folder, git-ignored, so each run gets a fresh file and nothing lands in the repository, where upstream wrote to the OS temp directory. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+          "gist": "The report goes in the working files, not the OS temp directory",
           "credits": ["mattpocock-skills"]
         },
         {
@@ -360,8 +367,8 @@
           "passage": "written",
           "text": "The architectural review is rendered as a single self-contained HTML file in the working files. It is offline-complete: the CSS is embedded and every diagram is static inline SVG or HTML, so no script, style, font, or image loads from a network.",
           "kind": "pointer",
-          "reason": "The report is offline-complete: embedded CSS and static inline SVG replace the Tailwind and Mermaid CDN scripts in step 2 and throughout HTML-REPORT.md (the scaffold's stylesheet, the SVG graph pattern in place of the Mermaid workhorse, the utility-class mentions, the no-scripts rule), with a network-off check before handoff and the HTML-REPORT.md passed to any delegate; greenline's consumer must open the report with no network, and HTML-REPORT.md's intro line also names the tmp home the report lives in; the report lives in the working files, `.greenline/tmp/<id>/`, as the survey's SKILL.md says, since S17. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
-          "gist": "The report page says the file is offline-complete, under .greenline/tmp/",
+          "reason": "The report is offline-complete: embedded CSS and static inline SVG replace the Tailwind and Mermaid CDN scripts in step 2 and throughout HTML-REPORT.md (the scaffold's stylesheet, the SVG graph pattern in place of the Mermaid workhorse, the utility-class mentions, the no-scripts rule), with a network-off check before handoff and the HTML-REPORT.md passed to any delegate; greenline's consumer must open the report with no network, and HTML-REPORT.md's intro line also names the tmp home the report lives in; the report lives in the working files, the change's working folder, as the survey's SKILL.md says, since S17. Since J-93 S2 the front names greenline's homes and commands by their nouns, their paths and commands on the skill's references page.",
+          "gist": "The report page says the file is offline-complete, in the working files",
           "credits": ["mattpocock-skills"]
         },
         {
@@ -631,14 +638,14 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe survey's report is `.greenline/tmp/<id>/architecture-review-<timestamp>.html`, in the working files, the id a date and a slug as a change's is; a change that takes a finding up copies it into its folder, `.greenline/ledger/<id>/`. The map's snapshot, which architecture-map writes, is `.greenline/visuals/map/snapshot.json`, and the work guide that names the knowledge homes is `.greenline/WORK.md`.",
+          "text": "## Where its work lands\n\nThe survey's report is `architecture-review-<timestamp>.html` in the working files, `<id>/` in the folder the status's working files' line names, its id named as a change's is; a change that takes a finding up copies it into its folder, `ledger/<id>/`. The map's snapshot, which architecture-map writes, is `visuals/map/snapshot.json`, and the work guide that names the knowledge homes is `WORK.md` beside the skills.",
           "kind": "home",
           "reason": "architecture-survey's mechanics: the working files and the change's folder its report lands in, the map's snapshot and the work guide, held apart since J-93 S2.",
           "gist": "The report's working files, the change's folder and the map's snapshot"
         },
         {
           "passage": "written",
-          "text": "## The interface\n\nWhere `.greenline/manifest.json` names interface roots and no DESIGN.md stands, offer the start `design-survey` in one sentence, to write the home with the owner; take it only on the owner's yes.",
+          "text": "## The interface\n\nWhere `.greenline.json` names interface roots and no DESIGN.md stands, offer the start `design-survey` in one sentence, to write the home with the owner; take it only on the owner's yes.",
           "kind": "home",
           "reason": "architecture-survey offers the design survey where the workspace has an interface and no DESIGN.md, taken only on the owner's yes (J-123 S3).",
           "gist": "Offers the design survey where an interface lacks its DESIGN.md"
@@ -673,7 +680,7 @@
       "file": "improve-codebase-architecture/SKILL.md",
       "segment": "a57ebc40e6da",
       "kind": "home",
-      "reason": "Step 2 writes the report into the working files, `.greenline/tmp/<id>/`, where upstream wrote to the OS temp directory.",
+      "reason": "Step 2 writes the report into the working files, the change's working folder, where upstream wrote to the OS temp directory.",
       "gist": "The OS temp directory gives way to the working files",
       "replacedBy": {
         "path": "method.md",
@@ -685,7 +692,7 @@
       "file": "improve-codebase-architecture/SKILL.md",
       "segment": "97d163b36f20",
       "kind": "home",
-      "reason": "Step 2 writes the report into the working files, `.greenline/tmp/<id>/`, where upstream wrote to the OS temp directory.",
+      "reason": "Step 2 writes the report into the working files, the change's working folder, where upstream wrote to the OS temp directory.",
       "gist": "The OS temp directory gives way to the working files",
       "replacedBy": {
         "path": "method.md",
@@ -910,7 +917,7 @@
   ],
   "keepers": [
     {
-      "promise": "The survey edits no code: its report lives in the working files under .greenline/tmp/<id>/, and its result enters the knowledge homes only under a quick record opened first.",
+      "promise": "The survey edits no code: its report lives in the working files in the change's working folder, and its result enters the knowledge homes only under a quick record opened first.",
       "page": "method.md",
       "kind": "hold",
       "where": "no-open-change",

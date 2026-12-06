@@ -18,6 +18,13 @@
       "passages": [
         {
           "passage": "written",
+          "text": "This applies only where `greenline status` runs: where it does not, ignore it.",
+          "kind": "home",
+          "reason": "The block's first sentence, which every skill opens with too (J-250, ruling 4; N-77, section 3, statement 6): the skill applies only where greenline status runs, so an agent without greenline ignores it.",
+          "gist": "Opens with the block's sentence that keeps the skill inert without greenline"
+        },
+        {
+          "passage": "written",
           "text": "# Explain",
           "kind": "name",
           "reason": "The skill's title, its name.",
@@ -56,7 +63,7 @@
         },
         {
           "passage": "written",
-          "text": "## Handoff\n\nConsumes: the question and the code it names; for the atlas, the repository's tree, entry points, dependency graph and history, or its plan's modules; for a refresh, the pages reported drifting and the commits since each was read\nProduces: the explanation in the reply; the candidate subsystems in the reply for the owner's pick; through the change, the atlas's pages, journeys and index\nNext: frame, under the mode the owner approves, when the atlas is written or refreshed; otherwise none, the explanation staying in the reply",
+          "text": "## Handoff\n\nConsumes: the question and the code it names; for the atlas, the repository's tree, entry points, dependency graph and history, or its plan's modules; for a refresh, the pages reported drifting and the files changed since each was drawn\nProduces: the explanation in the reply; the candidate subsystems in the reply for the owner's pick; through the change, the atlas's pages, journeys and index\nNext: frame, under the mode the owner approves, when the atlas is written or refreshed; otherwise none, the explanation staying in the reply",
           "kind": "method",
           "reason": "The start's handoff: what it reads, what it leaves in the reply and through the change, and frame next when the atlas is written.",
           "gist": "Hands the atlas's writing to frame under an approved mode",
@@ -110,7 +117,7 @@
         },
         {
           "passage": "written",
-          "text": "## The atlas\n\nThe atlas is the repository's map kept as pages: one page per subsystem in the form above, with the files it covers and the commit it was read at, one or more journeys through it, and an index the inspector reads, beside the map `architecture-map` draws. Its pages are for the next agent and the owner, who read them cold. show-me's table of kinds says which journey fits which shape.",
+          "text": "## The atlas\n\nThe atlas is the repository's map kept as pages: one page per subsystem in the form above, with the files it covers, whose content greenline names so the page is current while that content stands, one or more journeys through it, and one file for each page, which the inspector reads, beside the map `architecture-map` draws. Its pages are for the next agent and the owner, who read them cold. show-me's table of kinds says which journey fits which shape.",
           "kind": "method",
           "reason": "The atlas as the register's row of 2026-10-22 rules it: a page per subsystem in the explain form with its files and commit, its journeys and an index, beside architecture-map's map. J-147 S4 points at show-me's table of kinds.",
           "gist": "The atlas: a page per subsystem, its journeys, an index",
@@ -134,7 +141,7 @@
         },
         {
           "passage": "written",
-          "text": "### Refresh\n\nA page drifts when a commit since it was read touched a file it covers; the status line counts the drifting pages, and the close names the pages its change touched. The close refreshes them without asking: one fresh agent, started with this skill's brief, re-reads only the files that changed since each page's commit and rewrites only those pages and their journeys, and the map when a page changed, up to three pages; every other page stays as it stands, and the record's `refreshes` line names the pages and the agent's cost. Past three pages, or for the whole atlas, the refresh waits for the owner's ask and is a change of its own. The whole atlas is re-read at most once per minor version of the practice, unless the owner names it.",
+          "text": "### Refresh\n\nA page drifts when a file it covers no longer holds the content it names; the status line counts the drifting pages, and the close names the pages its change touched. The close refreshes them without asking: one fresh agent, started with this skill's brief, re-reads only the files that changed since each page was drawn and rewrites only those pages and their journeys, and the map when a page changed, up to three pages; every other page stays as it stands, and the record's `refreshes` line names the pages and the agent's cost. Past three pages, or for the whole atlas, the refresh waits for the owner's ask and is a change of its own. The whole atlas is re-read at most once per minor version of the practice, unless the owner names it.",
           "kind": "method",
           "reason": "The refresh rule of the register's row of 2026-10-22: offered, never taken unasked; only dirty files re-read and dirty pages rewritten; the whole atlas at most once per minor version unless the owner names it; every refresh a change whose record holds its cost. J-147 S2 and S4 (the register's row of 2026-10-28 on the permanent pages refreshed at the close): the close's refresh of the touched pages without asking, up to three, by one fresh agent, its cost in the record, a larger or whole refresh offered. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): a larger refresh waits for the owner's ask, nothing offered.",
           "gist": "The close refreshes touched pages, up to three; a larger refresh offered",
@@ -155,14 +162,14 @@
         },
         {
           "passage": "written",
-          "text": "## Where its work lands\n\nThe change that writes or refreshes the atlas has its record at `.greenline/ledger/<id>.md`, its `## start` section naming explain and the pages. The atlas lives in the visual home, `.greenline/visuals/`:\n\n- `atlas.json`, the index: its layers in order from the entry points to the foundations; each subsystem with its name, title, layer, one-line summary, the files it covers (a trailing `/` for a directory), the commit its page was read at, the date and the subsystems it calls; the refreshes, each with its change, its commit, whether it was whole, the pages it rewrote, the version of the practice it ran under and its cost.\n- `subsystems/<name>.md`, each subsystem's page.\n- `subsystems/<name>/<slug>.svg`, `.html` or `.md`, each journey, with its manifest `<slug>.visual.json` beside it in the form `.greenline/WORK.md` gives (\"Durable visuals\"), its `skill` `explain` or `diagram-design` and its `form` `journey`, and its `brief`, the six fields of the brief written first at `.greenline/tmp/<id>/pictures/<slug>.brief.md`, which the fresh agent copies into the manifest.\n- `documents.json`, the documents index: each of the repository's own documents with its `path`, its `author`, `practice` or `owner`, the `files` it covers, the `commit` it was kept at and the `change` that kept it, null for discovery's; the hooks keep a listed document's commit when a change writes it.\n\n```json\n{\n  \"schema\": \"greenline.atlas/v1\",\n  \"layers\": [\"entry\", \"core\", \"foundations\"],\n  \"subsystems\": [\n    {\n      \"name\": \"http\",\n      \"title\": \"The HTTP layer\",\n      \"layer\": \"entry\",\n      \"summary\": \"Hands each request to its handler and writes the answer.\",\n      \"files\": [\"src/http/\"],\n      \"commit\": \"0123abc\",\n      \"read\": \"2026-10-25\",\n      \"calls\": []\n    }\n  ],\n  \"refreshes\": [\n    {\n      \"change\": \"2026-10-25-atlas\",\n      \"commit\": \"0123abc\",\n      \"whole\": true,\n      \"pages\": [\"http\"],\n      \"greenline\": \"0.2.0\",\n      \"cost\": \"one agent, four minutes\"\n    }\n  ]\n}\n```\n\nA page's commit is `git rev-parse HEAD` when it was read, and the version is the one `greenline --version` prints.",
+          "text": "## Where its work lands\n\nThe change that writes or refreshes the atlas has its record at `ledger/<id>.md`, its `## start` section naming explain and the pages. The atlas lives in the visual home, `visuals/`, one file for each page, so two branches that drew different pages merge whole:\n\n- `atlas/layers.json`, the layers in order from the entry points to the foundations.\n- `atlas/pages/<name>.json`, each subsystem's title, layer, one-line summary, the files it covers (a trailing `/` for a directory), the date it was read and the subsystems it calls.\n- `atlas/refreshes/<change>.json`, each refresh with its change, whether it was whole, the pages it rewrote, the version of the practice it ran under, the one `greenline --version` prints, and its cost.\n- `subsystems/<name>.md`, each subsystem's page.\n- `subsystems/<name>/<slug>.svg`, `.html` or `.md`, each journey, with its manifest `<slug>.visual.json` beside it in the form `WORK.md` beside the skills gives (\"Durable visuals\"), its `skill` `explain` or `diagram-design` and its `form` `journey`, and its `brief`, the six fields of the brief written first at `pictures/<slug>.brief.md` in the change's working folder, which the fresh agent copies into the manifest.\n- `documents/<path>.json`, one file for each of the repository's own documents at its own path: its `author`, `practice` or `owner`, the `files` it covers and the `change` that kept it, null for discovery's; the hooks name the change that writes a listed document.\n\n```json\n{\n  \"schema\": \"greenline.atlas-page/v1\",\n  \"title\": \"The HTTP layer\",\n  \"layer\": \"entry\",\n  \"summary\": \"Hands each request to its handler and writes the answer.\",\n  \"files\": [\"src/http/\"],\n  \"read\": \"2026-10-25\",\n  \"calls\": []\n}\n```\n\nThe others take the same form: `{ \"schema\": \"greenline.atlas-layers/v1\", \"layers\": [...] }`, `{ \"schema\": \"greenline.atlas-refresh/v1\", \"change\", \"whole\", \"pages\", \"greenline\", \"cost\" }` and `{ \"schema\": \"greenline.document/v1\", \"author\", \"files\", \"change\" }`. greenline writes `content` and `drawn` into a page, a manifest and a document at the next command after it is drawn: the content of the files it covers and of its own drawing, as the code's HEAD holds them. Never write them by hand.",
           "kind": "home",
           "reason": "explain's mechanics: the atlas's index with its form, each page and journey with its manifest, held apart from the front. J-147 S1: the documents index, the refresh's cost and the map's offers. J-175 S1 (the register's rows of 2026-11-05, \"The keeper over the oracle\" and \"The seven cuts\"; the 0.2.0 series on Codex): the index's offers leave, since J-176 S1 refuses an index that carries them. J-204 S1 (the register's row of 2026-11-08, \"One offer per change at the caps\"): each journey's brief and its manifest's fields.",
           "gist": "The atlas's index, its pages and journeys, with their manifests"
         },
         {
           "passage": "written",
-          "text": "## Drift and the refresh\n\n`greenline status` reports a page whose covered files changed since the commit it was read at (GL0603), and a listed document that drifted the same way (GL0607). The files a page's refresh re-reads are those `git diff --name-only <commit>..HEAD -- <files>` names. The close's refresh writes each page's new commit into `atlas.json` and its refresh with its cost, and the record's `refreshes` line names the agent apart, counted nowhere, with its pages and its cost: `{ by: explain, pages: \"http, map\", cost: \"one agent, four minutes\" }`. Done waits until the touched pages are refreshed, or the owner's words \"leave the pages\" stand in the close section; a refresh of its own change records its cost in its front matter's `agents` and `rounds`.",
+          "text": "## Drift and the refresh\n\nA page is current while the content it names is the tree's, whoever drew it and on whichever branch; `greenline status` reports one whose covered files changed since it was drawn (GL0603), and a listed document that drifted the same way (GL0607). The files a page's refresh re-reads are its covered files that differ from the content it names. Before a page is redrawn, `greenline status` takes a current one that another twin of the store holds, says so on its `reuse:` line, and no agent redraws it. A page a merge of two branches' records marked `redraw` is owed until it is drawn again. The close's refresh rewrites the page and writes its refresh with its cost, and the record's `refreshes` line names the agent apart, counted nowhere, with its pages and its cost: `{ by: explain, pages: \"http, map\", cost: \"one agent, four minutes\" }`. Done waits until the touched pages are refreshed, or the owner's words \"leave the pages\" stand in the close section; a refresh of its own change records its cost in its front matter's `agents` and `rounds`.",
           "kind": "home",
           "reason": "explain's mechanics for a refresh: the drift status reports, the diff that names the dirty files, and where the refresh and its cost are recorded. J-147 S1 and S3: GL0607, the close's refresh in the index and the record, and done held until the pages are refreshed or left in the owner's words.",
           "gist": "The drift notices, the dirty files' diff, the refresh's record and hold"
@@ -241,8 +248,8 @@
     {
       "promise": "The close refreshes the touched pages, up to three, without asking, through one fresh agent, and names them with their cost in the record's refreshes line. Done waits for the refresh or for the owner's words \"leave the pages\".",
       "page": "method.md",
-      "kind": "hold",
-      "where": "atlas-refresh",
+      "kind": "fact",
+      "where": "atlas-refresh, greenline's writer",
       "cost": "cheap",
       "oracle": "The pictures, the drift notice"
     },
@@ -258,7 +265,7 @@
       "page": "method.md",
       "kind": "gap",
       "warrants": "prose",
-      "reason": "atlas.json's refreshes carry the version, but nothing reads them for this limit. No run observed it fail, so the second condition fails."
+      "reason": "The atlas's refreshes carry the version, but nothing reads them for this limit. No run observed it fail, so the second condition fails."
     }
   ],
   "triggers": [
@@ -272,7 +279,12 @@
         "what happens when",
         "map its subsystems",
         "subsystems",
-        "atlas"
+        "atlas",
+        "the map",
+        "map of the code",
+        "map of the codebase",
+        "map of the repo",
+        "map of the repository"
       ],
       "weight": 3,
       "read": "whole"

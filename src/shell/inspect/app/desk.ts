@@ -12,10 +12,11 @@ import type {
   HomeReading,
   WaitingOn,
 } from "../../../core/inspector/documents.ts";
-import { pathOf } from "./addresses.ts";
+import { pathOf, PLACE_TABS } from "./addresses.ts";
+import { isStatic, linkHeld } from "./location.ts";
 import { StepStrip } from "./change.ts";
 import {
-  ArtefactFold,
+  ArtifactFold,
   Callout,
   CheckBadge,
   ChoiceTiles,
@@ -25,6 +26,7 @@ import {
   FileRow,
   FilesLine,
   Group,
+  HeldLink,
   LinesDelta,
   ListBox,
   plural,
@@ -32,6 +34,7 @@ import {
   SectionHead,
   StateWord,
   stateTone,
+  Tabs,
   tookWords,
   useDocument,
   When,
@@ -240,9 +243,9 @@ export function ChangedFilesList(props: {
           h(
             "li",
             { class: "file-line" },
-            // Each file opens its lines across the change's commits (J-155 S2).
+            // Each file opens its lines across the change's commits (J-155 S2); an export holds no file's lines.
             h(
-              "a",
+              HeldLink,
               {
                 href: pathOf({
                   page: "change",
@@ -437,7 +440,7 @@ function spanText(close: DeskClose, at: Date): string | null {
 }
 
 /**
- * A closed change as one row (J-166 S1), a fold of one artefact: its mark
+ * A closed change as one row (J-166 S1), a fold of one artifact: its mark
  * and name, its why on one line, its files with their lines, a check
  * badge, and when it closed and how long it took; opened, the why whole,
  * the folders, the checks in words, the commits' span and the change's
@@ -452,7 +455,7 @@ export function CloseCard(props: {
   const touched = close.touched;
   const failed = close.checked.failed > 0;
   const span = spanText(close, at);
-  return h(ArtefactFold, {
+  return h(ArtifactFold, {
     id: `close:${close.id}`,
     kind: "close",
     component: "CloseCard",
@@ -724,7 +727,7 @@ export function DriftLine(props: { readonly drift: HomeReading<DriftNotice> }): 
       "p",
       { class: "meta" },
       h(
-        "a",
+        HeldLink,
         {
           href: captures
             ? pathOf({ page: "atlas", tab: "interfaces" })
@@ -771,24 +774,31 @@ export function CareList(props: { readonly now: DeskDocument }): ComponentChild 
   if (failing.length === 0)
     lines.push({ key: "checks", word: "passed", text: "No failing check.", address: null });
   const { errors, warnings } = now.diagnostics;
-  lines.push(
-    errors === 0 && warnings === 0
-      ? {
-          key: "health",
-          word: "ok",
-          text: "greenline's health reports nothing to correct.",
-          address: null,
-        }
-      : {
-          key: "health",
-          word: errors > 0 ? "error" : "warning",
-          text: `${plural(errors, "error")} and ${plural(warnings, "warning")} in greenline's health`,
-          address: pathOf({ page: "practice" }),
-        },
-  );
+  // A static export says nothing of greenline's health, which is no fact of the twin (J-256, ruling 9).
+  if (!isStatic())
+    lines.push(
+      errors === 0 && warnings === 0
+        ? {
+            key: "health",
+            word: "ok",
+            text: "greenline's health reports nothing to correct.",
+            address: null,
+          }
+        : {
+            key: "health",
+            word: errors > 0 ? "error" : "warning",
+            text: `${plural(errors, "error")} and ${plural(warnings, "warning")} in greenline's health`,
+            address: pathOf({ page: "practice" }),
+          },
+    );
   const notes = now.care.find((item) => item.kind === "notes");
   if (notes !== undefined && notes.count > 0)
-    lines.push({ key: "notes", word: "note", text: notes.text, address: notes.address });
+    lines.push({
+      key: "notes",
+      word: "note",
+      text: notes.text,
+      address: notes.address === null ? null : linkHeld(notes.address),
+    });
   return h(
     "section",
     { class: "care", "data-component": "CareList", "aria-label": "Needs care" },
@@ -968,6 +978,18 @@ export function DeskView(): ComponentChild {
   return h(
     "section",
     { "data-view": "desk" },
+    // The Desk's tabs, People beside it (J-256, ruling 13).
+    h(Tabs, {
+      label: "Desk",
+      // A static export shows no tab to a page it leaves out (J-256, ruling 9).
+      items: PLACE_TABS.desk
+        .filter((tab) => linkHeld(pathOf(tab.place)) !== null)
+        .map((tab) => ({
+          label: tab.label,
+          path: pathOf(tab.place),
+          current: tab.place.page === "now",
+        })),
+    }),
     drawReading(
       reading,
       (desk) => h(Desk, { now: desk, at: new Date() }),

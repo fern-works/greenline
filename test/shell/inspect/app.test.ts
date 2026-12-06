@@ -31,7 +31,7 @@ const PLACES: readonly (readonly [string, Place])[] = [
     "/changes/2026-10-08-sessions/files/verify/browser/results.txt",
     { page: "change", id: "2026-10-08-sessions", part: null, file: "verify/browser/results.txt" },
   ],
-  ["/plans/004-search/T2", { page: "plan", name: "004-search", part: "T2" }],
+  ["/plans/2026-10-04-search/T2", { page: "plan", name: "2026-10-04-search", part: "T2" }],
   ["/discussions", { page: "discussions" }],
   ["/discussions/2026-10-21-offline-mode", { page: "discussion", id: "2026-10-21-offline-mode" }],
   ["/knowledge/map", { page: "atlas", tab: "map" }],
@@ -69,8 +69,8 @@ describe("the addresses", () => {
   it("reads a heading inside a plan document or a decision record, which the house renderer links to", () => {
     for (const [path, place] of [
       [
-        "/plans/004-search/spec.md/scope",
-        { page: "plan", name: "004-search", part: "spec.md", anchor: "scope" },
+        "/plans/2026-10-04-search/spec.md/scope",
+        { page: "plan", name: "2026-10-04-search", part: "spec.md", anchor: "scope" },
       ],
       [
         "/knowledge/adr/0001-typescript.md/context",
@@ -339,10 +339,10 @@ describe("the catalogue's fixtures", () => {
       expect(Object.keys(document), document.kind).not.toContain("error");
   });
 
-  it("cover every artefact kind the contract serves, each with at least one fixture per component", () => {
+  it("cover every artifact kind the contract serves, each with at least one fixture per component", () => {
     const kinds = new Set(CATALOGUE.map((entry) => entry.kind));
     for (const entry of CONTRACT_DOCUMENTS)
-      if (entry.kind !== "contract") expect(kinds, entry.artefact).toContain(entry.artefact);
+      if (entry.kind !== "contract") expect(kinds, entry.artifact).toContain(entry.artifact);
     for (const kind of CATALOGUE)
       for (const specimen of kind.specimens)
         expect(specimen.fixtures.length, specimen.component).toBeGreaterThan(0);

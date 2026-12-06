@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { recordsRoot } from "../store.ts";
 import { isBriefFile, readBrief } from "../../core/brief.ts";
 import {
   currentStep,
@@ -11,6 +12,7 @@ import {
 } from "../../core/change.ts";
 import { contractFailure, contractOk } from "../../core/contract.ts";
 import { FRAME_MAP_FILE } from "../../core/frame-map.ts";
+import { BINDINGS_FILE } from "../../core/binding.ts";
 import { parseChecksFile, type HookRun } from "../../core/facts.ts";
 import type { ParsedFile } from "../../core/status.ts";
 import { recordFacts } from "../../core/git-hooks.ts";
@@ -32,7 +34,7 @@ import {
   type SectionState,
 } from "../../core/progress.ts";
 import type { ChangeOnDisk, ChangeView, CheckView, PlanOnDisk } from "../../core/status.ts";
-import { planHasTickets, readChangesOnDisk } from "../changes.ts";
+import { briefsOf, planHasTickets, readChangesOnDisk } from "../changes.ts";
 import { commitTreeId, OncePerState, pinnedHead, workingTreeId } from "../code-tree.ts";
 import { listFilesRecursive } from "../fs/walk.ts";
 import { runStatus } from "../cli/status.ts";
@@ -66,6 +68,9 @@ import { renderMarkdown, type LinkResolver } from "./markdown.ts";
 import { changeRef } from "./refs.ts";
 import { readShownFile } from "./repository-read.ts";
 import { waitingOn } from "./waiting.ts";
+import { changePaths, commitBinding, originsOf, type Origins } from "./origins.ts";
+import type { ChangeBindings } from "../binder.ts";
+import { RECORDS } from "../../core/store.ts";
 
 /*
  * The changes view's data: the change records, their folders and their
@@ -76,7 +81,7 @@ import { waitingOn } from "./waiting.ts";
  * stands when the page asks.
  */
 
-const LEDGER = ".greenline/ledger";
+const LEDGER = RECORDS.ledger;
 
 /**
  * The subject and date of each commit asked, read from git by the server,
@@ -232,6 +237,12 @@ export function readChanges(root: string, env: CliEnvironment, today: Date): Cha
   const views = new Map(listed.map((view) => [view.id, view]));
   const plans = disk.value.plans;
   const facts = listFacts(root, views);
+  const origins = originsOf(root);
+  const bound = bindingsOnce(
+    root,
+    origins,
+    disk.value.changes.map((entry) => entry.id),
+  );
   const entries = disk.value.changes.map((entry): ChangeListEntry => {
     const { form, problem: formProblem } = formOf(entry);
     const recorded = form?.position.state ?? null;
@@ -263,6 +274,7 @@ export function readChanges(root: string, env: CliEnvironment, today: Date): Cha
               sectionsOf(definition, form, views.get(entry.id)?.step ?? null, partOf(form, plans)),
             ),
       ...(facts.get(entry.id) ?? NO_FACTS),
+      origin: origins.change(entry.id, bound.get(entry.id)),
     };
   });
   // A finished change's close is its last commit's time; an open change has none yet.
@@ -284,6 +296,25 @@ export function readChanges(root: string, env: CliEnvironment, today: Date): Cha
     views,
     closed: status?.view === "list" ? status.finished.map((view) => view.id) : [],
   };
+}
+
+/** Each change's commits with their states and its landing, read once for the state a build reads (J-256). */
+const boundOnce = new OncePerState<ReadonlyMap<string, ChangeBindings>>();
+
+/**
+ * Each change's commits with their states and its landing, read once for the
+ * state a build reads, which the list, the desk and the Bindings view share.
+ * @param root the repository root
+ * @param origins the viewer's reading of the four fields
+ * @param changes every change's id
+ * @returns each change's bindings by id
+ */
+export function bindingsOnce(
+  root: string,
+  origins: Origins,
+  changes: readonly string[],
+): ReadonlyMap<string, ChangeBindings> {
+  return boundOnce.answer(root, () => origins.bindings(changes));
 }
 
 /** A change's commits counted and timed, as the list carries them (J-165 S1). */
@@ -703,7 +734,7 @@ function changeOnDisk(
 ): ChangeOnDisk | undefined {
   if (!isChangeId(id)) return undefined;
   const name = `${id}.md`;
-  const path = join(root, LEDGER, name);
+  const path = join(recordsRoot(root), LEDGER, name);
   let text: string | undefined;
   try {
     if (!statSync(path).isFile()) return undefined;
@@ -721,7 +752,7 @@ function changeOnDisk(
 
 /** A change's folder read as `readChangesOnDisk` reads it: its files by name, its briefs and its check facts. */
 function folderOf(root: string, id: string): ChangeOnDisk["folder"] {
-  const folder = join(root, LEDGER, id);
+  const folder = join(recordsRoot(root), LEDGER, id);
   let files: readonly string[];
   try {
     if (!existsSync(folder) || !statSync(folder).isDirectory()) return undefined;
@@ -751,15 +782,13 @@ function folderOf(root: string, id: string): ChangeOnDisk["folder"] {
     else checks.push({ file, parsed: parsed.parsed });
   }
   return contractOk({
-    reports: files.filter((file) => !isFacts(file) && !isLoads(file) && file !== FRAME_MAP_FILE),
+    // The frame map is derived, and the change's bindings are the binder's (J-252): neither is a report.
+    reports: files.filter(
+      (file) =>
+        !isFacts(file) && !isLoads(file) && file !== FRAME_MAP_FILE && file !== BINDINGS_FILE,
+    ),
     loads: [],
-    briefs: files.filter(isBriefFile).map((file) => {
-      try {
-        return { file, text: readFileSync(join(folder, file), "utf8") };
-      } catch {
-        return { file, text: undefined };
-      }
-    }),
+    briefs: briefsOf(root, id),
     checks,
     hookRuns,
   });
@@ -928,7 +957,8 @@ function resumeStatus(root: string, env: CliEnvironment, id: string): ReturnType
   const kept = resumed.answer(root, () => new Map());
   const known = kept.get(id);
   if (known !== undefined) return known;
-  const outcome = runStatus({ ...env, cwd: root }, { view: "resume", change: id });
+  // The change's own notes alone: GL0115 is the workspace's, which the change page does not show (J-300, ruling 3).
+  const outcome = runStatus({ ...env, cwd: root }, { view: "resume", change: id, install: false });
   kept.set(id, outcome);
   return outcome;
 }
@@ -973,21 +1003,34 @@ export function changeCommitViews(
   env: CliEnvironment,
   id: string,
   log: CommitLog,
-): Pick<CommitsDocument, "commits" | "unknown"> {
+): Pick<CommitsDocument, "commits" | "unknown" | "origin"> {
+  const origins = originsOf(root);
+  const bindings = origins.bindings([id]).get(id);
+  const origin = origins.change(id, bindings);
   const commits = resumeView(root, env, id)?.commits;
   if (commits === undefined)
-    return { commits: [], unknown: "the status derivations did not read the change" };
-  if (commits.kind !== "known") return { commits: [], unknown: commits.why };
+    return { origin, commits: [], unknown: "the status derivations did not read the change" };
+  if (commits.kind !== "known") return { origin, commits: [], unknown: commits.why };
   const logged = log(commits.commits.map((commit) => commit.hash));
+  // Each commit's state as the binder gives it; a commit the binder does not list as the change's carries none, never a state of the viewer's own (J-256, ruling 12).
+  const states = new Map(
+    (bindings?.commits ?? []).map((each) => [each.commit.hash, each] as const),
+  );
   return {
+    origin,
     commits: commits.commits.map((commit) => {
       const found = logged.get(commit.hash);
+      const bound = states.get(commit.hash);
       return {
         hash: commit.hash,
         subject: found?.subject ?? null,
         date: found?.date ?? null,
         shared: commit.shared,
         trailers: found?.trailers ?? [],
+        origin: origins.of(
+          changePaths(id),
+          bound === undefined ? null : commitBinding(bound.state, bound.record),
+        ),
       };
     }),
     unknown: null,

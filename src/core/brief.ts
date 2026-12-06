@@ -3,6 +3,7 @@ import type { ChangeRecord } from "./change.ts";
 import { CAPTURE_COMMAND } from "./interface-pages.ts";
 import { depthOf, type Mode, type ModesDefinition, type StepName } from "./modes.ts";
 import type { TicketsFile } from "./plan-documents.ts";
+import { LEDGER_GUIDE_NAME, RECORDS } from "./store.ts";
 
 /**
  * The brief a fresh agent of any step is started with, design's, anticipate's,
@@ -55,7 +56,11 @@ export interface BriefSources {
   readonly tickets: TicketsFile | undefined;
   /** The installed paths of the page the agent reads whole, from the repository root; none when no harness tree holds it. */
   readonly skillPages: readonly string[];
-  /** The agent's own scratch folder, `.greenline/tmp/<id>/<step>-<n>/`, by its absolute path, as `greenline check --round` sets `TMPDIR` to it. */
+  /** This checkout's records folder, by its whole path, which the brief opens with (J-250, ruling 13). */
+  readonly records: string;
+  /** The change's working folder in the store's local folder, by its whole path, where the brief itself stands (J-250, ruling 13). */
+  readonly work: string;
+  /** The agent's own scratch folder, `<step>-<n>/` in the change's working folder, by its absolute path, as `greenline check --round` sets `TMPDIR` to it. */
   readonly scratch: string;
   /**
    * The installed paths of design's page for the step, its critique page for
@@ -103,7 +108,7 @@ function interfaceSection(step: BriefStep, sources: BriefSources): readonly stri
   ];
 }
 
-/** The brief to write, or why the command refuses it. */
+/** The brief to write, its file's name in the change's working folder, or why the command refuses it. */
 export type BriefOutcome =
   | { readonly _tag: "brief"; readonly file: string; readonly text: string }
   | { readonly _tag: "refused"; readonly message: string };
@@ -122,7 +127,7 @@ export type BriefReading =
   | { readonly kind: "unmarked" }
   | { readonly kind: "altered" };
 
-const LEDGER = ".greenline/ledger";
+const LEDGER = RECORDS.ledger;
 const INTENT_PLACE = '<the paragraph under "Intent">';
 const MARK_TAIL =
   "written by the command: the builder never opens, copies, diffs, edits or derives this file";
@@ -207,7 +212,7 @@ function acceptanceOf(
   const { record } = sources;
   const ticket = record.belongs?.ticket;
   if (record.belongs !== undefined && ticket !== undefined) {
-    const where = `.greenline/plans/${record.belongs.plan}/tickets.md`;
+    const where = `${RECORDS.plans}/${record.belongs.plan}/tickets.md`;
     const entry = sources.tickets?.tickets.find((candidate) => candidate.id === ticket);
     if (entry === undefined)
       return {
@@ -384,7 +389,8 @@ export function composeBrief(request: BriefRequest, sources: BriefSources): Brie
   if ("refused" in acceptance) return refused(acceptance.refused);
 
   const id = request.change;
-  const report = `${LEDGER}/${id}/${request.step}-${String(request.round)}.md`;
+  // The report is named by its whole path, so the agent writes it where the records folder stands (J-250, ruling 13).
+  const report = `${sources.records}/${LEDGER}/${id}/${request.step}-${String(request.round)}.md`;
   const pages =
     sources.skillPages.length === 0
       ? `the installed ${request.step} skill's \`${skillPageOf(request.step).slice(request.step.length + 1)}\``
@@ -392,13 +398,15 @@ export function composeBrief(request: BriefRequest, sources: BriefSources): Brie
   const skill = skillLine(request.step, pages);
   const extras = extrasOf(request, axis.axis);
   const body = [
+    // The records folder's whole path opens the brief, as it opens the status (J-250, ruling 13).
+    `The records folder is \`${sources.records}\`: every record of the change stands there, outside the project.`,
     "",
     // The operator's phrase of 2026-11-07, lifted as written: the standard every fresh agent carries (J-195 S3).
     BRIEF_STANDARD,
     "",
     `# The brief for ${request.step} ${String(request.round)} of ${id}`,
     "",
-    "This is the one brief every fresh agent gets (`.greenline/ledger/README.md`, \"The brief and the relay note\"), written from the change record by `greenline brief`. Nothing else comes with it: never the builder's other sections, its diagnosis or another agent's findings, which are the builder's claims.",
+    `This is the one brief every fresh agent gets (\`${LEDGER_GUIDE_NAME}\`, "The brief and the relay note"), written from the change record by \`greenline brief\`. Nothing else comes with it: never the builder's other sections, its diagnosis or another agent's findings, which are the builder's claims.`,
     "",
     "## The change",
     "",
@@ -423,7 +431,7 @@ export function composeBrief(request: BriefRequest, sources: BriefSources): Brie
     "",
     [
       `Your scratch folder is \`${sources.scratch}\`.`,
-      `Every file you write on the way that is not your report, a probe, a scratch script or a before-and-after copy, goes in it, or where the skill you work by names under the change's working folder, \`.greenline/tmp/${id}/\`.`,
+      `Every file you write on the way that is not your report, a probe, a scratch script or a before-and-after copy, goes in it, or where the skill you work by names under the change's working folder, \`${sources.work}/\`.`,
       "The host's temporary directory is never used, and a working file there is a finding.",
       `Run each check of the change's code as \`greenline check --change ${id} --step ${request.step} --round ${String(request.round)} -- <command>\`, which sets \`TMPDIR\` to your scratch folder for the command it records.`,
     ].join(" "),
@@ -446,7 +454,7 @@ export function composeBrief(request: BriefRequest, sources: BriefSources): Brie
   const mark = `<!-- ${words} sha256:${digestOf(words, body)}; ${MARK_TAIL} -->`;
   return {
     _tag: "brief",
-    file: `${LEDGER}/${id}/${briefFileName(request.step, request.round)}`,
+    file: briefFileName(request.step, request.round),
     text: `${mark}\n${body}`,
   };
 }

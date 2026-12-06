@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { bindCommitTo } from "../../helpers/bindings.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,6 +8,7 @@ import type { SkillLoadFact } from "../../../src/core/skill-loads.ts";
 import { frameMapOf, frameMapText } from "../../../src/core/frame-map.ts";
 import { fixtureInstallation } from "../../fixtures/corpus.ts";
 import { RecordingWriter } from "../../helpers/writer.ts";
+import { execGit, at } from "../../helpers/records.ts";
 
 /**
  * A workspace for the changes view: a quick, a regular and a careful
@@ -76,7 +77,7 @@ const records = {
     'why: "retry the upload with a deadline"',
     "state: stopped",
     'next: "review: rerun the reviewer on the fixed commits"',
-    "plan: 003-uploads",
+    "plan: 2026-10-03-uploads",
     "---",
     "",
     "## frame",
@@ -158,7 +159,7 @@ const records = {
     'why: "reset the deadline on each retry"',
     "state: open",
     'next: "build: reset the deadline in the retry loop"',
-    "plan: 003-uploads",
+    "plan: 2026-10-03-uploads",
     "ticket: T2",
     "---",
     "",
@@ -296,7 +297,7 @@ function loadsText(loads: readonly object[]): string {
 export function changesWorkspace(): ChangesWorkspace {
   const root = mkdtempSync(join(tmpdir(), "greenline-changes-view-"));
   const git = (...args: string[]): string =>
-    execFileSync(
+    execGit(
       "git",
       [
         "-C",
@@ -312,8 +313,8 @@ export function changesWorkspace(): ChangesWorkspace {
       { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     ).trim();
   const write = (path: string, text: string): void => {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
+    mkdirSync(dirname(at(root, path)), { recursive: true });
+    writeFileSync(at(root, path), text);
   };
   mkdirSync(join(root, ".git"));
   const writer = new RecordingWriter();
@@ -325,47 +326,43 @@ export function changesWorkspace(): ChangesWorkspace {
   git("commit", "--quiet", "-m", "the installation");
   const base = git("rev-parse", "HEAD");
   for (const id of [QUICK, REGULAR, BROKEN, TICKET, MISFIT] as const)
-    write(`.greenline/ledger/${id}.md`, records[id]);
+    write(`ledger/${id}.md`, records[id]);
   write(
-    `.greenline/ledger/${REGULAR}/review-1.md`,
+    `ledger/${REGULAR}/review-1.md`,
     "# Review 1\n\nOne defect: the deadline is never reset.\n",
   );
   git("add", "--all");
   git("commit", "--quiet", "-m", "earlier changes");
   write("src/sessions.ts", "export const schema = 2;\n");
-  write(`.greenline/ledger/${CAREFUL}.md`, records[CAREFUL]);
-  write(
-    `.greenline/ledger/${CAREFUL}/anticipate-1.md`,
-    "# Anticipate\n\nThe claim: no session is lost.\n",
-  );
-  write(
-    `.greenline/ledger/${CAREFUL}/review-1.md`,
-    "# Review 1\n\nClean. See [the other](review-2.md).\n",
-  );
-  write(`.greenline/ledger/${CAREFUL}/review-2.md`, "# Review 2\n\n<script>alert(1)</script>\n");
-  write(`.greenline/ledger/${CAREFUL}/brief-review-1.md`, "A brief written by hand.\n");
+  write(`ledger/${CAREFUL}.md`, records[CAREFUL]);
+  write(`ledger/${CAREFUL}/anticipate-1.md`, "# Anticipate\n\nThe claim: no session is lost.\n");
+  write(`ledger/${CAREFUL}/review-1.md`, "# Review 1\n\nClean. See [the other](review-2.md).\n");
+  write(`ledger/${CAREFUL}/review-2.md`, "# Review 2\n\n<script>alert(1)</script>\n");
+  // A brief stands in the change's working folder, a local file of the store (J-250, ruling 21).
+  write(`work/${CAREFUL}/brief-review-1.md`, "A brief written by hand.\n");
   // The skill loads the hooks noted (J-116 S2): one before the record, one at the skill's own step by a fresh agent, one off it.
-  write(`.greenline/ledger/${CAREFUL}/skills/2026-10-08.jsonl`, loadsText(CAREFUL_LOADS));
-  write(`.greenline/ledger/${REGULAR}/skills/2026-10-05.jsonl`, loadsText(REGULAR_LOADS));
+  write(`ledger/${CAREFUL}/skills/2026-10-08.jsonl`, loadsText(CAREFUL_LOADS));
+  write(`ledger/${REGULAR}/skills/2026-10-05.jsonl`, loadsText(REGULAR_LOADS));
   // The careful change's frame map, as the event hook derives it (J-117 S1); the others have none.
   write(
-    `.greenline/ledger/${CAREFUL}/frame-map.json`,
+    `ledger/${CAREFUL}/frame-map.json`,
     frameMapText(CAREFUL, frameMapOf(CAREFUL_FRAME), "greenline event"),
   );
   git("add", "--all");
   git("commit", "--quiet", "-m", `the migration\n\nGreenline-Change: ${CAREFUL}`);
-  const finalCommit = git("rev-parse", "HEAD");
+  // The typed change line ties nothing; the commit is bound to the change, as the binder binds it (J-252, ruling 14).
+  const finalCommit = bindCommitTo(root, CAREFUL);
   const tree = commitTreeId(root, finalCommit);
   if (tree.kind !== "tree") throw new Error(tree.reason);
   // A failed run on code no commit holds, then a passed run on the final commit's code.
   write(
-    `.greenline/ledger/${CAREFUL}/checks/20261008T100000000Z-a1.json`,
+    `ledger/${CAREFUL}/checks/20261008T100000000Z-a1.json`,
     facts("2026-10-08T10:00:00.000Z", "d".repeat(40), base, 1),
   );
   write(
-    `.greenline/ledger/${CAREFUL}/checks/20261008T110000000Z-b2.json`,
+    `ledger/${CAREFUL}/checks/20261008T110000000Z-b2.json`,
     facts("2026-10-08T11:00:00.000Z", tree.id, finalCommit, 0),
   );
-  write(`.greenline/ledger/${CAREFUL}/checks/20261008T120000000Z-c3.json`, "{ half");
+  write(`ledger/${CAREFUL}/checks/20261008T120000000Z-c3.json`, "{ half");
   return { root, env, finalCommit };
 }

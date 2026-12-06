@@ -70,52 +70,52 @@ A source whose latest verdict is a copy, a combine or a lift, on a row a roster 
 
 Each roster skill's latest change and the installed pages it touched, by their path inside the skill's directory. `unknown` marks a change recorded before its entry named its pages; the index lists every change with its pages.
 
-| Skill                           | Latest change                                                    | Pages it touched                                                 |
-| ------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `router`                        | `2026-11-06-router-front-under-300-words`                        | `SKILL.md`, `method.md`                                          |
-| `what-to-build`                 | `2026-11-06-what-to-build-front-under-300-words`                 | `SKILL.md`, `method.md`                                          |
-| `groundwork`                    | `2026-11-06-groundwork-front-under-300-words`                    | `SKILL.md`, `method.md`                                          |
-| `idea-refine`                   | `2026-11-06-idea-refine-front-under-300-words`                   | `SKILL.md`, `method.md`                                          |
-| `constraint-driven-development` | `2026-11-06-constraint-driven-development-front-under-300-words` | `SKILL.md`, `method.md`                                          |
-| `correct`                       | `2026-11-06-correct-front-under-300-words`                       | `SKILL.md`, `method.md`                                          |
-| `improve-instructions`          | `2026-11-06-improve-instructions-front-under-300-words`          | `SKILL.md`, `method.md`                                          |
-| `verify-formally`               | `2026-11-06-verify-formally-front-under-300-words`               | `SKILL.md`, `method.md`                                          |
-| `explain`                       | `2026-11-08-explain-brief-before-a-journey`                      | `method.md`, `references/greenline.md`                           |
-| `research`                      | `2026-11-10-research-careful-row-without-excel`                  | none                                                             |
-| `design-survey`                 | `2026-11-06-design-survey-front-under-300-words`                 | `SKILL.md`, `method.md`                                          |
-| `redesign`                      | `2026-11-06-redesign-front-under-300-words`                      | `SKILL.md`, `method.md`                                          |
-| `state-machines`                | `2026-11-07-state-machines-references-folded`                    | `SKILL.md`, `references/greenline.md`                            |
-| `invariants`                    | `2026-11-11-invariants-floor-left-out-named`                     | `references/greenline.md`                                        |
-| `concurrency`                   | `2026-11-06-concurrency-front-under-300-words`                   | `SKILL.md`, `method.md`                                          |
-| `frame`                         | `2026-11-11-frame-floors-owed-from-the-open`                     | `references/greenline.md`                                        |
-| `design`                        | `2026-11-11-design-marks-line-or-clause`                         | `references/marks.md`                                            |
-| `wayfinder`                     | `2026-11-06-wayfinder-front-under-300-words`                     | `SKILL.md`, `method.md`                                          |
-| `plan`                          | `2026-11-11-plan-ticket-floors-line`                             | `references/greenline.md`                                        |
-| `anticipate`                    | `2026-11-08-anticipate-brief-by-the-command`                     | `references/greenline.md`                                        |
-| `build`                         | `2026-11-07-build-four-lines-edit-bytes`                         | none                                                             |
-| `review`                        | `2026-11-06-review-front-under-300-words`                        | `SKILL.md`, `method.md`                                          |
-| `verify`                        | `2026-11-07-verify-names-the-capture-limit-on-the-record`        | `references/greenline.md`                                        |
-| `close`                         | `2026-11-11-close-landing-offer-and-bound-stop`                  | `references/greenline.md`                                        |
-| `tdd`                           | `2026-11-08-tdd-whole-read-pages`                                | none                                                             |
-| `deep-modules`                  | `2026-11-06-deep-modules-front-under-300-words`                  | `SKILL.md`, `method.md`                                          |
-| `diagnose`                      | `2026-11-06-diagnose-front-under-300-words`                      | `SKILL.md`, `method.md`                                          |
-| `architecture-survey`           | `2026-11-07-architecture-survey-offer-shortened`                 | `method.md`                                                      |
-| `ponytail`                      | `2026-11-10-ponytail-clean-up-of-code`                           | none                                                             |
-| `prose`                         | `2026-11-06-prose-front-under-300-words`                         | `SKILL.md`, `method.md`                                          |
-| `domain-and-types`              | `2026-11-08-domain-and-types-kept-state-at-build`                | none                                                             |
-| `boundaries`                    | `2026-11-06-boundaries-front-under-300-words`                    | `SKILL.md`, `method.md`                                          |
-| `product-description`           | `2026-11-06-product-description-front-under-300-words`           | `SKILL.md`, `method.md`                                          |
-| `interface-catalog`             | `2026-11-06-interface-catalog-front-under-300-words`             | `SKILL.md`, `method.md`                                          |
-| `secrets`                       | `2026-11-06-secrets-front-under-300-words`                       | `SKILL.md`, `method.md`                                          |
-| `sweep-tests`                   | `2026-11-06-sweep-tests-front-under-300-words`                   | `SKILL.md`, `method.md`                                          |
-| `show-me`                       | `2026-11-08-show-me-decision-table-and-one-offer`                | `SKILL.md`, `drawing.md`, `method.md`, `references/greenline.md` |
-| `diagram-design`                | `2026-11-08-diagram-design-brief-and-one-offer`                  | `SKILL.md`, `method.md`, `references/greenline.md`               |
-| `architecture-map`              | `2026-11-08-architecture-map-brief-before-the-map`               | `method.md`, `references/greenline.md`                           |
-| `anatomy`                       | `2026-11-11-anatomy-sources-in-the-ledger`                       | `references/greenline.md`                                        |
-| `progress-check`                | `2026-11-06-progress-check-front-under-300-words`                | `SKILL.md`, `method.md`                                          |
-| `use-garden`                    | `2026-11-06-use-garden-front-under-300-words`                    | `SKILL.md`, `method.md`                                          |
-| `build-the-lever`               | `2026-11-06-build-the-lever-front-under-300-words`               | `SKILL.md`, `method.md`                                          |
-| `guard-the-context-window`      | `2026-11-06-guard-the-context-window-front-under-300-words`      | `SKILL.md`, `method.md`                                          |
-| `pr-writing`                    | `2026-11-06-pr-writing-front-under-300-words`                    | `SKILL.md`, `method.md`                                          |
-| `to-questionnaire`              | `2026-11-06-to-questionnaire-front-under-300-words`              | `SKILL.md`, `method.md`                                          |
-| `benchmark-checklist`           | `2026-11-06-benchmark-checklist-front-under-300-words`           | `SKILL.md`, `method.md`                                          |
+| Skill                           | Latest change                                              | Pages it touched                                               |
+| ------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------- |
+| `router`                        | `2026-11-28-router-stops-from-the-store`                   | `method.md`                                                    |
+| `what-to-build`                 | `2026-11-23-what-to-build-records-outside`                 | none                                                           |
+| `groundwork`                    | `2026-11-28-groundwork-personal-install-no-trailer`        | `method.md`                                                    |
+| `idea-refine`                   | `2026-11-23-idea-refine-records-outside`                   | none                                                           |
+| `constraint-driven-development` | `2026-11-23-constraint-driven-development-records-outside` | none                                                           |
+| `correct`                       | `2026-11-23-correct-records-outside`                       | none                                                           |
+| `improve-instructions`          | `2026-11-23-improve-instructions-records-outside`          | none                                                           |
+| `verify-formally`               | `2026-11-23-verify-formally-records-outside`               | none                                                           |
+| `explain`                       | `2026-11-30-explain-owed-at-the-map`                       | none                                                           |
+| `research`                      | `2026-11-23-research-records-outside`                      | none                                                           |
+| `design-survey`                 | `2026-11-24-design-survey-one-file-per-row`                | `references/greenline.md`                                      |
+| `redesign`                      | `2026-11-23-redesign-records-outside`                      | none                                                           |
+| `state-machines`                | `2026-11-23-state-machines-records-outside`                | none                                                           |
+| `invariants`                    | `2026-11-23-invariants-records-outside`                    | none                                                           |
+| `concurrency`                   | `2026-11-23-concurrency-records-outside`                   | none                                                           |
+| `frame`                         | `2026-12-02-frame-yes-answers-the-proposal-alone`          | `references/greenline.md`                                      |
+| `design`                        | `2026-11-24-design-interface-home-one-file-per-entry`      | `references/greenline.md`                                      |
+| `wayfinder`                     | `2026-11-23-wayfinder-records-outside`                     | none                                                           |
+| `plan`                          | `2026-11-29-plan-ticket-opens-no-wait`                     | `references/greenline.md`                                      |
+| `anticipate`                    | `2026-11-29-anticipate-ticket-mode-back-to-owner`          | `references/greenline.md`                                      |
+| `build`                         | `2026-11-28-build-personal-install-no-trailer`             | `SKILL.md`, `references/commits.md`, `references/greenline.md` |
+| `review`                        | `2026-11-28-review-personal-install-no-trailer`            | `SKILL.md`, `references/greenline.md`                          |
+| `verify`                        | `2026-11-24-verify-paths-one-file-per-address`             | `references/greenline.md`                                      |
+| `close`                         | `2026-12-03-close-install-commit`                          | `method.md`, `references/greenline.md`                         |
+| `tdd`                           | `2026-11-23-tdd-records-outside`                           | none                                                           |
+| `deep-modules`                  | `2026-11-23-deep-modules-records-outside`                  | none                                                           |
+| `diagnose`                      | `2026-11-23-diagnose-records-outside`                      | none                                                           |
+| `architecture-survey`           | `2026-11-23-architecture-survey-records-outside`           | none                                                           |
+| `ponytail`                      | `2026-11-23-ponytail-records-outside`                      | none                                                           |
+| `prose`                         | `2026-11-28-prose-readme-leaves-the-words-row`             | none                                                           |
+| `domain-and-types`              | `2026-11-23-domain-and-types-records-outside`              | none                                                           |
+| `boundaries`                    | `2026-11-23-boundaries-records-outside`                    | none                                                           |
+| `product-description`           | `2026-11-23-product-description-records-outside`           | none                                                           |
+| `interface-catalog`             | `2026-11-23-interface-catalog-records-outside`             | none                                                           |
+| `secrets`                       | `2026-11-23-secrets-records-outside`                       | none                                                           |
+| `sweep-tests`                   | `2026-11-28-sweep-tests-personal-install-no-trailer`       | `method.md`                                                    |
+| `show-me`                       | `2026-11-23-show-me-records-outside`                       | none                                                           |
+| `diagram-design`                | `2026-11-23-diagram-design-records-outside`                | none                                                           |
+| `architecture-map`              | `2026-11-24-architecture-map-current-by-content`           | `references/greenline.md`                                      |
+| `anatomy`                       | `2026-11-23-anatomy-records-outside`                       | none                                                           |
+| `progress-check`                | `2026-11-23-progress-check-records-outside`                | none                                                           |
+| `use-garden`                    | `2026-11-23-use-garden-records-outside`                    | none                                                           |
+| `build-the-lever`               | `2026-11-23-build-the-lever-records-outside`               | none                                                           |
+| `guard-the-context-window`      | `2026-11-23-guard-the-context-window-records-outside`      | none                                                           |
+| `pr-writing`                    | `2026-11-28-pr-writing-personal-install-no-trailer`        | `method.md`, `references/greenline.md`                         |
+| `to-questionnaire`              | `2026-11-23-to-questionnaire-records-outside`              | none                                                           |
+| `benchmark-checklist`           | `2026-11-23-benchmark-checklist-records-outside`           | none                                                           |

@@ -3,6 +3,8 @@ name: "state-machines"
 description: "Find the implicit state machines in the app: each flow whose states live in flags or status fields, drawn as a map. Use for \"find all of the implicit state machines in my app\", for states, transitions or a lifecycle the code never names, or when a record's flags contradict each other."
 ---
 
+This applies only where `greenline status` runs: where it does not, ignore it.
+
 # State machines
 
 state-machines is the start for these words of the owner's, or a request that means them:
@@ -16,5 +18,5 @@ Before the first file is read, read [method.md](method.md): where the machines h
 ## Handoff
 
 Consumes: the request, and the code it names or the whole application
-Produces: the map of the machines found, in the reply with no change open, and inside a change as .greenline/ledger/<id>/state-machines.md, which the record's start section cites
+Produces: the map of the machines found, in the reply with no change open, and inside a change as ledger/<id>/state-machines.md, which the record's start section cites
 Next: frame, under the mode the owner approves, for a fix the map names; otherwise none, the map staying in the reply

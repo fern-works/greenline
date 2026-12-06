@@ -85,19 +85,21 @@ export interface RefusalLine {
   /** What stopped and the way forward, the words before the rule. */
   readonly words: string;
   readonly rule: string;
-  /** The hook that printed it: `harness` for the harness hook, else git's hook by its name. */
+  /** The hook that printed it: `harness` for the harness hook, `writer` for greenline's writer (J-249, ruling 25), else git's hook by its name. */
   readonly hook: string;
 }
 
-/** The refusal form's tail: the rule's id after a semicolon, then the hook that printed the line. */
-const REFUSAL_TAIL = /;\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*), greenline's ([a-z][a-z-]*) hook\b/;
+/** The refusal form's tail: the rule's id after a semicolon, then the hook that printed the line, or greenline's writer. */
+const REFUSAL_TAIL =
+  /;\s*([a-z][a-z0-9]*(?:-[a-z0-9]+)*), greenline's (?:([a-z][a-z-]*) hook\b|(writer)\b)/;
 
 /** A harness's own prefix to a hook's line (Claude Code's `PreToolUse:Write hook error: [<command>]: `), no part of greenline's words. */
 const HARNESS_PREFIX = /^.*?\bhook error:\s*(?:\[[^\]]*\]:\s*)?/;
 
 /**
- * A line read as a refusal of greenline's hooks, by its form: the words,
- * then `; <rule>, greenline's <hook> hook`.
+ * A line read as a refusal of greenline's hooks or its writer, by its form:
+ * the words, then `; <rule>, greenline's <hook> hook` or `; <rule>,
+ * greenline's writer`.
  * @param line the line
  * @returns the refusal, or undefined for a line in no such form
  */
@@ -110,7 +112,7 @@ export function refusalOf(line: string): RefusalLine | undefined {
     line: whole,
     words: (at === -1 ? whole : whole.slice(0, at)).trim(),
     rule: found[1] ?? "",
-    hook: found[2] ?? "",
+    hook: found[2] ?? found[3] ?? "",
   };
 }
 

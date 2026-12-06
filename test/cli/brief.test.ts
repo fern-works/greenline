@@ -1,14 +1,14 @@
 /** `greenline brief` (J-89 S1): the brief written from a real record, its path printed, and every refusal writing nothing. */
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ok } from "../../src/commons/result.ts";
 import { readBrief } from "../../src/core/brief.ts";
 import { runBriefCli } from "../../src/shell/cli/brief.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { execGit, recordsAt, local } from "../helpers/records.ts";
 
 const installation = fixtureInstallation();
 const cleanup: string[] = [];
@@ -37,12 +37,12 @@ const HIGH = record(
 function workspace(records: Readonly<Record<string, string>> = { [ID]: HIGH }): string {
   const root = mkdtempSync(join(tmpdir(), "brief-"));
   cleanup.push(root);
-  execFileSync("git", ["init", "--quiet"], { cwd: root });
-  mkdirSync(join(root, ".greenline", "ledger"), { recursive: true });
+  execGit("git", ["init", "--quiet"], { cwd: root });
+  mkdirSync(recordsAt(root, "ledger"), { recursive: true });
   mkdirSync(join(root, ".claude", "skills", "review", "references"), { recursive: true });
   writeFileSync(join(root, ".claude", "skills", "review", "references", "brief.md"), "# brief\n");
   for (const [id, text] of Object.entries(records))
-    writeFileSync(join(root, ".greenline", "ledger", `${id}.md`), text);
+    writeFileSync(recordsAt(root, "ledger", `${id}.md`), text);
   return root;
 }
 
@@ -67,14 +67,14 @@ const REVIEW = [
 ];
 
 describe("J-89 S1 greenline brief", () => {
-  it("writes the reviewer's brief from the record into the change's folder and prints its path alone", () => {
+  it("J-250 S1 writes the reviewer's brief from the record into the change's local working folder and prints its path alone", () => {
     const root = workspace();
     const result = brief(root, REVIEW);
     expect(result.code).toBe(0);
-    const path = `.greenline/ledger/${ID}/brief-review-1.md`;
+    const path = local(root, "work", ID, "brief-review-1.md");
     expect(result.out).toBe(`${path}\n`);
     expect(result.err).toContain("start the agent with this path and nothing else");
-    const text = readFileSync(join(root, path), "utf8");
+    const text = readFileSync(path, "utf8");
     expect(readBrief(ID, "brief-review-1.md", text)).toEqual({
       kind: "written",
       step: "review",
@@ -89,8 +89,8 @@ describe("J-89 S1 greenline brief", () => {
   it("J-89 S3 names the agent's scratch folder by its absolute path in the brief, and makes the folder", () => {
     const root = workspace();
     expect(brief(root, REVIEW).code).toBe(0);
-    const scratch = join(root, ".greenline", "tmp", ID, "review-1");
-    const text = readFileSync(join(root, ".greenline", "ledger", ID, "brief-review-1.md"), "utf8");
+    const scratch = local(root, "work", ID, "review-1");
+    const text = readFileSync(local(root, "work", ID, "brief-review-1.md"), "utf8");
     expect(text).toContain(`Your scratch folder is \`${scratch}\`.`);
     expect(text).toContain(`--step review --round 1 -- <command>`);
     expect(existsSync(scratch)).toBe(true);
@@ -100,7 +100,7 @@ describe("J-89 S1 greenline brief", () => {
     const root = workspace();
     const result = brief(root, ["--change", ID, "--step", "verify", "--round", "1"]);
     expect(result.code).toBe(0);
-    expect(result.out).toBe(`.greenline/ledger/${ID}/brief-verify-1.md\n`);
+    expect(result.out).toBe(`${local(root, "work", ID, "brief-verify-1.md")}\n`);
   });
 
   it("J-133 S1 carries the design section and design's critique page to review, its capture page to verify, on an interface change", () => {
@@ -130,10 +130,7 @@ describe("J-89 S1 greenline brief", () => {
       writeFileSync(join(root, ".claude", "skills", "design", "references", `${page}.md`), "#\n");
     }
     expect(brief(root, REVIEW).code).toBe(0);
-    const review = readFileSync(
-      join(root, ".greenline", "ledger", ID, "brief-review-1.md"),
-      "utf8",
-    );
+    const review = readFileSync(local(root, "work", ID, "brief-review-1.md"), "utf8");
     expect(review).toContain("## The interface");
     expect(review).toContain(
       "components: table\nThe owner picked the hairline table, ink on paper.",
@@ -144,10 +141,7 @@ describe("J-89 S1 greenline brief", () => {
     expect(review).not.toContain("Diagnosis: the timer.");
     expect(review.indexOf("## The interface")).toBeLessThan(review.indexOf("## Your report"));
     expect(brief(root, ["--change", ID, "--step", "verify", "--round", "1"]).code).toBe(0);
-    const verify = readFileSync(
-      join(root, ".greenline", "ledger", ID, "brief-verify-1.md"),
-      "utf8",
-    );
+    const verify = readFileSync(local(root, "work", ID, "brief-verify-1.md"), "utf8");
     expect(verify).toContain("The owner picked the hairline table, ink on paper.");
     expect(verify).toContain(
       "Read design's capture page, `.claude/skills/design/references/capture.md`, and capture each page the change touched with `greenline check interface --url <address> --path <page>`",
@@ -155,15 +149,15 @@ describe("J-89 S1 greenline brief", () => {
     // A change that touches no interface carries no such section.
     const plain = workspace();
     expect(brief(plain, REVIEW).code).toBe(0);
-    expect(
-      readFileSync(join(plain, ".greenline", "ledger", ID, "brief-review-1.md"), "utf8"),
-    ).not.toContain("## The interface");
+    expect(readFileSync(local(plain, "work", ID, "brief-review-1.md"), "utf8")).not.toContain(
+      "## The interface",
+    );
   });
 
   it("never writes over a brief that stands, and writes nothing on any refusal", () => {
     const root = workspace();
     expect(brief(root, REVIEW).code).toBe(0);
-    const path = join(root, ".greenline", "ledger", ID, "brief-review-1.md");
+    const path = local(root, "work", ID, "brief-review-1.md");
     const first = readFileSync(path, "utf8");
     const again = brief(root, [...REVIEW.slice(0, -1), "Another intent."]);
     expect(again.code).toBe(2);
@@ -186,7 +180,7 @@ describe("J-89 S1 greenline brief", () => {
       expect(result.code, argv.join(" ")).toBe(2);
       expect(result.out).toBe("");
     }
-    expect(existsSync(join(root, ".greenline", "ledger", ID, "brief-verify-1.md"))).toBe(false);
+    expect(existsSync(local(root, "work", ID, "brief-verify-1.md"))).toBe(false);
   });
 
   it("refuses outside a repository and for a change that is not open", () => {
@@ -229,12 +223,12 @@ describe("J-192 S1 greenline brief takes anticipate", () => {
     ]);
     expect(result.err).toContain("start the agent with this path and nothing else");
     expect(result.code).toBe(0);
-    const path = `.greenline/ledger/${ID}/brief-anticipate-1.md`;
+    const path = local(root, "work", ID, "brief-anticipate-1.md");
     expect(result.out).toBe(`${path}\n`);
-    const text = readFileSync(join(root, path), "utf8");
+    const text = readFileSync(path, "utf8");
     expect(readBrief(ID, "brief-anticipate-1.md", text).kind).toBe("written");
     expect(text).toMatch(/Its first line is `<!-- brief nonce [0-9a-f]{8} -->`/);
-    expect(existsSync(join(root, ".greenline", "tmp", ID, "anticipate-1"))).toBe(true);
+    expect(existsSync(local(root, "work", ID, "anticipate-1"))).toBe(true);
   });
 
   it("refuses a step the line starts no fresh agent at, naming the steps it takes", () => {

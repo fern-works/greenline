@@ -1,5 +1,4 @@
 import { readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isJsonObject, parseJson } from "../../../src/core/contract.ts";
 import { parseDesignPick } from "../../../src/core/design-pick.ts";
@@ -14,6 +13,7 @@ import { z } from "zod";
 import { startInspector, type InspectorHandle } from "../../../src/shell/inspect/server.ts";
 import { RecordingWriter } from "../../helpers/writer.ts";
 import { CATALOG, INTERFACE_CHANGE, interfaceWorkspace } from "./interface-fixture.ts";
+import { recordsAt } from "../../helpers/records.ts";
 
 /**
  * The inspector's interface views through their real seam (J-123 S7): the
@@ -127,7 +127,7 @@ describe("J-123 S7 the interface views", () => {
       });
     expect((await post(pick)).status).toBe(200);
     const written = parseDesignPick(
-      readFileSync(join(root, `.greenline/ledger/${ID}/design-pick.json`), "utf8"),
+      readFileSync(recordsAt(root, `ledger/${ID}/design-pick.json`), "utf8"),
     );
     expect(written?.entries).toEqual(deal.directions.items[1]?.parts.map((part) => part.id));
     expect(written?.direction).toBe(2);
@@ -142,7 +142,7 @@ describe("J-123 S7 the interface views", () => {
 
   it("J-144 S7 shows the rerolled three at the address the command and the view line name, picks the direction shown and keeps the first three as history", async () => {
     // The pick the test before this one wrote is the change's; this deal is read and picked afresh.
-    rmSync(join(root, `.greenline/ledger/${ID}/design-pick.json`), { force: true });
+    rmSync(recordsAt(root, `ledger/${ID}/design-pick.json`), { force: true });
     const writer = new RecordingWriter();
     const code = runDealCli(
       ["--job", "sign-up", "--tone", "calm", "--seed", "11", "--reroll", "--json"],
@@ -185,7 +185,7 @@ describe("J-123 S7 the interface views", () => {
     });
     expect(picked.status).toBe(200);
     const written = parseDesignPick(
-      readFileSync(join(root, `.greenline/ledger/${ID}/design-pick.json`), "utf8"),
+      readFileSync(recordsAt(root, `ledger/${ID}/design-pick.json`), "utf8"),
     );
     expect(written?.entries).toEqual(shown.directions.items[0]?.parts.map((part) => part.id));
     expect(written?.reroll).toBe(true);
@@ -194,7 +194,8 @@ describe("J-123 S7 the interface views", () => {
   it("reads the pages' captures, scores, history and the home for the interface", async () => {
     const page = await document("api/interface");
     if (page.kind !== "interface" || !page.pages.available) throw new Error("no pages");
-    const [route, limited] = page.pages.items;
+    // One file for each address, read in the order of their names (J-253, ruling 13).
+    const [limited, route] = page.pages.items;
     expect(route?.address).toBe("/pricing");
     expect(route?.limit).toBeNull();
     // J-191 S1: the capture's limit beside the captures, in the words the check and status say it.

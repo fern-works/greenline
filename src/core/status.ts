@@ -56,18 +56,22 @@ import {
   type ModesDefinition,
   type StepName,
 } from "./modes.ts";
-import type { DeclaredCheck } from "./checks.ts";
+import { checkWhere, type DeclaredCheck } from "./checks.ts";
 import { checksOfChange } from "./interface-check.ts";
 import type { InterfaceSetting } from "./manifest.ts";
-import { checkStandings, standingLine, type CheckStanding } from "./mirror.ts";
+import { checkStandings, plainRunWords, standingLine, type CheckStanding } from "./mirror.ts";
 import { waitingOn } from "./progress.ts";
 import {
   readyFrontier,
+  readyTicketLine,
+  readyTickets,
   ticketProgress,
   type PlanDocument,
+  type ReadyTicket,
   type TicketProgress,
   type TicketsFile,
 } from "./plan-documents.ts";
+import { RECORDS } from "./store.ts";
 
 /**
  * The House rulings as status prints them (ADR 0028's amendment): the
@@ -98,20 +102,26 @@ export interface ParsedFile<T> {
   readonly parsed: Result<T, ContractParseFailed>;
 }
 
-/** A change's folder, `.greenline/ledger/<id>/`: the reports in it, its briefs and its check facts. */
+/** A change's folder, `ledger/<id>/`: the reports in it, its briefs and its check facts. */
 export interface ChangeFolder {
   /** Every file in the folder except the JSON files under `checks/` and the loads under `skills/`, relative to the folder, sorted; the briefs among them. */
   readonly reports: readonly string[];
   /** The skill loads the hooks wrote under `skills/<date>.jsonl`, oldest first (J-116 S2). */
   readonly loads: readonly SkillLoadFact[];
-  /** Each top-level `brief-*.md` of the folder with its text, undefined when it cannot be read, which `status` reads for the command's mark. */
-  readonly briefs: readonly { readonly file: string; readonly text: string | undefined }[];
+  /** Each `brief-*.md` of the change's working folder with its text, undefined when it cannot be read, which `status` reads for the command's mark, and its whole path where it is known (J-250, ruling 13). */
+  readonly briefs: readonly {
+    readonly file: string;
+    readonly text: string | undefined;
+    readonly path?: string | undefined;
+  }[];
   /** Each JSON file under `checks/` that `check` wrote, parsed as check facts; a file that is neither kind is here too, refused as facts. */
   readonly checks: readonly ParsedFile<CheckFacts>[];
   /** Each run a hook recorded under `checks/`, which feeds the mirror and never a finding. */
   readonly hookRuns: readonly ParsedFile<HookRun>[];
   /** How many visuals its links file, `visuals.json`, lists; none where unread (J-173 S1). */
   readonly visuals?: number;
+  /** The text of each report at the folder's top, `<step>-<n>.md`, whose links cite the folder's files beside the record's (J-291, ruling 6); none where unread. */
+  readonly reportTexts?: readonly { readonly file: string; readonly text: string }[];
 }
 
 /** One record file: its change id, its text and its parse against the loaded modes, so one bad file never hides the others. */
@@ -133,7 +143,7 @@ export interface PlanContents {
   readonly documents: readonly ParsedFile<PlanDocument>[];
 }
 
-/** A plan directory, `.greenline/plans/<name>/`, and what it holds, or why it could not be read. */
+/** A plan directory, `plans/<name>/`, and what it holds, or why it could not be read. */
 export interface PlanOnDisk {
   readonly name: string;
   readonly contents: Result<PlanContents, ContractParseFailed>;
@@ -143,7 +153,7 @@ export interface PlanOnDisk {
 export interface ChangesOnDisk {
   readonly changes: readonly ChangeOnDisk[];
   readonly plans: readonly PlanOnDisk[];
-  /** The working folders under `.greenline/tmp/`, each named by a change id, sorted. */
+  /** The working folders in the store's local folder, each named by a change id, sorted. */
   readonly working: readonly string[];
 }
 
@@ -157,9 +167,11 @@ export interface ChangesInput {
   readonly disk: ChangesOnDisk;
   /** What the history reader found; undefined when no record is on disk, so no history was read. */
   readonly history: GitHistory | undefined;
+  /** The twin's history of the records in the artifacts, for a record deleted there (J-249, ruling 20); undefined where it was not read. */
+  readonly recordsHistory?: GitHistory | undefined;
   /** The paths greenline installed, from the lock; a commit touching only these belongs to no change and is not counted. */
   readonly installed: ReadonlySet<string>;
-  /** The workspace's decisions book, `.greenline/DECISIONS.md`; undefined when it is absent. */
+  /** The workspace's decisions book, `DECISIONS.md`; undefined when it is absent. */
   readonly decisions: string | undefined;
   /** The garden request collections that could be read; a change's are those it owns. */
   readonly consultations: readonly GuidanceRequest[];
@@ -201,8 +213,23 @@ export interface ConsultationView {
 
 /** Which view: the default list, every change with `all`, or one change's resume view. */
 export type ChangesRequest =
-  | { readonly view: "list"; readonly all: boolean }
-  | { readonly view: "resume"; readonly change: string };
+  | {
+      readonly view: "list";
+      readonly all: boolean;
+      /** Other people's twin claims and open changes alone, as typed fields (J-255, ruling 15). */
+      readonly others?: boolean | undefined;
+    }
+  | {
+      readonly view: "resume";
+      readonly change: string;
+      /**
+       * False where the reader shows the change's own notes alone, as the
+       * inspector's change page does: the resume view then leaves out GL0115,
+       * the install's files left uncommitted, a warning of the workspace's and
+       * not the change's (J-300, ruling 3).
+       */
+      readonly install?: false | undefined;
+    };
 
 /** A tree id git gave, or why it gave none. */
 export type TreeAnswer =
@@ -211,7 +238,7 @@ export type TreeAnswer =
 
 /** The git readings the view needs about the code: tree ids and changed files. */
 export interface CodeQuestions {
-  /** The commits whose tree id, outside `.greenline/`, is needed. */
+  /** The commits whose tree id, outside `.greenline.json`, is needed. */
   readonly commitTrees: readonly string[];
   /** Whether the working tree's id is needed. */
   readonly workingTree: boolean;
@@ -219,19 +246,56 @@ export interface CodeQuestions {
   readonly diffs: readonly { readonly from: string; readonly to: CodeTarget }[];
   /** For each open change shown, the commit its last recorded run started on, null for none: the commits of code on the branch after it are asked. */
   readonly since: readonly (string | null)[];
+  /**
+   * For each check's latest run that recorded the key of the practice files
+   * its tree left out, the trees to rebuild under that set (J-292, ruling 3):
+   * the change's code, and the commit the run started on.
+   */
+  readonly recorded: readonly RecordedQuestion[];
+}
+
+/** The trees one run's recorded practice set asks for: the change's code and the commit it started on, under that set. */
+export interface RecordedQuestion {
+  /** The key of the practice files the run's tree left out. */
+  readonly practice: string;
+  readonly commit: string | null;
+  readonly target: CodeTarget;
+}
+
+/**
+ * The trees rebuilt under a run's recorded practice set (J-292, ruling 3):
+ * the change's code, the files the standing set alone leaves out taken as
+ * the run's commit held them, and the commit the run started on, each under
+ * the set the run's tree left out. git's answers hold none where the set is the one
+ * that stands, or where no set is kept under the key, and the run is then
+ * read under the set that stands.
+ */
+export interface RecordedTrees {
+  readonly target: TreeAnswer;
+  /** Undefined where the run recorded no commit. */
+  readonly commit: TreeAnswer | undefined;
+}
+
+/**
+ * The key of one recorded question in the answers.
+ * @param question the run's set, commit and the change's code
+ * @returns a key unique to the three
+ */
+export function recordedKey(question: RecordedQuestion): string {
+  return `${question.practice} ${question.commit ?? ""} ${question.target.kind === "commit" ? question.target.hash : "working-tree"}`;
 }
 
 /**
  * The commits of code on the branch after a commit, as git lists them: those
  * HEAD reaches and the commit does not, that change a path outside
- * `.greenline/`, newest first, with the tree id of the oldest by the code's
+ * `.greenline.json`, newest first, with the tree id of the oldest by the code's
  * rule; or why git cannot say, such as a commit no longer on the branch.
  */
 export type CommitsSince =
   | {
       readonly kind: "commits";
       readonly hashes: readonly string[];
-      /** The tree id of the oldest listed commit, `.greenline/` left out; undefined when none is listed. */
+      /** The tree id of the oldest listed commit, `.greenline.json` left out; undefined when none is listed. */
       readonly oldestTree: TreeAnswer | undefined;
     }
   | { readonly kind: "unknown"; readonly reason: string };
@@ -253,6 +317,8 @@ export interface CodeAnswers {
   readonly diffs: ReadonlyMap<string, FilesReading>;
   /** Keyed by `sinceKey`. */
   readonly since: ReadonlyMap<string, CommitsSince>;
+  /** Keyed by `recordedKey`; none where every run is read under the set that stands. */
+  readonly recorded?: ReadonlyMap<string, RecordedTrees> | undefined;
 }
 
 /**
@@ -292,7 +358,8 @@ export type NoticeKind =
   | "unchecked"
   | "fact-missing"
   | "habit-owed"
-  | "record-form-open";
+  | "record-form-open"
+  | "planning-below-careful-owned";
 
 /** One finding or notice: what it is, the sentence with its remedy, the file it concerns and its subject. */
 export interface Note<K extends string> {
@@ -402,7 +469,7 @@ export interface ChangeView {
   readonly sinceCheck: SinceCheckView | null;
   /** The garden requests the change owns, oldest first. */
   readonly consultations: readonly ConsultationView[];
-  /** The briefs `greenline brief` wrote in the change's folder, by file name, which the close cites; a brief file it did not write is a finding and is not listed. */
+  /** The briefs `greenline brief` wrote in the change's working folder, by file name, which the close names; a brief file it did not write is a finding and is not listed. */
   readonly briefs: readonly BriefView[];
   /** For an open or stopped change, each declared check with its latest run, `check`'s or a hook's; none for any other. */
   readonly declaredChecks: readonly CheckStanding[];
@@ -436,6 +503,8 @@ export interface PlanView {
   readonly tickets: "draft" | "complete" | null;
   readonly progress: readonly { readonly ticket: string; readonly progress: TicketProgress }[];
   readonly frontier: readonly string[];
+  /** Each ticket of the frontier with its approved mode, which opens with no further wait (J-285, ruling 2); none while the list is a draft. */
+  readonly opens: readonly ReadyTicket[];
 }
 
 /** The totals over every change record that parses. */
@@ -531,8 +600,7 @@ export interface ChangesAssessment {
   readonly shown: readonly Assessed[];
 }
 
-const LEDGER = ".greenline/ledger";
-const WORKING = ".greenline/tmp";
+const LEDGER = RECORDS.ledger;
 /** The folder of a change's check facts, inside its ledger folder. */
 const CHECKS = "checks";
 /** The mode a planning change runs under at least, since its plan writes the tickets with the floor named: careful. */
@@ -597,6 +665,7 @@ function standingOf(
   input: ChangesInput,
   entry: ChangeOnDisk,
   checks: readonly CheckRuns[],
+  judged = false,
 ): Standing {
   if (entry.text === undefined)
     return {
@@ -607,7 +676,7 @@ function standingOf(
   if (form._tag === "err") return { kind: "unparsed", issues: issuesText(form.error) };
   const state = form.value.position.state;
   const current = state === "done" && latestRun(checks)?.installation === input.revision;
-  if (state === "dropped" || (state === "done" && !current))
+  if (state === "dropped" || (state === "done" && !current && !judged))
     return { kind: "history", form: form.value };
   if (entry.record._tag === "err")
     return { kind: "unparsed", issues: issuesText(entry.record.error) };
@@ -737,6 +806,40 @@ export function assessChanges(input: ChangesInput, request: ChangesRequest): Cha
   return { input, request, changes, shown };
 }
 
+/**
+ * The findings `status` raises on one record judged now, the errors the
+ * save that sets it done refuses on (J-271, ruling 2): the record read as
+ * status reads it, a done one judged whatever install its checks ran on,
+ * and each finding about the change, in status's own words. The record's
+ * form, which the save reads with the owner's journal, is the save's own
+ * door, and the notices stay notices.
+ * @param input what the changes view derives from, the record's plans and its folder among it
+ * @param entry the record as the save would commit it, with its folder
+ * @returns the findings about the change, none where status would raise none
+ */
+export function recordFindings(
+  input: ChangesInput,
+  entry: ChangeOnDisk,
+): readonly Note<FindingKind>[] {
+  const checks = checksOf(entry.folder);
+  const standing = standingOf(input, entry, checks, true);
+  const commits = commitsView(undefined);
+  const change: Assessed = {
+    entry,
+    path: `${LEDGER}/${entry.id}.md`,
+    standing,
+    checks,
+    commits,
+    target: targetOf(stateOf(standing), commits),
+  };
+  const findings: Note<FindingKind>[] = [];
+  changeNotes(input, change, undefined, findings, []);
+  return findings.filter(
+    (note) =>
+      note.kind !== "record-form" && note.subject.kind === "change" && note.subject.id === entry.id,
+  );
+}
+
 function isFinished(change: Assessed): boolean {
   const state = stateOf(change.standing);
   return state === "done" || state === "dropped";
@@ -782,6 +885,7 @@ export function codeQuestions(assessment: ChangesAssessment): CodeQuestions {
   const commitTrees = new Set<string>();
   const diffs = new Map<string, { from: string; to: CodeTarget }>();
   const since = new Map<string, string | null>();
+  const recorded = new Map<string, RecordedQuestion>();
   let workingTree = false;
   for (const change of assessment.shown) {
     const last = stateOf(change.standing) === "open" ? latestRun(change.checks) : undefined;
@@ -793,6 +897,11 @@ export function codeQuestions(assessment: ChangesAssessment): CodeQuestions {
       if (latest === undefined || latest.tree === null) continue;
       if (target.kind === "commit") commitTrees.add(target.hash);
       else workingTree = true;
+      // The run's tree is rebuilt under the practice set it recorded (J-292, ruling 3).
+      if (latest.practice !== undefined) {
+        const question = { practice: latest.practice, commit: latest.commit, target };
+        recorded.set(recordedKey(question), question);
+      }
       if (latest.commit === null) continue;
       commitTrees.add(latest.commit);
       diffs.set(diffKey(latest.commit, target), { from: latest.commit, to: target });
@@ -803,7 +912,42 @@ export function codeQuestions(assessment: ChangesAssessment): CodeQuestions {
     workingTree,
     diffs: [...diffs.values()],
     since: [...since.values()],
+    recorded: [...recorded.values()],
   };
+}
+
+/**
+ * The tree a run's code has under the practice set that stands (J-292,
+ * ruling 3, j287c-personal-install note 2): its recorded tree, or, where it
+ * recorded another set than the one that stands, the tree its code has now
+ * by that set: the change's code where it rebuilt under the run's set to the
+ * run's tree, so the run saw that code, else the commit the run started on
+ * where it rebuilt so, so the run saw that commit's code; a run whose tree
+ * neither rebuilds to keeps its tree and reads as moved.
+ * @param run the run
+ * @param target the change's code
+ * @param answers git's answers
+ * @returns the tree id, or null where the run recorded none
+ */
+function ranOn(
+  run: CheckFacts,
+  target: CodeTarget,
+  answers: CodeAnswers | undefined,
+): string | null {
+  if (run.tree === null || run.practice === undefined) return run.tree;
+  const rebuilt = answers?.recorded?.get(
+    recordedKey({ practice: run.practice, commit: run.commit, target }),
+  );
+  if (rebuilt === undefined) return run.tree;
+  const now = (tree: TreeAnswer | undefined): string | null =>
+    tree?.kind === "tree" ? tree.id : run.tree;
+  if (rebuilt.target.kind === "tree" && rebuilt.target.id === run.tree)
+    return now(
+      target.kind === "commit" ? answers?.commitTrees.get(target.hash) : answers?.workingTree,
+    );
+  if (run.commit !== null && rebuilt.commit?.kind === "tree" && rebuilt.commit.id === run.tree)
+    return now(answers?.commitTrees.get(run.commit));
+  return run.tree;
 }
 
 /** An open change's commits of code since its last recorded check, from git's answer; null for any other change. */
@@ -811,18 +955,19 @@ function sinceCheckOf(change: Assessed, answers: CodeAnswers | undefined): Since
   if (stateOf(change.standing) !== "open") return null;
   const last = latestRun(change.checks);
   if (last === undefined) return { kind: "none-recorded" };
+  // The run's tree under the practice set that stands, rebuilt where it recorded another (J-292, ruling 3).
+  const tree = change.target.kind === "unknown" ? last.tree : ranOn(last, change.target, answers);
+  // While the working tree's code is the code the run saw, however it was committed, rebased or squashed, no commit holds code it did not see (J-250, ruling 20).
+  const working = answers?.workingTree;
+  if (tree !== null && working?.kind === "tree" && working.id === tree)
+    return { kind: "counted", commits: 0, startedAt: last.startedAt };
+  // Past an equal tree the count is given only where history can say: from a commit the branch still reaches.
   const reading = answers?.since.get(sinceKey(last.commit));
   if (reading === undefined) return { kind: "unknown", why: "the history was not read" };
   if (reading.kind === "unknown") return { kind: "unknown", why: reading.reason };
-  // While the working tree's code is the code the run saw, however it was committed, no commit holds code it did not see.
-  const working = answers?.workingTree;
-  if (last.tree !== null && working?.kind === "tree" && working.id === last.tree)
-    return { kind: "counted", commits: 0, startedAt: last.startedAt };
   // The oldest commit after the run is the one made of the code the run saw, when their trees agree.
   const saw =
-    last.tree !== null &&
-    reading.oldestTree?.kind === "tree" &&
-    reading.oldestTree.id === last.tree;
+    tree !== null && reading.oldestTree?.kind === "tree" && reading.oldestTree.id === tree;
   return {
     kind: "counted",
     commits: Math.max(0, reading.hashes.length - (saw ? 1 : 0)),
@@ -837,13 +982,14 @@ function outcomeOf(run: CheckFacts): RunOutcome {
 
 function verdictOf(target: Target, run: CheckFacts, answers: CodeAnswers): CodeVerdict {
   if (target.kind === "unknown") return { kind: "unknown", why: target.why };
-  if (run.tree === null)
-    return { kind: "unknown", why: "the check could not read the tree it ran on" };
+  // The run's tree under the practice set that stands, rebuilt where it recorded another (J-292, ruling 3).
+  const ran = ranOn(run, target, answers);
+  if (ran === null) return { kind: "unknown", why: "the check could not read the tree it ran on" };
   const tree =
     target.kind === "commit" ? answers.commitTrees.get(target.hash) : answers.workingTree;
   if (tree === undefined) return { kind: "unknown", why: "the code was not read" };
   if (tree.kind === "unknown") return { kind: "unknown", why: tree.reason };
-  if (tree.id === run.tree) return { kind: "final" };
+  if (tree.id === ran) return { kind: "final" };
   if (run.commit === null)
     return {
       kind: "moved",
@@ -867,7 +1013,7 @@ function verdictOf(target: Target, run: CheckFacts, answers: CodeAnswers): CodeV
       kind: "unknown",
       reason: "the files were not read",
     },
-    relativeTo: started.id === run.tree ? null : run.commit,
+    relativeTo: started.id === ran ? null : run.commit,
   };
 }
 
@@ -1008,7 +1154,11 @@ function sectionTexts(stated: RecordForm | ChangeRecord | undefined): readonly s
   return stated.sections.map((section) => section.text);
 }
 
-/** A change's loads summarised, the declared skills read from its sections against the installed roster. */
+/**
+ * A change's loads summarised, the declared skills its `skills` line with
+ * those its sections name against the installed roster, as the close page
+ * reads them (J-276, ruling 7).
+ */
 function loadsView(
   change: Assessed,
   stated: RecordForm | ChangeRecord | undefined,
@@ -1017,7 +1167,12 @@ function loadsView(
   const folder = change.entry.folder;
   const loads = folder !== undefined && folder._tag === "ok" ? folder.value.loads : [];
   const uses = summariseLoads(loads);
-  const declared = declaredSkills(sectionTexts(stated), rosterNamesOf(installed));
+  const declared = [
+    ...new Set([
+      ...(stated?.skills ?? []),
+      ...declaredSkills(sectionTexts(stated), rosterNamesOf(installed)),
+    ]),
+  ];
   return {
     count: loads.length,
     uses,
@@ -1107,7 +1262,7 @@ function briefCommand(id: string, file: string): string {
 function briefNotes(id: string, folder: ChangeFolder, findings: Note<FindingKind>[]): void {
   const subject: NoteSubject = { kind: "change", id };
   for (const brief of folder.briefs) {
-    const path = `${LEDGER}/${id}/${brief.file}`;
+    const path = brief.path ?? `${LEDGER}/${id}/${brief.file}`;
     const remedy = `a brief is written only by '${briefCommand(id, brief.file)}', and the builder never opens, copies, diffs or derives a brief file: remove this one, write the brief with the command, and name the brief written by hand as a finding in the step's section`;
     if (brief.text === undefined) {
       findings.push({
@@ -1143,6 +1298,14 @@ function plansView(input: ChangesInput, changes: readonly Assessed[]): readonly 
         : [{ plan, ticket, state: stated.position.state }];
     },
   );
+  // The states of each plan's planning records, which name the plan and no ticket (J-285, ruling 2).
+  const planning = changes.flatMap((change): { plan: string; state: string }[] => {
+    const stated = statedOf(change.standing);
+    const plan = stated?.belongs?.plan;
+    return stated === undefined || plan === undefined || stated.belongs?.ticket !== undefined
+      ? []
+      : [{ plan, state: stated.position.state }];
+  });
   return input.disk.plans.map((plan): PlanView => {
     const tickets = plan.contents._tag === "ok" ? plan.contents.value.tickets?.parsed : undefined;
     if (tickets === undefined || tickets._tag === "err")
@@ -1152,6 +1315,7 @@ function plansView(input: ChangesInput, changes: readonly Assessed[]): readonly 
         tickets: null,
         progress: [],
         frontier: [],
+        opens: [],
       };
     const mine = records.filter((record) => record.plan === plan.name);
     return {
@@ -1160,6 +1324,11 @@ function plansView(input: ChangesInput, changes: readonly Assessed[]): readonly 
       tickets: tickets.value.status,
       progress: ticketProgress(tickets.value, mine),
       frontier: readyFrontier(tickets.value, mine),
+      opens: readyTickets(
+        tickets.value,
+        mine,
+        planning.filter((entry) => entry.plan === plan.name).map((entry) => entry.state),
+      ),
     };
   });
 }
@@ -1299,7 +1468,7 @@ function changeNotes(
         path: change.path,
         subject,
       });
-    ruleNotes(input, change, standing.record, findings);
+    ruleNotes(input, change, standing.record, findings, notices);
     costNotes(input.definition, change, standing.record, findings);
     formNotes(input, change, standing.record.position.state, findings, notices);
   }
@@ -1371,7 +1540,7 @@ function changeNotes(
     )
       notices.push({
         kind: "record-form-open",
-        message: `write the ticket list before '${id}' waits on it: .greenline/plans/<NNN-name>/tickets.md with each ticket's mode, and the record's plan line naming that directory; the owner approves the list on disk, and the record waits on "${waits}" ${plan === undefined ? "with no plan line" : `while ${plan} holds no tickets.md`}`,
+        message: `write the ticket list before '${id}' waits on it: ${RECORDS.plans}/<id>/tickets.md, the directory named by the planning change's id, with each ticket's mode, and the record's plan line naming that id; the owner approves the list on disk, and the record waits on "${waits}" ${plan === undefined ? "with no plan line" : `while ${plan} holds no tickets.md`}`,
         path: change.path,
         subject,
       });
@@ -1385,7 +1554,14 @@ function changeNotes(
         subject,
       });
   if (stated !== undefined && change.entry.text !== undefined)
-    citationNotes(change, citedFiles(id, change.entry.text), findings, notices);
+    citationNotes(
+      change,
+      citedFiles(id, change.entry.text),
+      reportCited(id, change, input.definition),
+      new Set<string>(input.definition.steps.map((step) => step.name)),
+      findings,
+      notices,
+    );
 }
 
 /**
@@ -1566,13 +1742,15 @@ function ticketEntry(
 /**
  * The rules a judged record answers to beyond its mode's skeleton, each read
  * from the record's own fields: a ticket's record opens under the mode its
- * entry gives, and a planning change runs under careful.
+ * entry gives, and a planning change runs under careful, a notice where
+ * the owner named the mode below it (J-271, ruling 3).
  */
 function ruleNotes(
   input: ChangesInput,
   change: Assessed,
   record: ChangeRecord,
   findings: Note<FindingKind>[],
+  notices: Note<NoticeKind>[],
 ): void {
   const id = change.entry.id;
   const subject: NoteSubject = { kind: "change", id };
@@ -1585,7 +1763,7 @@ function ruleNotes(
       // The owner's words at a ticket's open override its entry; at the list they edit it
       // (the operator's ruling of 2026-10-15). An override still differs from the entry, so
       // it stays GL0406, with a remedy that keeps the owner's choice.
-      const where = `.greenline/plans/${belongs.plan}/tickets.md`;
+      const where = `${RECORDS.plans}/${belongs.plan}/tickets.md`;
       findings.push({
         kind: "ticket-mode",
         message:
@@ -1603,16 +1781,23 @@ function ruleNotes(
     belongs.ticket === undefined &&
     least !== -1 &&
     rankIn(definition, record.mode) < least
-  )
-    findings.push({
-      kind: "planning-below-careful",
-      message:
-        record.choice.by === "owner"
-          ? `the planning change '${id}' runs under '${record.mode}', the mode the owner named (choice: owner), and a planning change runs under careful: the owner's choice stands: keep the mode, and raise it only on the owner's word`
-          : `the planning change '${id}' runs under '${record.mode}', and a planning change runs under careful: raise its mode with a raise that says why, or have the owner choose`,
-      path: change.path,
-      subject,
-    });
+  ) {
+    // The owner may choose below a floor, so their kept mode is named and fails nothing (J-271, ruling 3).
+    if (record.choice.by === "owner")
+      notices.push({
+        kind: "planning-below-careful-owned",
+        message: `the planning change '${id}' runs under '${record.mode}', the mode the owner named (choice: owner), and a planning change runs under careful, its floor: the owner's choice stands: keep the mode, and raise it only on the owner's word`,
+        path: change.path,
+        subject,
+      });
+    else
+      findings.push({
+        kind: "planning-below-careful",
+        message: `the planning change '${id}' runs under '${record.mode}', and a planning change runs under careful: raise its mode with a raise that says why, or have the owner choose`,
+        path: change.path,
+        subject,
+      });
+  }
 }
 
 /**
@@ -1651,11 +1836,11 @@ function nudgesOf(input: ChangesInput, change: Assessed): readonly string[] {
     !(input.decisions ?? "").includes(id)
   )
     nudges.push(
-      "the planning change is done and .greenline/DECISIONS.md does not name it: record its lasting choices there with references to their sources, or record that none remain",
+      `the planning change is done and ${RECORDS.decisions} does not name it: record its lasting choices there with references to their sources, or record that none remain`,
     );
   if (isFinished(change) && input.disk.working.includes(id))
     nudges.push(
-      `its working files remain in ${WORKING}/${id}/: distil what is worth keeping into its record, then remove them with 'greenline tidy --change ${id}'`,
+      `its working files remain in its working folder, which greenline status names: distil what is worth keeping into its record, then remove them with 'greenline tidy --change ${id}'`,
     );
   const counted = input.agentsCounted.get(id) ?? 0;
   const agents = stated?.cost?.agents;
@@ -1690,9 +1875,18 @@ function nudgesOf(input: ChangesInput, change: Assessed): readonly string[] {
  * percent escapes read, and a link inside a fence or an inline code span
  * cites nothing. An absolute target is read from the
  * repository root. A link to a heading or a web address, and one that
- * resolves anywhere else, cites nothing.
+ * resolves anywhere else, cites nothing. A report's links read the same way
+ * from the report's own place, the change's folder (J-291, ruling 6).
+ * @param id the change's id
+ * @param text the record's or the report's text
+ * @param base the path from the root of the place the text's file sits
+ * @returns the cited files, from the change's folder
  */
-function citedFiles(id: string, text: string): ReadonlySet<string> {
+function citedFiles(
+  id: string,
+  text: string,
+  base: readonly string[] = LEDGER.split("/"),
+): ReadonlySet<string> {
   const cited = new Set<string>();
   // Text inside a fence or an inline code span quotes a link; it cites nothing.
   const prose = bodyLines(text)
@@ -1702,8 +1896,8 @@ function citedFiles(id: string, text: string): ReadonlySet<string> {
   for (const match of prose.matchAll(MARKDOWN_LINK)) {
     const target = unescaped((match[1] ?? "").split(/[?#]/)[0] ?? "");
     if (target === "") continue;
-    // A relative target resolves from the ledger, where the record sits; an absolute one from the root.
-    const resolved = target.startsWith("/") ? [] : LEDGER.split("/");
+    // A relative target resolves from where its file sits, the ledger for the record; an absolute one from the root.
+    const resolved = target.startsWith("/") ? [] : [...base];
     for (const segment of target.split("/")) {
       if (segment === "" || segment === ".") continue;
       if (segment === "..") resolved.pop();
@@ -1729,13 +1923,50 @@ function unescaped(target: string): string {
 }
 
 /**
+ * The folder's files its step reports link, each report's links read from
+ * its own place in the folder (J-291, ruling 6): the ledger guide's rule
+ * that each report cites its own evidence, so a file a report links is
+ * cited as the record's link cites it.
+ * @param id the change's id
+ * @param change the change
+ * @param definition the modes definition, whose steps name the reports
+ * @returns the files, from the folder
+ */
+function reportCited(
+  id: string,
+  change: Assessed,
+  definition: ModesDefinition,
+): ReadonlySet<string> {
+  const folder = change.entry.folder;
+  if (folder === undefined || folder._tag === "err") return new Set();
+  const steps = new Set<string>(definition.steps.map((step) => step.name));
+  const stepOf = (file: string): string | undefined => {
+    const step = /^([a-z]+)-[1-9]\d*\.md$/.exec(file)?.[1];
+    return step !== undefined && steps.has(step) ? step : undefined;
+  };
+  const cited = new Set<string>();
+  for (const report of folder.value.reportTexts ?? []) {
+    if (stepOf(report.file) === undefined) continue;
+    // A report is the record's to cite, so a report's link to one, its own among them, cites nothing.
+    for (const file of citedFiles(id, report.text, [...LEDGER.split("/"), id]))
+      if (stepOf(file) === undefined) cited.add(file);
+  }
+  return cited;
+}
+
+/**
  * A cited file that is missing is a finding; in a finished change, a file no
  * link cites is a notice. A link to a directory of the folder cites every
- * file under it, for both readings (J-173 S1, J-218 S1).
+ * file under it, for both readings (J-173 S1, J-218 S1). A file a step
+ * report links is cited too, and one under a step's folder that nothing
+ * links is named for its step's report (J-291, ruling 6); the record lint
+ * still admits only reports in a step's section.
  */
 function citationNotes(
   change: Assessed,
   cited: ReadonlySet<string>,
+  byReports: ReadonlySet<string>,
+  steps: ReadonlySet<string>,
   findings: Note<FindingKind>[],
   notices: Note<NoticeKind>[],
 ): void {
@@ -1765,23 +1996,32 @@ function citationNotes(
   if (!isFinished(change)) return;
   // A link to a directory of the folder cites every file under it (J-173 S1).
   const linked = (file: string): boolean =>
-    file.split("/").some((_, at, parts) => cited.has(parts.slice(0, at + 1).join("/")));
-  for (const file of reports)
-    if (!linked(file))
-      notices.push({
-        kind: "uncited",
-        // A file the CLI writes is greenline's to keep, so the cure is the link alone (J-173 S1).
-        message:
-          ledgerFileOf(`${LEDGER}/${id}/${file}`) === undefined
-            ? `link '${file}' from the record of '${id}', or remove it: the change is finished and its record links to the file nowhere`
-            : `link '${file}' from the record of '${id}': the change is finished, its record links to the file nowhere, and greenline wrote it, so it stays`,
-        path: `${LEDGER}/${id}/${file}`,
-        subject,
-      });
+    file.split("/").some((_, at, parts) => {
+      const above = parts.slice(0, at + 1).join("/");
+      return cited.has(above) || byReports.has(above);
+    });
+  for (const file of reports) {
+    if (linked(file)) continue;
+    const [top, ...under] = file.split("/");
+    // A file under a step's folder is that step's evidence, which its report cites (J-291, ruling 6).
+    const step = top !== undefined && under.length > 0 && steps.has(top) ? top : undefined;
+    notices.push({
+      kind: "uncited",
+      // A file the CLI writes is greenline's to keep, so the cure is the link alone (J-173 S1).
+      message:
+        ledgerFileOf(`${LEDGER}/${id}/${file}`) !== undefined
+          ? `link '${file}' from the record of '${id}': the change is finished, its record links to the file nowhere, and greenline wrote it, so it stays`
+          : step !== undefined
+            ? `link '${file}' from the ${step} step's report, ${step}-<n>.md, or remove it: the change is finished, and neither its record nor a report in its folder links to the file`
+            : `link '${file}' from the record of '${id}', or remove it: the change is finished and its record links to the file nowhere`,
+      path: `${LEDGER}/${id}/${file}`,
+      subject,
+    });
+  }
 }
 
 function planNotes(plan: PlanOnDisk, findings: Note<FindingKind>[]): void {
-  const where = `.greenline/plans/${plan.name}`;
+  const where = `${RECORDS.plans}/${plan.name}`;
   const subject: NoteSubject = { kind: "plan", name: plan.name };
   if (plan.contents._tag === "err") {
     findings.push({
@@ -1806,9 +2046,9 @@ function planNotes(plan: PlanOnDisk, findings: Note<FindingKind>[]): void {
 /** The most commits the history line names before it counts the rest. */
 const NAMED_COMMITS = 5;
 
-/** How the next commit carries the trailer; a commit already made is left as it is. */
+/** How a change's commit is bound, and how one made with no hook is bound by hand (J-252, ruling 14). */
 const TRAILER_REMEDY =
-  "A change's commits carry the trailer 'Greenline-Change: <id>' in the message's last paragraph, beside any other trailer there such as 'Co-Authored-By'; write it so in the next commit, and leave the commits already made as they are";
+  "A change's commits are bound to its record at each commit by greenline's git hooks, and a typed 'Greenline-Change' line binds nothing; bind a commit made with no hook with 'greenline bind <commit> --change <id>', and leave the commits already made as they are";
 
 /** The commits by their short hash, newest first, the first five named and the rest counted. */
 function namedCommits(hashes: readonly string[]): string {
@@ -1820,10 +2060,11 @@ function namedCommits(hashes: readonly string[]): string {
 }
 
 function historyNotes(input: ChangesInput, notices: Note<NoticeKind>[]): UnclaimedView {
-  if (input.history === undefined) return { kind: "not-read" };
   const subject: NoteSubject = { kind: "history" };
-  const deleted = deletedRecords(input.history);
-  if (deleted.kind === "known") {
+  // A record deleted on the twin, the records' own history (J-249, ruling 20).
+  const deleted =
+    input.recordsHistory === undefined ? undefined : deletedRecords(input.recordsHistory);
+  if (deleted?.kind === "known") {
     const onDisk = new Set(input.disk.changes.map((entry) => entry.id));
     for (const id of deleted.items)
       if (!onDisk.has(id))
@@ -1834,6 +2075,7 @@ function historyNotes(input: ChangesInput, notices: Note<NoticeKind>[]): Unclaim
           subject,
         });
   }
+  if (input.history === undefined) return { kind: "not-read" };
   const unclaimed = unclaimedCommits(input.history, input.installed);
   if (unclaimed.kind === "unknown") return { kind: "unknown", why: GAPS[unclaimed.why] };
   const count = unclaimed.items.length;
@@ -1978,9 +2220,21 @@ function rowLine(view: ChangeView): string {
   ].join("  ");
 }
 
-/** A change's row, with each nudge beside it on a line of its own. */
+/**
+ * A change's row, with each nudge beside it on a line of its own, and each
+ * declared check whose latest run is a plain one the hooks saw while the
+ * change acted, which proves nothing (J-276, ruling 11).
+ */
 function rowLines(view: ChangeView): readonly string[] {
-  return [rowLine(view), ...view.nudges.map((nudge) => `      ${nudge}`)];
+  return [
+    rowLine(view),
+    ...view.nudges.map((nudge) => `      ${nudge}`),
+    ...view.declaredChecks.flatMap(({ check, latest }) =>
+      latest?.by === "hook"
+        ? [`      ${check.name} (${checkWhere(check)}): ${plainRunWords(check, latest)}`]
+        : [],
+    ),
+  ];
 }
 
 function planLines(plan: PlanView): readonly string[] {
@@ -1989,6 +2243,8 @@ function planLines(plan: PlanView): readonly string[] {
   return [
     `    ${plan.name}  tickets ${plan.tickets}; ready: ${plan.frontier.length === 0 ? "none" : plan.frontier.join(", ")}`,
     ...plan.progress.map((entry) => `      ${entry.ticket}  ${entry.progress}`),
+    // A ready ticket of a complete list opens under its approved mode with no wait (J-285, ruling 2).
+    ...plan.opens.map((ready) => `      ${readyTicketLine(ready)}`),
   ];
 }
 
@@ -2072,7 +2328,7 @@ function resumeLines(view: ChangeView, plan: PlanView | null): readonly string[]
   lines.push(...loadsLines(view));
   if (view.briefs.length > 0)
     lines.push(
-      `  briefs greenline brief wrote: ${view.briefs.map((brief) => brief.file).join(", ")}; the close cites each`,
+      `  briefs greenline brief wrote: ${view.briefs.map((brief) => brief.file).join(", ")}; the close names each, never by a link, since the tidy removes them`,
     );
   if (view.declaredChecks.length > 0)
     lines.push(

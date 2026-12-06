@@ -74,7 +74,7 @@ describe("J-124 S3 the capture view", () => {
       expect(
         parseInspectorDocument(
           z.json().parse({
-            schema: "greenline.inspect/v2",
+            schema: "greenline.inspect/v3",
             kind: "picture",
             read: READ,
             picture: CAPTURE_PICTURE,

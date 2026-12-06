@@ -20,6 +20,7 @@ import {
   outsideConfirmVerdict,
   planningChangesOf,
   proceedAdmits,
+  pushOwnerOf,
   pushUpdates,
   pushVerdict,
   rebaseVerdict,
@@ -27,9 +28,11 @@ import {
   recordFormVerdict,
   refreshVerdict,
   refUpdates,
+  GREENLINE_HOOKS_PATH,
   registrationFor,
   rewriteVerdict,
   trailerVerdict,
+  withoutGreenlineTrailers,
   wordsName,
   yesVerdict,
   type BranchFacts,
@@ -358,9 +361,12 @@ describe("J-93 S3 the record facts the hooks read, never a command", () => {
   it("on a planning change's branch, takes the one open ticket's work and allows each of the plan's tickets' trailers", () => {
     const planning = "2026-10-19-plan";
     const records = [
-      { id: planning, facts: { ...chosen, plan: "001-login" } },
-      { id: "2026-10-19-t1", facts: { ...chosen, state: "done", plan: "001-login", ticket: "T1" } },
-      { id: "2026-10-19-t2", facts: { ...chosen, plan: "001-login", ticket: "T2" } },
+      { id: planning, facts: { ...chosen, plan: "2026-10-01-login" } },
+      {
+        id: "2026-10-19-t1",
+        facts: { ...chosen, state: "done", plan: "2026-10-01-login", ticket: "T1" },
+      },
+      { id: "2026-10-19-t2", facts: { ...chosen, plan: "2026-10-01-login", ticket: "T2" } },
       { id: "2026-10-19-other", facts: { ...chosen, state: "done" } },
     ];
     const facts = { current: "main", defaultBranch: undefined, hasRemote: true, records };
@@ -403,9 +409,7 @@ describe("J-93 S3 pre-commit: no commit before the owner's yes", () => {
     ] satisfies (RecordFacts | undefined)[]) {
       const verdict = yesVerdict(branch, record, NONE);
       expect(verdict.kind).toBe("refuse");
-      expect(verdict.kind === "refuse" ? verdict.reason : "").toContain(
-        `.greenline/ledger/${ID}.md`,
-      );
+      expect(verdict.kind === "refuse" ? verdict.reason : "").toContain(`ledger/${ID}.md`);
     }
   });
 
@@ -487,7 +491,7 @@ describe("J-102 S1 pre-commit: no commit while no change is open on the branch H
     expect(noChangeVerdict("main", branchFacts())).toEqual({
       kind: "refuse",
       reason:
-        "no change is open on main, so nothing is committed there yet; open the change's record under .greenline/ledger/ first, once the owner has said yes; no-open-change",
+        "no change is open on main, so nothing is committed there yet; open the change's record under ledger/ first, once the owner has said yes; no-open-change",
     });
     expect(noChangeVerdict(undefined, branchFacts())).toEqual({ kind: "allow" });
     expect(noChangeVerdict("main", branchFacts({ records: [record(ID, "open")] }))).toEqual({
@@ -500,7 +504,7 @@ describe("J-102 S1 pre-commit: no commit while no change is open on the branch H
     expect(noChangeVerdict(branch, branchFacts({ current: branch }))).toEqual({
       kind: "refuse",
       reason:
-        "no change is open on greenline/find-author-case, whose name holds no change's id: a change's branch is greenline/<id>, the id the date it was chosen and a slug, such as greenline/2026-10-08-retry-deadline; rename the branch to its change's id, `git branch -m greenline/find-author-case greenline/<YYYY-MM-DD>-find-author-case`, and open the change's record under .greenline/ledger/ once the owner has said yes; no-open-change",
+        "no change is open on greenline/find-author-case, whose name holds no change's id: a change's branch is greenline/<id>, the id the date it was chosen and a slug, such as greenline/2026-10-08-retry-deadline; rename the branch to its change's id, `git branch -m greenline/find-author-case greenline/<YYYY-MM-DD>-find-author-case`, and open the change's record under ledger/ once the owner has said yes; no-open-change",
     });
     // A record whose id ends in the branch's slug names the id the rename takes.
     const named = noChangeVerdict(
@@ -569,7 +573,7 @@ describe("J-102 S1 a standing choice is the yes only where proceed admits the re
   it("refuses a standing choice proceed does not admit, naming the setting, and allows one it admits", () => {
     expect(yesVerdict(branch, standing("quick"), NONE)).toEqual({
       kind: "refuse",
-      reason: `the change waits for the owner's yes, since .greenline/ledger/${ID}.md says choice: standing, which proceed none does not allow; wait for the yes and write the choice line owner or accepted; standing-choice`,
+      reason: `the change waits for the owner's yes, since ledger/${ID}.md says choice: standing, which proceed none does not allow; wait for the yes and write the choice line owner or accepted; standing-choice`,
     });
     const careful = yesVerdict(branch, standing("careful"), setting("regular"));
     expect(careful.kind === "refuse" ? careful.reason : "").toContain(
@@ -628,7 +632,7 @@ describe("J-93 S3 pre-commit: no done over a check that is not green", () => {
     );
     const red = doneVerdict(ID, [test], [fact(run(["pnpm", "run", "test"], 1))]);
     expect(red.kind === "refuse" ? red.reason : "").toContain(
-      `exited 1 (.greenline/ledger/${ID}/checks/1.json)`,
+      `exited 1 (ledger/${ID}/checks/1.json)`,
     );
     const started = doneVerdict(ID, [test], [fact(run(["pnpm", "run", "test"], "started"))]);
     expect(started.kind === "refuse" ? started.reason : "").toContain("is still started");
@@ -810,19 +814,19 @@ describe("J-93 S3 reference-transaction and pre-rebase: no rewrite of a change's
     const working = { ...branchFacts(), workingOf: () => ({ ...chosen, rebase: "regroup" }) };
     const rebase = rebaseVerdict(`greenline/${ID}`, working);
     expect(rebase.kind === "refuse" ? rebase.reason : "").toContain(
-      `.greenline/ledger/${ID}.md holds the rebase line only in the working tree, and a line lifts only once committed: commit the record first, \`git commit -m "record the owner's words" -- .greenline/ledger/${ID}.md\`, then run it again; rebase-words`,
+      `ledger/${ID}.md holds the rebase line only in the records folder, unsaved, and a line lifts only once saved: save the record first, \`greenline save\`, then run it again; rebase-words`,
     );
     const rewrite = rewriteVerdict(
       refUpdates(`${OLD} ${NEW} refs/heads/greenline/${ID}\n`),
       working,
     );
     expect(rewrite.kind === "refuse" ? rewrite.reason : "").toContain(
-      "holds the rebase line only in the working tree",
+      "holds the rebase line only in the records folder, unsaved",
     );
     // Without a working line the refusal names no commit.
     const plainRefusal = rebaseVerdict(`greenline/${ID}`, branchFacts());
     expect(plainRefusal.kind === "refuse" ? plainRefusal.reason : "").not.toContain(
-      "only in the working tree",
+      "only in the records folder, unsaved",
     );
   });
 
@@ -846,7 +850,7 @@ describe("J-93 S3 pre-push: no push without the owner's landing words, and no fo
     // J-129 S4: a landing line the working tree alone holds lifts nothing, and the refusal names the commit.
     const working = pushVerdict(line(ZERO), { ...facts(chosen, true), workingOf: () => landed });
     expect(working.kind === "refuse" ? working.reason : "").toContain(
-      "holds the landing line only in the working tree",
+      "holds the landing line only in the records folder, unsaved",
     );
   });
 
@@ -909,7 +913,7 @@ describe("J-139 S1 pre-push: a change reaches the default branch only once its r
     for (const updates of [head, named]) {
       const verdict = pushVerdict(updates, from(words));
       expect(verdict.kind === "refuse" ? verdict.reason : "").toContain(
-        `this push would put change ${ID} on the default branch before its close: the push updates refs/heads/main, and .greenline/ledger/${ID}.md stands open in a commit; finish the review, the verify and the close first, or the owner pushes, since a change reaches the default branch only once its close sets the record done, whatever its landing line holds; push-before-close`,
+        `this push would put change ${ID} on the default branch before its close: the push updates refs/heads/main, and ledger/${ID}.md stands open as last saved; finish the review, the verify and the close first, or the owner pushes, since a change reaches the default branch only once its close sets the record done, whatever its landing line holds; push-before-close`,
       );
     }
     // On the change's own branch, a stopped record too.
@@ -930,7 +934,7 @@ describe("J-139 S1 pre-push: a change reaches the default branch only once its r
     };
     const verdict = pushVerdict(head, working);
     expect(verdict.kind === "refuse" ? verdict.reason : "").toContain(
-      `this push would put change ${ID} on the default branch before its close: the push updates refs/heads/main, and .greenline/ledger/${ID}.md stands open in a commit`,
+      `this push would put change ${ID} on the default branch before its close: the push updates refs/heads/main, and ledger/${ID}.md stands open as last saved`,
     );
     const two = {
       ...from(words),
@@ -947,7 +951,9 @@ describe("J-139 S1 pre-push: a change reaches the default branch only once its r
     ).toEqual({ kind: "allow" });
     // A record in no commit is named so.
     const none = pushVerdict(head, { ...from(words), recordOf: () => undefined });
-    expect(none.kind === "refuse" ? none.reason : "").toContain(`${ID}.md is in no commit;`);
+    expect(none.kind === "refuse" ? none.reason : "").toContain(
+      `ledger/${ID}.md is saved nowhere;`,
+    );
   });
 
   it("finds a done change's landing push from a ground branch in the commit pushed, its landing words read from the record", () => {
@@ -956,7 +962,7 @@ describe("J-139 S1 pre-push: a change reaches the default branch only once its r
     expect(pushVerdict(head, carried)).toEqual({ kind: "allow" });
     const bare = pushVerdict(head, { ...carried, recordOf: () => ({ ...chosen, state: "done" }) });
     expect(bare.kind === "refuse" ? bare.reason : "").toContain(
-      `the push updates refs/heads/main, the default branch, with change ${ID}, and .greenline/ledger/${ID}.md carries no landing line`,
+      `the push updates refs/heads/main, the default branch, with change ${ID}, and ledger/${ID}.md carries no landing line`,
     );
     // Without the commit's change, as before, nothing is read.
     expect(pushVerdict(head, from(done))).toEqual({ kind: "allow" });
@@ -964,7 +970,7 @@ describe("J-139 S1 pre-push: a change reaches the default branch only once its r
     const branch = pushUpdates(`refs/heads/${FEATURE} ${NEW} refs/heads/${FEATURE} ${ZERO}\n`);
     const own = pushVerdict(branch, { ...carried, recordOf: () => ({ ...chosen, state: "done" }) });
     expect(own.kind === "refuse" ? own.reason : "").toContain(
-      `the push updates refs/heads/${FEATURE}, change ${ID}'s branch, and .greenline/ledger/${ID}.md carries no landing line`,
+      `the push updates refs/heads/${FEATURE}, change ${ID}'s branch, and ledger/${ID}.md carries no landing line`,
     );
     expect(pushVerdict(branch, carried)).toEqual({ kind: "allow" });
     // Another branch pushed from the ground branch is not the commit's change's push.
@@ -972,6 +978,11 @@ describe("J-139 S1 pre-push: a change reaches the default branch only once its r
     expect(pushVerdict(other, { ...carried, recordOf: () => undefined })).toEqual({
       kind: "allow",
     });
+    // J-272 ruling 2: commits whose changes belong to no one change are refused as no change's push.
+    const unowned = pushVerdict(branch, { ...from(done), pushedChangeOf: () => null });
+    expect(unowned.kind === "refuse" ? unowned.reason : "").toContain(
+      `the push updates refs/heads/${FEATURE}, and no change was found for it: the commits it pushes since the default branch carry changes that belong to no one change`,
+    );
   });
 
   it("leaves the base push after a local landing alone: main pushed from main carries no open change", () => {
@@ -1000,7 +1011,7 @@ describe("J-93 S3 registration: config-based hooks, core.hooksPath, or the line 
 
   it("sets core.hooksPath on an older git only where nothing else holds the hooks", () => {
     expect(registrationFor([2, 53, 9], undefined, [])).toEqual({ kind: "hooks-path" });
-    expect(registrationFor([2, 40, 0], ".greenline/hooks", [])).toEqual({ kind: "hooks-path" });
+    expect(registrationFor([2, 40, 0], GREENLINE_HOOKS_PATH, [])).toEqual({ kind: "hooks-path" });
     expect(registrationFor([2, 40, 0], ".husky/_", [])).toMatchObject({
       kind: "manual",
       reason: expect.stringContaining("'.husky/_'"),
@@ -1041,7 +1052,7 @@ describe("J-147 S3 the refresh's verdict and the record's offers", () => {
     expect(unnamed).toEqual({
       kind: "refuse",
       reason:
-        'the change cannot be marked done yet: .greenline/ledger/2026-11-09-issue-projects.md sets state: done, and the change rewrote interface, map, which the record\'s refreshes line does not name; name each with the agent that refreshed it and its cost, as refreshes: [{ by: <skill>, pages: "interface, map", cost: "<the agent and its time>" }], since a refresh made is a refresh named; atlas-refresh',
+        'the change cannot be marked done yet: ledger/2026-11-09-issue-projects.md sets state: done, and the change rewrote interface, map, which the record\'s refreshes line does not name; name each with the agent that refreshed it and its cost, as refreshes: [{ by: <skill>, pages: "interface, map", cost: "<the agent and its time>" }], since a refresh made is a refresh named; atlas-refresh',
     });
     expect(
       refreshVerdict("2026-11-09-issue-projects", [], ["interface"], "The owner: leave the pages.")
@@ -1115,14 +1126,37 @@ describe("J-148 S2 a local merge runs only into the base the owner's words named
     ]);
     expect(verdict).toEqual({
       kind: "refuse",
-      reason: `this merge would land change ${ID} on main, a base the owner's words in its landing line do not name, "merge into release: yes"; ask the owner once, naming main, write their words as \`landing: "merge into main: <their words>"\`, commit the record on the change's branch and merge again, or merge into the base they named; landing-words`,
+      reason: `this merge would land change ${ID} on main, a base the owner's words in its landing line do not name, "merge into release: yes"; ask the owner once, naming main, write their words as \`landing: "merge into main: <their words>"\`, save the record with greenline save and merge again, or merge into the base they named; landing-words`,
     });
+  });
+
+  it("J-271 S1 takes the base from a leading merge into <base>: where the line has one, the owner's own words after it (ruling 6)", () => {
+    expect(
+      mergeBaseVerdict("main", [{ id: ID, record: facts("merge into main: Merge it.") }]),
+    ).toEqual({ kind: "allow" });
+    // The prefix names the base: words after it that name another branch lift no merge into that one.
+    expect(
+      mergeBaseVerdict("main", [
+        { id: ID, record: facts("merge into release: merge it into main too") },
+      ]).kind,
+    ).toBe("refuse");
+    // Nor the prefix's base, which the words after it do not name (J-283, ruling 7; N-80, reading 3).
+    expect(
+      mergeBaseVerdict("release", [
+        { id: ID, record: facts("merge into release: merge it into main too") },
+      ]).kind,
+    ).toBe("refuse");
+    expect(
+      mergeBaseVerdict("release", [
+        { id: ID, record: facts("merge into release: merge it into release") },
+      ]),
+    ).toEqual({ kind: "allow" });
   });
 
   it("refuses a merge with no landing words, a declined answer named, and one on a detached HEAD", () => {
     const none = mergeBaseVerdict("main", [{ id: ID, record: facts() }]);
     expect(none.kind === "refuse" ? none.reason : "").toContain(
-      "carries no landing line with the owner's words in the commit merged",
+      "carries no landing line with the owner's words as last saved on the change's twin",
     );
     const declined = mergeBaseVerdict("main", [{ id: ID, record: facts("declined: later") }]);
     expect(declined.kind === "refuse" ? declined.reason : "").toContain(
@@ -1192,7 +1226,7 @@ describe("J-223 S1 git's pre-commit holds the careful frame: the confirmed line,
   });
   const AFTER = "2026-11-10T10:05:00.000Z";
   const BEFORE = "2026-11-10T09:55:00.000Z";
-  const homes = [`.greenline/ledger/${CHANGE}.md`, `.greenline/ledger/${CHANGE}/frame-map.json`];
+  const homes = [`ledger/${CHANGE}/notes.md`, "DESIGN.md"];
   const code = [...homes, "src/shelf.js"];
 
   it("lets a commit of the homes alone through with no confirmed line, the record-first commit and a stop's", () => {
@@ -1214,7 +1248,7 @@ describe("J-223 S1 git's pre-commit holds the careful frame: the confirmed line,
     );
     expect(verdict.kind).toBe("refuse");
     expect(verdict.kind === "refuse" ? verdict.reason : "").toBe(
-      `at careful nothing outside the change's homes is committed before the owner confirms the frame: the commit stages src/shelf.js, outside .greenline/ledger/, and the frame is not whole: the careful frame leaves 10 of the 12 subject nodes; commit .greenline/ledger/${CHANGE}.md and its folder alone until then; frame-confirmed`,
+      `at careful nothing outside the change's homes is committed before the owner confirms the frame: the commit stages src/shelf.js, and the frame is not whole: the careful frame leaves 10 of the 12 subject nodes; save the record with greenline save and commit no other path until then; frame-confirmed`,
     );
   });
 
@@ -1282,7 +1316,7 @@ describe("J-223 S1 git's pre-commit holds the careful frame: the confirmed line,
       journal(undefined),
     );
     expect(dropped.kind === "refuse" ? dropped.reason : "").toContain(
-      `the change is dropped and its frame was never confirmed: commit .greenline/ledger/${CHANGE}.md and its folder alone, and make the other work a new change`,
+      `the change is dropped and its frame was never confirmed: save its record, ledger/${CHANGE}.md, with greenline save, and make the other work a new change`,
     );
     expect(dropped.kind === "refuse" ? dropped.reason : "").not.toContain("put it to them");
     const droppedLine = confirmedVerdict(
@@ -1300,7 +1334,7 @@ describe("J-223 S1 git's pre-commit holds the careful frame: the confirmed line,
         CHANGE,
         careful({ state: "dropped" }),
         [],
-        [`.greenline/ledger/${CHANGE}.md`],
+        [`ledger/${CHANGE}.md`],
         journal(undefined),
       ),
     ).toEqual({ kind: "allow" });
@@ -1370,7 +1404,7 @@ describe("J-223 S1 correction: the confirmed line in a merge, and a ticket's fra
   it("C4 refuses a confirmed line staged on a careful ticket's record in the lint's words, and never settles one carried beside a ticket line", () => {
     const verdict = confirmedVerdict(
       CHANGE,
-      careful({ plan: "001-loans", ticket: "T1", confirmed: "Use careful." }),
+      careful({ plan: "2026-10-01-loans", ticket: "T1", confirmed: "Use careful." }),
       [],
       journal(ASKED, [BEFORE, "Use careful."]),
     );
@@ -1381,7 +1415,7 @@ describe("J-223 S1 correction: the confirmed line in a merge, and a ticket's fra
       confirmedVerdict(
         CHANGE,
         careful({ confirmed: "Use careful." }),
-        [careful({ plan: "001-loans", ticket: "T1", confirmed: "Use careful." })],
+        [careful({ plan: "2026-10-01-loans", ticket: "T1", confirmed: "Use careful." })],
         journal(ASKED, [BEFORE, "Use careful."]),
       ).kind,
     ).toBe("refuse");
@@ -1392,14 +1426,13 @@ describe("J-223 S1 correction: the confirmed line in a merge, and a ticket's fra
 
   it("C4 refuses a commit outside the homes on a clause the doors gave, naming it", () => {
     const verdict = outsideClauseVerdict(
-      CHANGE,
-      [`.greenline/ledger/${CHANGE}.md`, "src/shelf.js"],
-      `the frame is its planning change's, .greenline/ledger/${PLAN}.md, and the frame is whole and its restatement has not been put to the owner`,
+      [`ledger/${CHANGE}/notes.md`, "src/shelf.js"],
+      `the frame is its planning change's, ledger/${PLAN}.md, and the frame is whole and its restatement has not been put to the owner`,
     );
     expect(verdict.kind === "refuse" ? verdict.reason : "").toContain(
-      `the commit stages src/shelf.js, outside .greenline/ledger/, and the frame is its planning change's, .greenline/ledger/${PLAN}.md`,
+      `the commit stages src/shelf.js, and the frame is its planning change's, ledger/${PLAN}.md`,
     );
-    expect(outsideClauseVerdict(CHANGE, [`.greenline/ledger/${CHANGE}.md`], "x")).toEqual({
+    expect(outsideClauseVerdict([`ledger/${CHANGE}/notes.md`], "x")).toEqual({
       kind: "allow",
     });
   });
@@ -1409,9 +1442,9 @@ describe("J-223 S1 correction: the confirmed line in a merge, and a ticket's fra
       id,
       facts: { readable: true, state: "open", ...facts },
     });
-    const ticket = entry("2026-11-10-t1", { plan: "001-loans", ticket: "T1" });
+    const ticket = entry("2026-11-10-t1", { plan: "2026-10-01-loans", ticket: "T1" });
     const running = (each: RecordEntry): boolean => each.facts.state === "open";
-    const named = [entry(PLAN, { plan: "001-loans" }), ticket];
+    const named = [entry(PLAN, { plan: "2026-10-01-loans" }), ticket];
     expect(planningChangesOf(ticket.facts, named, running)).toEqual({
       named: [named[0]],
       standIn: undefined,
@@ -1435,5 +1468,117 @@ describe("J-223 S1 correction: the confirmed line in a merge, and a ticket's fra
       };
       expect(changeOfBranch(`greenline/${PLAN}`, facts)?.trailers).toContain("2026-11-10-t1");
     }
+  });
+
+  it("J-272 ruling 2 reads a push's changes as one: a plan's tickets as their planning change, else none", () => {
+    const entry = (id: string, facts: Partial<RecordFacts>): RecordEntry => ({
+      id,
+      facts: { readable: true, state: "done", ...facts },
+    });
+    const lead = entry(PLAN, { plan: "2026-10-01-loans" });
+    const renew = entry("2026-11-10-renew", { plan: "2026-10-01-loans", ticket: "renew" });
+    const late = entry("2026-11-10-late", { plan: "2026-10-01-loans", ticket: "late" });
+    const records = [lead, renew, late];
+    // j258c-commits-landing: the branch's commits carry its tickets' lines alone.
+    expect(pushOwnerOf([renew.id, late.id], records)).toBe(PLAN);
+    expect(pushOwnerOf([PLAN, renew.id], records)).toBe(PLAN);
+    expect(pushOwnerOf([renew.id], records)).toBe(PLAN);
+    // A change outside a plan is its own, as before.
+    const alone = entry("2026-11-10-alone", {});
+    expect(pushOwnerOf([alone.id], [...records, alone])).toBe(alone.id);
+    // Tickets of two plans, a ticket beside a change outside its plan, and none: no one change.
+    const other = entry("2026-11-10-other", { plan: "2026-10-02-fees" });
+    const fees = entry("2026-11-10-fees", { plan: "2026-10-02-fees", ticket: "fees" });
+    expect(pushOwnerOf([renew.id, fees.id], [...records, other, fees])).toBeUndefined();
+    expect(pushOwnerOf([renew.id, alone.id], [...records, alone])).toBeUndefined();
+    expect(pushOwnerOf([], records)).toBeUndefined();
+    // A ticket whose plan no record leads, or that names no plan, is no change's push.
+    expect(pushOwnerOf([renew.id], [renew, late])).toBeUndefined();
+    const stray = entry("2026-11-10-stray", { ticket: "stray" });
+    expect(pushOwnerOf([stray.id], [...records, stray])).toBeUndefined();
+    // Two records leading one plan leave which one unread; an open change standing in never counts.
+    const twin = entry("2026-11-10-twin", { plan: "2026-10-01-loans" });
+    expect(pushOwnerOf([renew.id], [...records, twin])).toBeUndefined();
+    const standIn = entry("2026-11-10-open", { state: "open" });
+    expect(pushOwnerOf([renew.id], [renew, standIn])).toBeUndefined();
+    // A planning change dropped leads no push.
+    const dropped = { ...lead, facts: { ...lead.facts, state: "dropped" } };
+    expect(pushOwnerOf([renew.id], [dropped, renew])).toBeUndefined();
+    // A dropped record beside the live one that leads the plan leaves the live one its lead.
+    expect(pushOwnerOf([renew.id], [{ ...dropped, id: "2026-11-09-old-plan" }, lead, renew])).toBe(
+      PLAN,
+    );
+  });
+});
+
+describe("J-273 S1 a personal install's message keeps no greenline trailer", () => {
+  const coauthor = "Co-Authored-By: A <a@example.com>";
+
+  it("takes out each Greenline- line of the last paragraph, its key named once, and the blank line it leaves", () => {
+    const typed = `fix: b\n\nthe body\n\n${coauthor}\nGreenline-Agent: claude-code/opus\nGreenline-Change: 2026-11-27-x\n`;
+    expect(withoutGreenlineTrailers(typed)).toEqual({
+      message: `fix: b\n\nthe body\n\n${coauthor}\n`,
+      keys: ["Greenline-Agent", "Greenline-Change"],
+    });
+    expect(withoutGreenlineTrailers("Merge x into main\n\nGreenline-Change: x\n")).toEqual({
+      message: "Merge x into main\n",
+      keys: ["Greenline-Change"],
+    });
+  });
+
+  it("reads a key in any case, with space before its separator, in the body, and its continuation lines", () => {
+    const typed =
+      "fix: b\n\ngreenline-change : x\nthe body\nGreenline-Record:  abc\n  continued\nmore\n\nGreenline-Change: x\nGreenline-change: x\n";
+    expect(withoutGreenlineTrailers(typed)).toEqual({
+      message: "fix: b\n\nthe body\nmore\n",
+      keys: ["greenline-change", "Greenline-Record"],
+    });
+  });
+
+  it("keeps the subject and every indented line, which git never reads as a trailer, so a developer's commit is never emptied", () => {
+    for (const kept of [
+      "greenline-cli: fix parsing\n",
+      `fix: b\n\n    greenline-hooks: true\n\n${coauthor}\n`,
+      "Squashed commit of the following:\n\n    feat\n\n    Greenline-Change: x\n",
+    ])
+      expect(withoutGreenlineTrailers(kept)).toEqual({ message: kept, keys: [] });
+    expect(withoutGreenlineTrailers("greenline-cli: fix\n\nGreenline-Change: x\n").message).toBe(
+      "greenline-cli: fix\n",
+    );
+    // git's title is every line before the first blank one, a comment line read past: a title opened by a `#`
+    // line, or a message opened by a blank line, leaves the next paragraph to the trailers.
+    expect(withoutGreenlineTrailers("#123 fix crash\n\nGreenline-Change: x\n").message).toBe(
+      "#123 fix crash\n",
+    );
+    expect(withoutGreenlineTrailers("\n# a comment\nGreenline-Change: x\n").message).toBe(
+      "\n# a comment\n",
+    );
+    expect(withoutGreenlineTrailers("fix: b\nGreenline-Change: x\n").keys).toEqual([]);
+  });
+
+  it("reads git's default separator always, and the others its configuration adds", () => {
+    expect(withoutGreenlineTrailers("fix: b\n\nGreenline-Change= x\n", "=").message).toBe(
+      "fix: b\n",
+    );
+    expect(withoutGreenlineTrailers("fix: b\n\nGreenline-Change: x\n", "=").message).toBe(
+      "fix: b\n",
+    );
+    expect(withoutGreenlineTrailers("fix: b\n\nGreenline-Change= x\n").keys).toEqual([]);
+  });
+
+  it("leaves comment lines and another key's lines, reads past a scissors line a -m message keeps, and leaves a diff's lines", () => {
+    const template = "fix: b\n\nGreenline-Change: x\n# Please enter the message\n#\n";
+    expect(withoutGreenlineTrailers(template).message).toBe(
+      "fix: b\n# Please enter the message\n#\n",
+    );
+    const scissors = "# ------------------------ >8 ------------------------";
+    const verbose = `fix: b\n${scissors}\n Greenline-Change: x\n+Greenline-Change: y\n`;
+    expect(withoutGreenlineTrailers(verbose)).toEqual({ message: verbose, keys: [] });
+    expect(withoutGreenlineTrailers("fix: b\n\n# - >8 -\n\nGreenline-Change: x\n")).toEqual({
+      message: "fix: b\n\n# - >8 -\n",
+      keys: ["Greenline-Change"],
+    });
+    const other = `fix: b\n\n# Greenline-Change: x\nRelated-Change: x\nGreenlines: x\n${coauthor}\n`;
+    expect(withoutGreenlineTrailers(other)).toEqual({ message: other, keys: [] });
   });
 });

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
+import { placeOf } from "./store.ts";
 import {
   countsOf,
   KEPT_RULE,
@@ -15,12 +16,8 @@ import {
   type CaptureBoxes,
   type WidthBoxes,
 } from "../core/interface-boxes.ts";
-import {
-  parsePaths,
-  PATHS_FILE,
-  serializeHomeFile,
-  type PathEntry,
-} from "../core/interface-home.ts";
+import { pathEntryPath, type PathEntry } from "../core/interface-home.ts";
+import { pathEntryOf, writePathEntry } from "./interface-home.ts";
 import {
   fidelityOf,
   KEPT_FILE,
@@ -28,7 +25,7 @@ import {
   parseKept,
   unionInventory,
   withKeptRoute,
-  withPathEntry,
+  withLastCapture,
   type KeptList,
 } from "../core/interface-kept.ts";
 import {
@@ -54,6 +51,7 @@ import { atomicWriteFile } from "./fs/io.ts";
 import { pageHome } from "./interface.ts";
 import { driveRoute, type CapturedImage, type DriveResult } from "./interface-render.ts";
 import { captureLimitOf, type CaptureLimit, type LimitStage } from "../core/interface-check.ts";
+import { RECORDS } from "../core/store.ts";
 
 /**
  * A address checked as it renders (J-123 S5; design's capture page): the
@@ -193,7 +191,7 @@ function registerOf(rulings: InterfaceRulings): Register | undefined {
 /** A file's text, or undefined. */
 function textAt(root: string, path: string): string | undefined {
   try {
-    return readFileSync(join(root, path), "utf8");
+    return readFileSync(placeOf(root, path), "utf8");
   } catch {
     return undefined;
   }
@@ -261,7 +259,7 @@ function limitOfDrive(
  * and after.
  */
 const PATHS_COMMIT =
-  "it is the workspace's record, never ignored: commit it with the change's record or its folder, before done or after, and never beside code after done";
+  "it is the workspace's record, kept in the records folder: save it with greenline save, with the change's record or after it";
 
 /**
  * Write the capture's limit into the address's entry of the path index
@@ -275,29 +273,24 @@ function writeLimitEntry(
   register: Register | undefined,
   limit: CaptureLimit,
 ): string {
-  const pathsText = textAt(root, PATHS_FILE);
-  const index = pathsText === undefined ? undefined : parsePaths(pathsText);
-  if (index?._tag === "err")
-    return `path index: ${PATHS_FILE} does not read, so it is left as it is`;
-  const standing = index?.value.paths.find((entry) => entry.address === address);
+  const file = pathEntryPath(address);
+  const read = pathEntryOf(root, address);
+  if (read.unread !== undefined) return `path index: ${file} does not read, so it is left as it is`;
+  const standing = read.entry;
   const entry: PathEntry = {
     ...standing,
     address,
     register: standing?.register ?? register,
     limit,
   };
-  const written = atomicWriteFile(
-    join(root, PATHS_FILE),
-    serializeHomeFile(withPathEntry(index?.value, entry, GENERATED_BY)),
-  );
-  return written._tag === "ok"
-    ? `path index: the limit on ${address} in ${PATHS_FILE}; ${PATHS_COMMIT}`
-    : `path index: ${PATHS_FILE} could not be written`;
+  return writePathEntry(root, GENERATED_BY, withLastCapture(standing, entry))
+    ? `path index: the limit on ${address} in ${file}; ${PATHS_COMMIT}`
+    : `path index: ${file} could not be written`;
 }
 
 /** Whether the change's record starts from the redesign, so its before writes the kept list. */
 export function redesigning(root: string, change: string): boolean {
-  const record = textAt(root, `.greenline/ledger/${change}.md`) ?? "";
+  const record = textAt(root, `${RECORDS.ledger}/${change}.md`) ?? "";
   // The start section alone, from its heading to the next second-level one.
   const start = /^## start\b[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(record);
   return start !== null && /\bredesign\b/.test(start[1] ?? "");
@@ -428,7 +421,7 @@ export async function checkRoute(request: RouteRequest): Promise<RouteResult> {
   let keptCount: KeptCount | undefined;
   let before = false;
   if (change !== undefined) {
-    const keptPath = `.greenline/ledger/${change}/${KEPT_FILE}`;
+    const keptPath = `${RECORDS.ledger}/${change}/${KEPT_FILE}`;
     const keptText = textAt(root, keptPath);
     const parsed = keptText === undefined ? undefined : parseKept(keptText, keptPath);
     const list: KeptList | undefined = parsed?._tag === "ok" ? parsed.value : undefined;
@@ -468,7 +461,7 @@ export async function checkRoute(request: RouteRequest): Promise<RouteResult> {
     } else if (parsed?._tag !== "err" && (list !== undefined || redesigning(root, change))) {
       before = true;
       const written = atomicWriteFile(
-        join(root, keptPath),
+        placeOf(root, keptPath),
         `${JSON.stringify(withKeptRoute(list, address, inventory, GENERATED_BY), null, 2)}\n`,
       );
       lines.push(
@@ -517,15 +510,15 @@ export async function checkRoute(request: RouteRequest): Promise<RouteResult> {
       widths: widthBoxes,
     };
     const page = atomicWriteFile(
-      join(root, folder, `${slug}.html`),
+      placeOf(root, `${folder}/${slug}.html`),
       capturePage(address, request.commit, drive.images, summary),
     );
     const facts = atomicWriteFile(
-      join(root, folder, `${slug}${MANIFEST_SUFFIX}`),
+      placeOf(root, `${folder}/${slug}${MANIFEST_SUFFIX}`),
       `${JSON.stringify(manifest, null, 2)}\n`,
     );
     const boxed = atomicWriteFile(
-      join(root, folder, `${slug}${BOXES_SUFFIX}`),
+      placeOf(root, `${folder}/${slug}${BOXES_SUFFIX}`),
       `${JSON.stringify(boxes)}\n`,
     );
     if (page._tag === "ok" && facts._tag === "ok" && boxed._tag === "ok") {
@@ -541,10 +534,10 @@ export async function checkRoute(request: RouteRequest): Promise<RouteResult> {
       );
     } else lines.push(`capture: the visual under ${folder} could not be written`);
   }
-  const pathsText = textAt(root, PATHS_FILE);
-  const index = pathsText === undefined ? undefined : parsePaths(pathsText);
-  if (index?._tag === "err")
-    lines.push(`path index: ${PATHS_FILE} does not read, so it is left as it is`);
+  const file = pathEntryPath(address);
+  const read = pathEntryOf(root, address);
+  if (read.unread !== undefined)
+    lines.push(`path index: ${file} does not read, so it is left as it is`);
   else {
     const entry: PathEntry = {
       address: address,
@@ -553,14 +546,10 @@ export async function checkRoute(request: RouteRequest): Promise<RouteResult> {
       scores,
       fidelity: fidelityOf(design, drive.samples),
     };
-    const written = atomicWriteFile(
-      join(root, PATHS_FILE),
-      serializeHomeFile(withPathEntry(index?.value, entry, GENERATED_BY)),
-    );
     lines.push(
-      written._tag === "ok"
-        ? `path index: ${address} in ${PATHS_FILE}; ${PATHS_COMMIT}`
-        : `path index: ${PATHS_FILE} could not be written`,
+      writePathEntry(root, GENERATED_BY, withLastCapture(read.entry, entry))
+        ? `path index: ${address} in ${file}; ${PATHS_COMMIT}`
+        : `path index: ${file} could not be written`,
     );
   }
   return {

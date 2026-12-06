@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   existsSync,
@@ -10,12 +10,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { runCli } from "../../src/shell/cli/runner.ts";
 import { startInspector, type InspectorHandle } from "../../src/shell/inspect/server.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
 import { RECEIPTS_FIXTURE, RECEIPTS_FIXTURE_ID } from "../fixtures/receipts.ts";
 import { RecordingWriter } from "../helpers/writer.ts";
+import { pointAtLock, storedLockText } from "../helpers/settings.ts";
+import { suiteHome } from "../helpers/cli.ts";
+import { execGit, recordsAt, at } from "../helpers/records.ts";
 
 /**
  * The inspector (ADR 0028) through its real seam: an HTTP server on
@@ -87,11 +89,10 @@ describe("greenline inspect, served", () => {
     const outside = mkdtempSync(join(tmpdir(), "greenline-inspector-symlink-"));
     tempDirs.push(outside);
     writeFileSync(join(outside, "private.md"), "Private symlink witness.");
-    const lockPath = join(root, ".greenline/lock.json");
-    const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+    const lock = JSON.parse(storedLockText(root));
     lock.files["retained.md"] = "a".repeat(64);
     lock.files["local-retained.md"] = "b".repeat(64);
-    writeFileSync(lockPath, JSON.stringify(lock));
+    pointAtLock(root, JSON.stringify(lock));
     symlinkSync(join(outside, "private.md"), join(root, "retained.md"));
     writeFileSync(join(root, "local-retained.md"), "Local retained context.");
     const installed = ".agents/skills/grilling/SKILL.md";
@@ -115,10 +116,9 @@ describe("greenline inspect, served", () => {
     const writer = new RecordingWriter();
     expect(runCli(["init", "--yes"], writer.writer, VERSION, environment(root))).toBe(0);
     writeFileSync(join(parent, "outside.md"), "Private sibling witness.");
-    const path = join(root, ".greenline/lock.json");
-    const lock = JSON.parse(readFileSync(path, "utf8"));
+    const lock = JSON.parse(storedLockText(root));
     lock.files["../outside.md"] = "a".repeat(64);
-    writeFileSync(path, JSON.stringify(lock));
+    pointAtLock(root, JSON.stringify(lock));
     const url = await serve(root);
     const body = await (await fetch(url + "api/settings")).text();
     expect(body).not.toContain("Private sibling witness.");
@@ -130,7 +130,7 @@ describe("greenline inspect, served", () => {
   it("distinguishes an unavailable baseline, uncommitted installation, and edits in either harness", async () => {
     const root = makeWorkspace();
     const git = (...args: string[]) =>
-      execFileSync("git", ["-C", root, ...args], {
+      execGit("git", ["-C", root, ...args], {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
       }).trim();
@@ -175,20 +175,20 @@ describe("greenline inspect, served", () => {
     expect((await read()).changes.files).toEqual([]);
     for (const harness of [".agents", ".claude"]) {
       const path = harness + "/skills/grilling/SKILL.md";
-      const original = readFileSync(join(root, path), "utf8");
-      writeFileSync(join(root, path), original + "\nA local edit.\n");
+      const original = readFileSync(at(root, path), "utf8");
+      writeFileSync(at(root, path), original + "\nA local edit.\n");
       const edited = await read();
       expect(edited.changes.files.map((file: { path: string }) => file.path)).toContain(path);
       expect(await installedText(url, path)).toContain("A local edit.");
-      writeFileSync(join(root, path), original);
+      writeFileSync(at(root, path), original);
     }
   });
 
   it("reports an unreadable installed file without presenting it as an empty file or a proven deletion", async () => {
     const root = makeWorkspace();
-    execFileSync("git", ["-C", root, "init", "--quiet"]);
-    execFileSync("git", ["-C", root, "add", "--all"]);
-    execFileSync("git", [
+    execGit("git", ["-C", root, "init", "--quiet"]);
+    execGit("git", ["-C", root, "add", "--all"]);
+    execGit("git", [
       "-C",
       root,
       "-c",
@@ -203,8 +203,8 @@ describe("greenline inspect, served", () => {
       "fixture installed context",
     ]);
     const path = ".claude/skills/grilling/SKILL.md";
-    rmSync(join(root, path));
-    mkdirSync(join(root, path));
+    rmSync(at(root, path));
+    mkdirSync(at(root, path));
     const url = await serve(root);
     const state = await (await fetch(url + "api/settings")).json();
     expect(state.changes.unavailable).toContain(path);
@@ -217,7 +217,7 @@ describe("greenline inspect, served", () => {
     const root = makeWorkspace();
     const url = await serve(root);
     const state = await (await fetch(`${url}api/settings`)).json();
-    const path = join(root, ".greenline/manifest.json");
+    const path = join(root, ".greenline.json");
     const before = readFileSync(path, "utf8");
     const response = await fetch(`${url}api/manifest`, {
       method: "POST",
@@ -240,7 +240,7 @@ describe("greenline inspect, served", () => {
       trials: [],
     });
     expect(state.manifest).toMatchObject({ proceed: "none", trials: [] });
-    const path = join(root, ".greenline/manifest.json");
+    const path = join(root, ".greenline.json");
     const saved = await fetch(`${url}api/manifest`, {
       method: "POST",
       body: JSON.stringify({
@@ -250,14 +250,15 @@ describe("greenline inspect, served", () => {
       }),
     });
     expect(saved.status).toBe(200);
-    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
-      proceed: "quick",
-      trials: [],
-    });
-    const marker = JSON.parse(readFileSync(join(root, ".greenline/policy-changes.json"), "utf8"));
-    expect(marker.changes).toEqual([expect.objectContaining({ path: ".greenline/manifest.json" })]);
+    // proceed is the person's: the save writes it to the home's settings, for this codebase, and leaves the project's file (J-248, ruling 13).
+    const settings = JSON.parse(readFileSync(path, "utf8"));
+    expect(settings).not.toHaveProperty("proceed");
+    expect(settings.trials).toEqual([]);
+    const home = JSON.parse(readFileSync(join(suiteHome(), "settings.json"), "utf8"));
+    expect(home.codebases[settings.pair.signature]).toEqual({ proceed: "quick" });
     const before = readFileSync(path, "utf8");
     const again = await (await fetch(`${url}api/settings`)).json();
+    expect(again.manifest).toMatchObject({ proceed: "quick", trials: [] });
     for (const wrong of [
       { proceed: "fastest" },
       { trials: ["review"] },
@@ -293,7 +294,7 @@ describe("greenline inspect, served", () => {
     expect(state.skills.map((skill: { name: string }) => skill.name)).not.toContain(
       "idea-sharpener",
     );
-    const path = join(root, ".greenline/manifest.json");
+    const path = join(root, ".greenline.json");
     // The page's whole body as page.ts builds it: a listed default skill unchecked, one not
     // installed, is written as an exclusion; an extra checked as an inclusion.
     type Listed = { name: string; installed: boolean; extra: boolean };
@@ -329,20 +330,20 @@ describe("greenline inspect, served", () => {
     const edits = [
       [
         "manifest",
-        ".greenline/manifest.json",
+        ".greenline.json",
         "manifest",
         { skills: { exclude: ["grilling"], include: [] } },
       ],
       ["rulings", "AGENTS.md", "agents", { body: "- Discard other edits." }],
-      ["policy", ".greenline/DECISIONS.md", "decisions", { body: "# Decisions\n" }],
+      ["policy", "DECISIONS.md", "decisions", { body: "# Decisions\n" }],
     ] as const;
     const changed = new Map<string, string>();
     for (const [, file] of edits) {
-      const text = existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8") : "";
+      const text = existsSync(at(root, file)) ? readFileSync(at(root, file), "utf8") : "";
       const next = file.endsWith(".json")
         ? JSON.stringify(JSON.parse(text), null, 4) + "\n"
         : text + "\nOperator added this rule.\n";
-      writeFileSync(join(root, file), next);
+      writeFileSync(at(root, file), next);
       changed.set(file, next);
     }
     for (const [endpoint, , revision, fields] of edits) {
@@ -352,7 +353,7 @@ describe("greenline inspect, served", () => {
       });
       expect(response.status, endpoint).toBe(409);
     }
-    for (const [file, text] of changed) expect(readFileSync(join(root, file), "utf8")).toBe(text);
+    for (const [file, text] of changed) expect(readFileSync(at(root, file), "utf8")).toBe(text);
     const agentsPath = join(root, "AGENTS.md");
     const fresh = await (await fetch(`${url}api/settings`)).json();
     const foreign = await fetch(`${url}api/rulings`, {
@@ -375,7 +376,7 @@ describe("greenline inspect, served", () => {
       body: JSON.stringify({ expectedRevision: state.revisions.decisions, body: "# Decisions\n" }),
     });
     expect(saved.status).toBe(200);
-    expect(readFileSync(join(root, ".greenline/DECISIONS.md"), "utf8")).toBe("# Decisions\n");
+    expect(readFileSync(recordsAt(root, "DECISIONS.md"), "utf8")).toBe("# Decisions\n");
     const after = await (await fetch(`${url}api/settings`)).json();
     expect(after.revisions.manifest).toBe(state.revisions.manifest);
     expect(after.revisions.decisions).not.toBe(state.revisions.decisions);
@@ -395,26 +396,21 @@ describe("greenline inspect, served", () => {
       expect(state.revisions[file]).toMatch(/^[0-9a-f]{64}$/);
     expect(state.roots).toEqual([]);
     expect(installedPaths(state)).toEqual([
+      ".agents/skills/LEDGER.md",
+      ".agents/skills/THIRD_PARTY_NOTICES.md",
+      ".agents/skills/WORK.md",
       ".agents/skills/delivery-review/SKILL.md",
       ".agents/skills/delivery-review/agents/openai.yaml",
       ".agents/skills/grilling/SKILL.md",
       ".agents/skills/grilling/agents/openai.yaml",
       ".claude/settings.json",
+      ".claude/skills/LEDGER.md",
+      ".claude/skills/THIRD_PARTY_NOTICES.md",
+      ".claude/skills/WORK.md",
       ".claude/skills/delivery-review/SKILL.md",
       ".claude/skills/grilling/SKILL.md",
       ".codex/hooks.json",
-      ".greenline/THIRD_PARTY_NOTICES.md",
-      ".greenline/WORK.md",
-      ".greenline/hooks/commit-msg",
-      ".greenline/hooks/dsh.json",
-      ".greenline/hooks/post-rewrite",
-      ".greenline/hooks/pre-commit",
-      ".greenline/hooks/pre-push",
-      ".greenline/hooks/pre-rebase",
-      ".greenline/hooks/prepare-commit-msg",
-      ".greenline/hooks/reference-transaction",
-      ".greenline/ledger/README.md",
-      ".greenline/tmp/.gitignore",
+      ".dsh/hooks/greenline.json",
       "AGENTS.md",
       "CLAUDE.md",
       "agents/openai.yaml",
@@ -429,7 +425,7 @@ describe("greenline inspect, served", () => {
 
   it("shows the collections it can read beside a malformed one, and names that one", async () => {
     const root = makeWorkspace();
-    const receipts = join(root, ".greenline/ledger/receipts");
+    const receipts = recordsAt(root, "ledger/receipts");
     mkdirSync(receipts, { recursive: true });
     writeFileSync(join(receipts, `${RECEIPTS_FIXTURE_ID}.json`), `${RECEIPTS_FIXTURE}\n`);
     writeFileSync(join(receipts, "22222222-2222-4222-8222-222222222222.json"), "{ not json\n");
@@ -440,7 +436,7 @@ describe("greenline inspect, served", () => {
     ]);
     expect(state.problems).toEqual([
       {
-        file: ".greenline/ledger/receipts/22222222-2222-4222-8222-222222222222.json",
+        file: "ledger/receipts/22222222-2222-4222-8222-222222222222.json",
         message: expect.stringContaining("request evidence"),
       },
     ]);
@@ -449,9 +445,9 @@ describe("greenline inspect, served", () => {
 
   it("shows each request collection with its source, publication and calls, never a body", async () => {
     const root = makeWorkspace();
-    mkdirSync(join(root, ".greenline/ledger/receipts"), { recursive: true });
+    mkdirSync(recordsAt(root, "ledger/receipts"), { recursive: true });
     writeFileSync(
-      join(root, ".greenline/ledger/receipts", `${RECEIPTS_FIXTURE_ID}.json`),
+      recordsAt(root, "ledger/receipts", `${RECEIPTS_FIXTURE_ID}.json`),
       `${RECEIPTS_FIXTURE}\n`,
     );
     const url = await serve(root);
@@ -493,12 +489,12 @@ describe("greenline inspect, served", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.outcome.ok).toBe(true);
-    const manifest = JSON.parse(readFileSync(join(root, ".greenline/manifest.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync(join(root, ".greenline.json"), "utf8"));
     expect(manifest.stack).toBeUndefined();
     expect(manifest.skills.exclude).toEqual(["grilling"]);
     expect(existsSync(join(root, ".agents/skills/grilling/SKILL.md"))).toBe(true);
-    const marker = JSON.parse(readFileSync(join(root, ".greenline/policy-changes.json"), "utf8"));
-    expect(marker.changes).toEqual([expect.objectContaining({ path: ".greenline/manifest.json" })]);
+    const marker = JSON.parse(readFileSync(recordsAt(root, "policy-changes.json"), "utf8"));
+    expect(marker.changes).toEqual([expect.objectContaining({ path: ".greenline.json" })]);
     expect(
       installedPaths(body.settings).filter((path) => path.endsWith("/grilling/SKILL.md")),
     ).toEqual([".agents/skills/grilling/SKILL.md", ".claude/skills/grilling/SKILL.md"]);
@@ -567,9 +563,9 @@ it("preserves a saved root decision and its edit evidence when a later sync conf
     body: JSON.stringify({ expectedRevision: state.revisions.decisions, body: policy }),
   });
   expect(saved.status).toBe(200);
-  const marker = readFileSync(join(root, ".greenline/policy-changes.json"), "utf8");
+  const marker = readFileSync(recordsAt(root, "policy-changes.json"), "utf8");
   expect((await saved.json()).settings.policyChanges).toEqual([
-    expect.objectContaining({ path: ".greenline/DECISIONS.md" }),
+    expect.objectContaining({ path: "DECISIONS.md" }),
   ]);
   const agents = join(root, "AGENTS.md");
   writeFileSync(
@@ -581,6 +577,6 @@ it("preserves a saved root decision and its edit evidence when a later sync conf
   );
   const sync = await (await fetch(`${url}api/sync`, { method: "POST" })).json();
   expect(sync.outcome.ok).toBe(false);
-  expect(readFileSync(join(root, ".greenline/DECISIONS.md"), "utf8")).toBe(policy);
-  expect(readFileSync(join(root, ".greenline/policy-changes.json"), "utf8")).toBe(marker);
+  expect(readFileSync(recordsAt(root, "DECISIONS.md"), "utf8")).toBe(policy);
+  expect(readFileSync(recordsAt(root, "policy-changes.json"), "utf8")).toBe(marker);
 });

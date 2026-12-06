@@ -5,11 +5,13 @@
 Read the open and stopped change records in the ledger, the
 exact references in the request and the relevant files; the workspace's status
 lists each change with its state and its "next" line. A change stopped on
-another branch, local or remote-tracking, is found by its record's commit,
-which every stop makes, and read from that branch. Read the candidates before deciding which change the
+another branch is found on that branch's twin, which every stop's save
+writes, in the store every clone of the code on the machine shares,
+whatever branches this clone holds: the status names it from the twins and
+each turn's start names it with its wait, and it is read from there. Read the candidates before deciding which change the
 owner means: recency alone is not ownership. A record's "next" line names
 the step reached and the action that resumes it. Resume there on the
-change's branch, the one its record's commit sits on, switching to it
+change's branch, the one whose twin holds its record, switching to it
 first when the session sits on another, and making a local branch from a
 remote-tracking one; go on under the record's mode, with
 no new proposal, and set the record's state `open` as your first write in

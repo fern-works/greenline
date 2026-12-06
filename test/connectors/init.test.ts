@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { at } from "../helpers/records.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PromptPort } from "../../src/shell/cli/prompt.ts";
 import {
@@ -10,6 +10,7 @@ import {
   removeRepository,
   run,
 } from "./workspace.ts";
+import { storedLockText } from "../helpers/settings.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -58,12 +59,15 @@ describe("init is silent about garden", () => {
       roots.push(root);
       const result = run(root, args);
       expect(result.code).toBe(0);
-      expect(result.out).not.toMatch(/garden|connector/i);
-      expect(JSON.parse(read(root, ".greenline/manifest.json"))).not.toHaveProperty("connectors");
-      for (const path of GARDEN_SKILL_FILES) expect(existsSync(join(root, path))).toBe(false);
+      // The store's path names the repository's folder, which the fixture calls for connectors.
+      expect(result.out.replace(/^ {2}the artifacts are in .*$/m, "")).not.toMatch(
+        /garden|connector/i,
+      );
+      expect(JSON.parse(read(root, ".greenline.json"))).not.toHaveProperty("connectors");
+      for (const path of GARDEN_SKILL_FILES) expect(existsSync(at(root, path))).toBe(false);
       expect(read(root, "AGENTS.md")).not.toContain("use-garden");
       expect(read(root, "AGENTS.md")).not.toContain(GARDEN_POINTER);
-      expect(read(root, ".greenline/lock.json")).not.toContain("use-garden");
+      expect(storedLockText(root)).not.toContain("use-garden");
     },
   );
 });

@@ -1,5 +1,6 @@
 import { declaredApp, declaredPages, recordedLimits } from "../core/record-interface.ts";
 import { randomBytes } from "node:crypto";
+import { resolveChange } from "./changes.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { factsFileName } from "../core/facts.ts";
@@ -41,18 +42,15 @@ import {
   type TouchedPages,
 } from "../core/interface-pages.ts";
 import type { InterfaceRulings } from "../core/interface-rulings.ts";
-import {
-  SURVEY_FILE,
-  parseSurvey,
-  serializeHomeFile,
-  withMeasuredRows,
-} from "../core/interface-home.ts";
+import { SURVEY_HOME } from "../core/interface-home.ts";
+import { writeSurveyRows } from "./interface-home.ts";
 import { SURVEY_COMMAND, surveyRows } from "../core/interface-survey.ts";
 import type { SourceFile } from "../core/interface-static.ts";
-import { changeOfBranch, recordPath, TRAILER_KEY } from "../core/git-hooks.ts";
+import { changeOfBranch, recordPath } from "../core/git-hooks.ts";
+import { bindingCommitsOf } from "./bindings.ts";
 import { isChangeId } from "../core/change.ts";
 import type { InterfaceSetting, Manifest } from "../core/manifest.ts";
-import { headCommit, readGit } from "./code-tree.ts";
+import { headCommit, readGit, readRecordsGit } from "./code-tree.ts";
 import { filesInPlay } from "./file-tokens.ts";
 import { atomicWriteFile } from "./fs/io.ts";
 import { branchFacts, workingRecord, workspaceManifest } from "./hooks.ts";
@@ -71,6 +69,8 @@ import { MANIFEST_SUFFIX, VISUALS_HOME } from "../core/visuals.ts";
 import { allUnmeasured } from "../core/interface-render.ts";
 import { markedCaptures } from "./marks.ts";
 import { readServing } from "./inspect/address-file.ts";
+import { RECORDS } from "../core/store.ts";
+import { recordsPath, recordsRoot, placeOf } from "./store.ts";
 
 /**
  * `greenline check interface [--change <id>] [--survey] [<path>...]` on the
@@ -100,7 +100,7 @@ const USAGE = [
   "waives it with 'waived: <rule>: <reason>; the owner's yes: \"<words>\"' or",
   "the rulings' '## Interface' holds a standing waiver; a finish finding is",
   "listed and never red. Where a change is open the tiered findings are",
-  "written to .greenline/ledger/<id>/interface/. Record a run with",
+  `written to ${RECORDS.ledger}/<id>/interface/. Record a run with`,
   "greenline check -- greenline check interface, so a red run holds done.",
   "",
   "--url <address> --path <page> also renders that page of the running app",
@@ -108,8 +108,8 @@ const USAGE = [
   "the usual places) at 1440, 768 and 390, with reduced motion, dark where",
   "DESIGN.md declares it, and at 320 for the floor alone, and runs the render",
   "rules. With a change open it keeps the captures as a visual of the form",
-  "capture under .greenline/visuals/<id>/, writes the page's entry in",
-  ".greenline/ledger/interface/paths.json, and on a redesign writes the kept",
+  `capture under ${RECORDS.visuals}/<id>/, writes the page's entry in`,
+  `${RECORDS.interface}/paths/<address>.json, and on a redesign writes the kept`,
   "list from the before and checks the after against it. With no browser the",
   "render rules are listed unmeasured and the floor stands as checked",
   "statically.",
@@ -119,7 +119,7 @@ const USAGE = [
   "the close waits on where the manifest's interface block sets check.",
   "",
   "--survey measures the survey sheet's rows at the current commit and writes",
-  `them to ${SURVEY_FILE}, keeping every row read or confirmed.`,
+  `them to ${SURVEY_HOME}/, one file for each row, keeping every row read or confirmed.`,
   "",
 ].join("\n");
 
@@ -195,7 +195,7 @@ function parseArgs(argv: readonly string[]): Parsed {
 /** A file's text, or undefined where it cannot be read. */
 function textAt(root: string, path: string): string | undefined {
   try {
-    return readFileSync(join(root, path), "utf8");
+    return readFileSync(placeOf(root, path), "utf8");
   } catch {
     return undefined;
   }
@@ -227,22 +227,26 @@ function interfaceFilesAmong(
   });
 }
 
-/** The paths the commits carrying a change's trailer added, copied, modified or renamed. */
+/** The paths the commits a binding ties to a change added, copied, modified or renamed (J-252, ruling 14). */
 function committedPaths(root: string, id: string): readonly string[] {
+  const commits = bindingCommitsOf(root, id, false);
+  if (commits.length === 0) return [];
   const read = readGit(root, [
     "log",
+    "--no-walk=unsorted",
+    // A commit git no longer holds is skipped, never the whole read (ruling 26).
+    "--ignore-missing",
     "--format=",
     "--name-only",
     "--diff-filter=ACMR",
-    "--fixed-strings",
-    `--grep=${TRAILER_KEY}: ${id}`,
+    ...commits,
   ]);
   return read._tag === "ok" ? read.value.split("\n").filter((path) => path.trim() !== "") : [];
 }
 
 /**
- * The paths a change touched: those its commits changed, found by the
- * change's trailer, and the working tree's changed and added files.
+ * The paths a change touched: those its commits changed, found by their
+ * bindings, and the working tree's changed and added files.
  * @param root the repository root
  * @param id the change, or undefined where none is open
  * @returns the paths from the root, sorted, each once
@@ -283,7 +287,10 @@ interface ChangeReading {
 
 function changeReading(root: string, id: string | undefined): ChangeReading {
   if (id === undefined) return { body: "", design: undefined };
-  return { body: textAt(root, recordPath(id)) ?? "", design: workingRecord(root, id)?.design };
+  return {
+    body: textAt(root, recordPath(id)) ?? "",
+    design: workingRecord(root, id)?.design,
+  };
 }
 
 /**
@@ -332,7 +339,7 @@ function writeFact(root: string, id: string, fact: InterfaceCheckFact): FactWrit
   const folder = interfaceFactsFolder(id);
   const name = factsFileName(fact.at, randomBytes(3).toString("hex"));
   const path = `${folder}/${name}`;
-  const written = atomicWriteFile(join(root, path), `${JSON.stringify(fact, null, 2)}\n`);
+  const written = atomicWriteFile(placeOf(root, path), `${JSON.stringify(fact, null, 2)}\n`);
   return written._tag === "ok"
     ? { path, error: undefined }
     : { path: undefined, error: written.error.message };
@@ -345,7 +352,7 @@ function writeFact(root: string, id: string, fact: InterfaceCheckFact): FactWrit
  * @returns the facts, in their names' order, which is their times'
  */
 function interfaceFacts(root: string, id: string): readonly InterfaceCheckFact[] {
-  const folder = join(root, interfaceFactsFolder(id));
+  const folder = join(recordsRoot(root), interfaceFactsFolder(id));
   let names: readonly string[];
   try {
     names = readdirSync(folder)
@@ -481,25 +488,15 @@ function runSurvey(root: string, setting: InterfaceSetting, writer: CliWriter): 
     drift,
     commit: commit.id,
   });
-  const standing = textAt(root, SURVEY_FILE);
-  const parsed = standing === undefined ? undefined : parseSurvey(standing);
-  if (parsed?._tag === "err") {
-    writer.stderr.write(
-      `greenline check: ${SURVEY_FILE} does not read, so nothing is written over it: ${parsed.error.issues.map((issue) => issue.message).join("; ")}\n`,
-    );
-    return EXIT_FAILURE;
-  }
-  const sheet = withMeasuredRows(parsed?.value, SURVEY_COMMAND, rows);
-  const written = atomicWriteFile(join(root, SURVEY_FILE), serializeHomeFile(sheet));
-  if (written._tag === "err") {
-    writer.stderr.write(
-      `greenline check: ${SURVEY_FILE} cannot be written: ${written.error.message}\n`,
-    );
+  // Each measured row is its own file, so a measure written again replaces its own rows and never one read or confirmed (J-253, ruling 13).
+  const failed = writeSurveyRows(root, SURVEY_COMMAND, rows);
+  if (failed !== undefined) {
+    writer.stderr.write(`greenline check: ${failed} cannot be written\n`);
     return EXIT_FAILURE;
   }
   writer.stdout.write(rows.map((row) => `${row.fact}: ${row.value}`).join("\n") + "\n");
   writer.stderr.write(
-    `greenline check: ${String(rows.length)} measured rows written to ${SURVEY_FILE} at ${commit.id.slice(0, 12)}\n`,
+    `greenline check: ${String(rows.length)} measured rows written to ${SURVEY_HOME}/measured/ at ${commit.id.slice(0, 12)}\n`,
   );
   return EXIT_OK;
 }
@@ -619,15 +616,26 @@ export async function runCheckInterface(
   environment: NodeJS.ProcessEnv,
   now: () => Date = () => new Date(),
 ): Promise<number> {
-  const parsed = parseArgs(argv);
-  if (parsed.kind === "help") {
+  const read = parseArgs(argv);
+  if (read.kind === "help") {
     writer.stdout.write(USAGE);
     return EXIT_OK;
   }
-  if (parsed.kind === "refused") {
-    writer.stderr.write(`greenline check: ${parsed.message}\n`);
+  if (read.kind === "refused") {
+    writer.stderr.write(`greenline check: ${read.message}\n`);
     return EXIT_USAGE;
   }
+  // A unique prefix of a change's id names it (J-250, ruling 18).
+  const typed =
+    read.kind !== "check" || read.change === undefined
+      ? undefined
+      : resolveChange(root, read.change);
+  if (typed?.kind === "refused") {
+    writer.stderr.write(`greenline check: ${typed.message}\n`);
+    return EXIT_USAGE;
+  }
+  const parsed =
+    typed === undefined || read.kind !== "check" ? read : { ...read, change: typed.id };
   const setting = workspaceManifest(root)?.interface;
   if (setting === undefined) {
     writer.stdout.write(
@@ -676,10 +684,10 @@ export async function runCheckInterface(
   }
   if (
     parsed.change !== undefined &&
-    (!isChangeId(parsed.change) || !existsSync(join(root, recordPath(parsed.change))))
+    (!isChangeId(parsed.change) || !existsSync(join(recordsRoot(root), recordPath(parsed.change))))
   ) {
     writer.stderr.write(
-      `greenline check: no change record '${parsed.change}' in .greenline/ledger/\n`,
+      `greenline check: no change record '${parsed.change}' in ${RECORDS.ledger}/\n`,
     );
     return EXIT_USAGE;
   }
@@ -787,7 +795,7 @@ function redesignEvidence(root: string, change: string): InterfaceFinding | unde
     missing.push("the redesign start, never loaded");
   let visuals: readonly string[];
   try {
-    visuals = readdirSync(join(root, VISUALS_HOME, change));
+    visuals = readdirSync(join(recordsRoot(root), VISUALS_HOME, change));
   } catch {
     visuals = [];
   }
@@ -795,9 +803,9 @@ function redesignEvidence(root: string, change: string): InterfaceFinding | unde
     missing.push(
       "a before capture, the first greenline check interface --url <address> --path <page> run before the page changes",
     );
-  if (!existsSync(join(root, ".greenline", "ledger", change, KEPT_FILE)))
+  if (!existsSync(recordsPath(root, "ledger", change, KEPT_FILE)))
     missing.push(
-      `the kept list, .greenline/ledger/${change}/${KEPT_FILE}, which that before writes`,
+      `the kept list, ${RECORDS.ledger}/${change}/${KEPT_FILE}, which that before writes`,
     );
   return missing.length === 0
     ? undefined
@@ -857,29 +865,55 @@ export interface ShellWrites {
 }
 
 /** The homes a shell command's writes are read under in every workspace (J-135 S2). */
-const SHELL_HOMES = [".greenline/ledger", VISUALS_HOME] as const;
+const SHELL_HOMES = [RECORDS.ledger, VISUALS_HOME] as const;
 
 /**
  * The files a shell command wrote: tracked or new and not ignored, whose
  * modification time falls at or after the command's start, whatever wrote
  * them, a redirection, an editor in place or a script. Under greenline's
- * homes, the ledger and the visual home, in every workspace, so a record,
+ * homes, the records folder's ledger and visual home, in every workspace, so a record,
  * a visual's manifest or a frame section the command wrote is a fact of
  * the hooks as a write tool's is (J-135 S2); and the interface files, under
  * an interface root or a DESIGN.md outside the skipped and dot folders,
  * where the workspace names an interface (J-133 S1).
  * @param root the repository root
  * @param since the command's start, in milliseconds since the epoch
- * @returns the paths from the root, each list sorted
+ * @returns the homes' paths from the records folder and the interface files' from the root, each list sorted
  */
 export function writtenByShell(root: string, since: number): ShellWrites {
   const setting = workspaceManifest(root)?.interface;
-  const scope =
-    setting === undefined
-      ? ["--", ...SHELL_HOMES]
-      : setting.roots.includes(".")
-        ? []
-        : ["--", ...SHELL_HOMES, ...setting.roots, DESIGN_FILE, `:(glob)**/${DESIGN_FILE}`];
+  const recent =
+    (base: string) =>
+    (path: string): boolean => {
+      try {
+        return statSync(join(base, path)).mtimeMs >= since - WRITE_SLACK_MS;
+      } catch {
+        return false;
+      }
+    };
+  // The homes are the records folder's since J-249, read there by the folder's own listing (ruling 24).
+  const folder = recordsRoot(root);
+  const listed = readRecordsGit(root, [
+    "ls-files",
+    "-z",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "--",
+    ...SHELL_HOMES,
+  ]);
+  const inHome = (path: string): boolean => SHELL_HOMES.some((home) => path.startsWith(`${home}/`));
+  const homes =
+    listed._tag === "err"
+      ? []
+      : [...new Set(listed.value.split("\0"))]
+          .filter((path) => path !== "" && inHome(path))
+          .filter(recent(folder))
+          .sort();
+  if (setting === undefined) return { homes, interface: [] };
+  const scope = setting.roots.includes(".")
+    ? []
+    : ["--", ...setting.roots, DESIGN_FILE, `:(glob)**/${DESIGN_FILE}`];
   const read = readGit(root, [
     "ls-files",
     "-z",
@@ -888,24 +922,16 @@ export function writtenByShell(root: string, since: number): ShellWrites {
     "--exclude-standard",
     ...scope,
   ]);
-  if (read._tag === "err") return { homes: [], interface: [] };
-  const inHome = (path: string): boolean => SHELL_HOMES.some((home) => path.startsWith(`${home}/`));
+  if (read._tag === "err") return { homes, interface: [] };
   const isInterface = (path: string): boolean =>
-    setting !== undefined &&
     !inSkippedFolder(path) &&
     (isHome(path) || interfaceRootOf(path, setting.roots, setting.extensions) !== undefined);
-  // Only a path under a home or an interface root is read for its time.
+  // Only a path under an interface root is read for its time.
   const changed = [...new Set(read.value.split("\0"))]
-    .filter((path) => path !== "" && (inHome(path) || isInterface(path)))
-    .filter((path) => {
-      try {
-        return statSync(join(root, path)).mtimeMs >= since - WRITE_SLACK_MS;
-      } catch {
-        return false;
-      }
-    })
+    .filter((path) => path !== "" && isInterface(path))
+    .filter(recent(root))
     .sort();
-  return { homes: changed.filter(inHome), interface: changed.filter(isInterface) };
+  return { homes, interface: changed };
 }
 
 /**
@@ -935,7 +961,7 @@ export function designPickMirrorLine(
   id: string,
   design: string | undefined,
 ): string | undefined {
-  const text = textAt(root, `.greenline/ledger/${id}/${DESIGN_PICK_FILE}`);
+  const text = textAt(root, `${RECORDS.ledger}/${id}/${DESIGN_PICK_FILE}`);
   const pick = text === undefined ? undefined : parseDesignPick(text);
   return pick === undefined ? undefined : designPickLine(pick, design);
 }

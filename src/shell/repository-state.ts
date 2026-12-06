@@ -4,16 +4,20 @@ import { join, sep } from "node:path";
 import type { Result } from "../commons/result.ts";
 import { contractFailure, type ContractParseFailed } from "../core/contract.ts";
 import type { Installation } from "../core/installation.ts";
-import {
-  parseManifest,
-  trialSkillNames,
-  type Manifest,
-  type ManifestRoster,
-} from "../core/manifest.ts";
+import { trialSkillNames, type Manifest, type ManifestRoster } from "../core/manifest.ts";
 import { parseDecisionDocument, type DecisionDocument } from "../core/root-statements.ts";
 import type { FileIo } from "./fs/io.ts";
+import { STORE, RECORDS } from "../core/store.ts";
+import { settingsFromText } from "./settings.ts";
+import { greenlineHome, homeInsideRepository, recordsRoot } from "./store.ts";
 
-/** Confined repository policy read; absence is explicit and never a guessed configuration. */
+/**
+ * A repository policy read; absence is explicit and never a guessed
+ * configuration. The check is turned around (J-248, ruling 6): the
+ * project's policy stays an ordinary file inside the repository, and the
+ * greenline home, where the artifacts and the person's settings are, stands
+ * outside it.
+ */
 function read(
   root: string,
   path: string,
@@ -21,6 +25,13 @@ function read(
   absent: string | undefined,
 ): Result<string, ContractParseFailed> {
   const full = join(root, path);
+  if (homeInsideRepository(root))
+    return contractFailure(path, [
+      {
+        path: "",
+        message: `The greenline home, ${greenlineHome()}, stands inside the repository; GREENLINE_HOME must name a folder outside it.`,
+      },
+    ]);
   try {
     if (!lstatSync(full).isFile() || !realpathSync(full).startsWith(realpathSync(root) + sep))
       return contractFailure(path, [
@@ -57,18 +68,14 @@ export function readRepositoryManifest(
   io: FileIo,
   roster?: ManifestRoster,
 ): Result<Manifest, ContractParseFailed> {
-  const result = read(root, ".greenline/manifest.json", io, undefined);
-  return result._tag === "err"
-    ? result
-    : parseManifest(result.value, ".greenline/manifest.json", roster);
+  const result = read(root, STORE.settings, io, undefined);
+  return result._tag === "err" ? result : settingsFromText(result.value, roster);
 }
 /** Read ordinary decisions; an absent decision book makes no engineering choice. */
 export function readRepositoryDecisions(
   root: string,
   io: FileIo,
 ): Result<DecisionDocument, ContractParseFailed> {
-  const result = read(root, ".greenline/DECISIONS.md", io, "");
-  return result._tag === "err"
-    ? result
-    : parseDecisionDocument(result.value, ".greenline/DECISIONS.md");
+  const result = read(recordsRoot(root), RECORDS.decisions, io, "");
+  return result._tag === "err" ? result : parseDecisionDocument(result.value, RECORDS.decisions);
 }

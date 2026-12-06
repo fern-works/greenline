@@ -12,7 +12,7 @@ Spec-driven development says what to build. Test-driven development proves it wo
 
 ## Loading Constraints
 
-The interview needs a live user. **Don't run it in non-interactive contexts** (CI, autonomous runs). If constraints are missing and you're in one of those, apply the Floor below, note that you did, and flag the rest for a human. In such a context the floor is applied only as a change the workspace's `proceed` setting lets you make without waiting; otherwise propose it, as AGENTS.md says.
+The interview needs a live user. **Don't run it in non-interactive contexts** (CI, autonomous runs). If constraints are missing and you're in one of those, apply the Floor below, note that you did, and flag the rest for a human. In such a context the floor is applied only as a change the owner's `proceed` setting lets you make without waiting; otherwise propose it, as AGENTS.md says.
 
 ## The Process
 

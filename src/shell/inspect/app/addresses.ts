@@ -61,6 +61,10 @@ export type Place =
     }
   | { readonly page: "discussions" }
   | { readonly page: "discussion"; readonly id: string }
+  /** Every change's commits with their states, a change's own first where it names one (J-256, ruling 13). */
+  | { readonly page: "bindings"; readonly change?: string }
+  /** Who holds which branch, the others' open changes, the handles and the decisions not yet told (J-256, ruling 13). */
+  | { readonly page: "people" }
   | { readonly page: "atlas"; readonly tab: AtlasTab }
   | { readonly page: "subsystem"; readonly name: string }
   /** An indexed document by its path from the root (J-147 S5). */
@@ -109,6 +113,24 @@ export const VIEWS: readonly ViewEntry[] = [
   { name: "practice", label: "Practice", key: "p", path: "/practice" },
 ];
 
+/** A view inside a place (J-256, ruling 13): its label, the key after `g` that reaches it, its address and the place it sits in. */
+export interface InnerView {
+  readonly label: string;
+  readonly key: string;
+  readonly path: string;
+  readonly place: ViewName;
+}
+
+/**
+ * The views inside the five places, each with an address and a key of its
+ * own beside the places' keys, so the bar still names five: Bindings under
+ * Changes and People under the Desk.
+ */
+export const INNER_VIEWS: readonly InnerView[] = [
+  { label: "Bindings", key: "b", path: "/bindings", place: "changes" },
+  { label: "People", key: "w", path: "/people", place: "desk" },
+];
+
 /** One tab of a place: its label and the page it shows. */
 export interface PlaceTab {
   readonly label: string;
@@ -125,21 +147,25 @@ export interface PlaceTabs {
 }
 
 /**
- * Each place's tabs, each its own address: Changes holds Plans and
- * Discussions; Interface its pages, the owner's notes and the catalog;
+ * Each place's tabs, each its own address: the Desk holds People, and
+ * Changes holds Plans, Discussions and Bindings (J-256); Interface its pages, the owner's notes and the catalog;
  * Knowledge its overview of the homes, the decisions book and the house
  * rulings read and edited there, the pictures, the maps and figures, the
  * atlas and the subsystems;
  * Practice its home with the health, the roster, the settings, the
  * installed files, the checks and the receipts, and a Policy tab that
- * leads to Knowledge. The desk is one page.
+ * leads to Knowledge.
  */
 export const PLACE_TABS: PlaceTabs = {
-  desk: [],
+  desk: [
+    { label: "Desk", place: { page: "now" } },
+    { label: "People", place: { page: "people" } },
+  ],
   changes: [
     { label: "Changes", place: { page: "changes" } },
     { label: "Plans", place: { page: "plans" } },
     { label: "Discussions", place: { page: "discussions" } },
+    { label: "Bindings", place: { page: "bindings" } },
   ],
   interface: [
     { label: "Pages", place: { page: "atlas", tab: "interfaces" } },
@@ -269,6 +295,17 @@ function practicePlace(rest: readonly string[]): Place | undefined {
 }
 
 /**
+ * An indexed document's address in the contract, its path's folders kept
+ * and each name percent-encoded: the one spelling the page asks and a
+ * static export carries (J-256, ruling 9).
+ * @param path the document's path from the code's root
+ * @returns the address
+ */
+export function atlasDocumentAddress(path: string): string {
+  return `/api/atlas/documents/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/**
  * The place a path shows, or undefined when no page answers it.
  * @param pathname the path, as the address bar holds it
  * @returns the place, or undefined
@@ -303,6 +340,11 @@ export function placeOf(pathname: string): Place | undefined {
     case "discussions":
       if (rest.length > 0) return undefined;
       return second === undefined ? { page: "discussions" } : { page: "discussion", id: second };
+    case "bindings":
+      if (rest.length > 0) return undefined;
+      return second === undefined ? { page: "bindings" } : { page: "bindings", change: second };
+    case "people":
+      return second === undefined ? { page: "people" } : undefined;
     case "knowledge":
       return knowledgePlace(parts.slice(1));
     case "interface":
@@ -367,6 +409,10 @@ export function pathOf(place: Place): string {
       return "/discussions";
     case "discussion":
       return `/discussions${part(place.id)}`;
+    case "bindings":
+      return `/bindings${optional(place.change ?? null)}`;
+    case "people":
+      return "/people";
     case "atlas":
       return ATLAS_PATHS[place.tab];
     case "subsystem":
@@ -409,7 +455,9 @@ export function pathOf(place: Place): string {
 export function viewOf(place: Place): ViewName | "catalogue" {
   switch (place.page) {
     case "now":
+    case "people":
       return "desk";
+    case "bindings":
     case "changes":
     case "plans":
     case "change":
@@ -447,6 +495,8 @@ function listerOf(place: Place): Place {
       return { page: "plans" };
     case "discussion":
       return { page: "discussions" };
+    case "bindings":
+      return { page: "bindings" };
     case "mark":
       return { page: "marks" };
     case "subsystem":

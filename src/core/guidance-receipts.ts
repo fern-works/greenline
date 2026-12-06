@@ -8,7 +8,7 @@ import {
   type ContractParseFailed,
 } from "./contract.ts";
 import type { Result } from "../commons/result.ts";
-import { CHANGE_ID } from "./change.ts";
+import { CHANGE_ID } from "./store.ts";
 
 /**
  * Request and receipt collections, schema 5 (`docs/guidance-requests.md`):
