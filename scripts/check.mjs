@@ -27,9 +27,23 @@ import { fileURLToPath } from "node:url";
 const privateStorageUrl = new URL("./lib/qa-storage.mjs", import.meta.url);
 const privateStoragePath = fileURLToPath(privateStorageUrl);
 const privateStorage = existsSync(privateStoragePath) ? await import(privateStorageUrl.href) : null;
-const checkTask = privateStorage
-  ? privateStorage.beginWorkshopTask("check", { repository: resolve("."), env: process.env })
-  : null;
+// Where the workshop storage refuses a bare start, the check ensures the
+// gate's scratch and starts once more in this process (J-307, ruling 5;
+// scripts/gate-scratch.mjs); a refusal met under the scratch is final, and a
+// machine whose bare start works sees no change. The instrument is private
+// too, so it is loaded only where its file stands.
+const gateScratchUrl = new URL("./gate-scratch.mjs", import.meta.url);
+const gateScratch =
+  privateStorage && existsSync(fileURLToPath(gateScratchUrl))
+    ? await import(gateScratchUrl.href)
+    : null;
+const beginCheckTask = () =>
+  privateStorage.beginWorkshopTask("check", { repository: resolve("."), env: process.env });
+const checkTask = !privateStorage
+  ? null
+  : gateScratch
+    ? gateScratch.startUnderScratch(beginCheckTask, process.env)
+    : beginCheckTask();
 if (checkTask)
   Object.assign(process.env, privateStorage.workshopEnvironment(checkTask, process.env));
 // Ctrl-C or a supervisor's SIGTERM records the interruption, so the next check

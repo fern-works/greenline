@@ -21,6 +21,7 @@ import {
   OncePerState,
   pinnedHead,
   readGit,
+  withOneReading,
   withPinnedHead,
   workingTreeChanges,
   practiceFiles,
@@ -357,6 +358,76 @@ describe("J-154 S2 a commit's code tree from one read, and a pinned reading", ()
     expect(inState("two")).toBe(2);
     expect(withPinnedHead(root, () => once.answer(root, make))).toBe(3);
     expect(once.answer(root, make)).toBe(4);
+  });
+});
+
+describe("J-308 S1 one reading, each read-only question asked once and HEAD not pinned", () => {
+  /** A repository with one commit, and the two questions a test asks of it. */
+  function asked() {
+    const { root, git } = repository();
+    writeFileSync(join(root, "a.txt"), "a\n");
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "one");
+    const answer = (args: readonly string[]): string => {
+      const read = readGit(root, args);
+      return read._tag === "ok" ? read.value.trim() : "";
+    };
+    return {
+      root,
+      git,
+      head: (): string => answer(["rev-parse", "HEAD"]),
+      tree: (): string => answer(["--no-optional-locks", "status", "--porcelain=v1"]),
+    };
+  }
+
+  it("keeps a question's answer within the reading alone: the next reading and a read outside one ask git again", () => {
+    const { root, git, head, tree } = asked();
+    const first = git("rev-parse", "HEAD");
+    const within = withOneReading(root, () => {
+      const before = { head: head(), tree: tree() };
+      // A write no status makes, here to show the answers are the reading's own.
+      writeFileSync(join(root, "b.txt"), "b\n");
+      git("commit", "--quiet", "--allow-empty", "-m", "two");
+      return { before, after: { head: head(), tree: tree() }, pinned: pinnedHead(root) };
+    });
+    expect(within.before).toEqual({ head: first, tree: "" });
+    expect(within.after).toEqual(within.before);
+    // HEAD is asked as HEAD, never by a commit's id.
+    expect(within.pinned).toBeUndefined();
+    const second = git("rev-parse", "HEAD");
+    expect(second).not.toBe(first);
+    // No answer outlives the reading, in the next one or outside any.
+    expect(withOneReading(root, () => ({ head: head(), tree: tree() }))).toEqual({
+      head: second,
+      tree: "?? b.txt",
+    });
+    expect({ head: head(), tree: tree() }).toEqual({ head: second, tree: "?? b.txt" });
+  });
+
+  it("begins no reading where one stands for the root: the pinned reading answers, HEAD still pinned", () => {
+    const { root, git, head } = asked();
+    const first = git("rev-parse", "HEAD");
+    const read = withPinnedHead(root, () => {
+      const outer = head();
+      git("commit", "--quiet", "--allow-empty", "-m", "two");
+      return withOneReading(root, () => ({ outer, inner: head(), pinned: pinnedHead(root) }));
+    });
+    expect(read).toEqual({ outer: first, inner: first, pinned: first });
+  });
+
+  it("reads in a repository with no commit, where a pinned reading keeps nothing", () => {
+    const { root } = repository();
+    const tree = (): string => {
+      const read = readGit(root, ["--no-optional-locks", "status", "--porcelain=v1"]);
+      return read._tag === "ok" ? read.value.trim() : "unread";
+    };
+    const within = withOneReading(root, () => {
+      const before = tree();
+      writeFileSync(join(root, "a.txt"), "a\n");
+      return { before, after: tree() };
+    });
+    expect(within).toEqual({ before: "", after: "" });
+    expect(tree()).toBe("?? a.txt");
   });
 });
 

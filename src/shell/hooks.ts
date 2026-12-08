@@ -68,6 +68,7 @@ import {
 } from "./store.ts";
 import {
   checkoutTwin,
+  holdsTwinLive,
   liveHolders,
   recordsReadAsSaved,
   savedHere,
@@ -883,6 +884,8 @@ export function stoppedOnTwins(
       readonly own: boolean;
       readonly clone: string | undefined;
       readonly worktree: string | undefined;
+      /** Whether a live clone's stand-in decided the text (J-303, ruling 3). */
+      readonly standIn: boolean;
     }
   >();
   const unread = new Set<string>();
@@ -908,6 +911,7 @@ export function stoppedOnTwins(
         own: mine,
         clone: held?.worktree === false ? held.folder : undefined,
         worktree: held?.worktree === true ? held.folder : undefined,
+        standIn: held !== undefined,
       });
     }
   }
@@ -917,8 +921,12 @@ export function stoppedOnTwins(
       // An own twin that stands and could not be read leaves the change unnamed, never decided by a copy.
       if (!entry.own && unread.has(`twin/greenline/${id}`)) return [];
       if (!readsStopped(id, entry.text)) return [];
-      // This checkout's own folder, left on the twin until its follow, is no other checkout's.
-      const holder = holders.get(entry.twin) === place.name ? undefined : holders.get(entry.twin);
+      // This checkout's own folder, left on the twin until its follow, is no other checkout's;
+      // where a stand-in decided, the folder on the twin is a gone checkout's, which decides nothing (J-306, ruling 6).
+      const holder =
+        entry.standIn || holders.get(entry.twin) === place.name
+          ? undefined
+          : holders.get(entry.twin);
       const held = holder === undefined ? undefined : heldCopy(place.store, holder, id);
       // The holding checkout's own copy reads open, unsaved: the change is open there.
       if (held !== undefined && !readsStopped(id, held)) return [];
@@ -1074,6 +1082,8 @@ function recordsOnTwins(
       readonly text: string;
       readonly own: boolean;
       readonly clone: string | undefined;
+      /** Whether a live clone's stand-in decided the text (J-303, ruling 3). */
+      readonly standIn: boolean;
     }
   >();
   const unread = new Set<string>();
@@ -1098,6 +1108,7 @@ function recordsOnTwins(
         text: held?.text ?? saved,
         own: mine,
         clone: held?.worktree === false ? held.folder : undefined,
+        standIn: held !== undefined,
       });
     }
   }
@@ -1105,8 +1116,9 @@ function recordsOnTwins(
     if (!reads(entry.text)) return [];
     // An own twin that stands and could not be read leaves the change unnamed, never decided by a copy.
     if (!entry.own && unread.has(`twin/greenline/${id}`)) return [];
-    // Another checkout's own copy that reads otherwise, set again and unsaved, is that checkout's.
-    const holder = holders.get(entry.twin);
+    // Another checkout's own copy that reads otherwise, set again and unsaved, is that checkout's;
+    // where a stand-in decided, the folder on the twin is a gone checkout's, which decides nothing (J-306, ruling 6).
+    const holder = entry.standIn ? undefined : holders.get(entry.twin);
     const held =
       holder === undefined || holder === place.name ? undefined : heldCopy(place.store, holder, id);
     if (held !== undefined && !reads(held)) return [];
@@ -1121,9 +1133,12 @@ interface StandIn extends LiveHolder {
 
 /**
  * The live checkouts whose holding twins stand in for each branch's twin
- * (J-303, ruling 3), by the branch's twin: only for a twin no other
+ * (J-303, ruling 3), by the branch's twin: only for a twin no other live
  * checkout's records folder is on, since a checkout on the twin itself
- * holds its live state (J-143 S2), and this checkout's own left out.
+ * holds its live state (J-143 S2), and this checkout's own left out. A
+ * checkout on the twin counts only while it is live, by the test
+ * `liveHolders` applies, so one removed and waiting for its release
+ * (J-296) hides no live clone's stand-in (J-306, ruling 6).
  */
 function liveHoldersHere(
   place: TwinsHere,
@@ -1134,7 +1149,12 @@ function liveHoldersHere(
   for (const holder of liveHolders(place.store, holders)) {
     if (holder.checkout === place.name) continue;
     const direct = holders.get(holder.twin);
-    if (direct !== undefined && direct !== place.name) continue;
+    if (
+      direct !== undefined &&
+      direct !== place.name &&
+      holdsTwinLive(place.store, direct, holder.twin)
+    )
+      continue;
     const worktree = sameFolder(gitDirsOf(holder.folder)?.commonDir, clone);
     by.set(holder.twin, [...(by.get(holder.twin) ?? []), { ...holder, worktree }]);
   }
@@ -1765,7 +1785,8 @@ const STRICT_KEY = "greenline.strict";
  * Whether the clone is strict (J-247 S2; `docs/VOCABULARY.md`, "Strict"):
  * its own git configuration, the local one, holds `greenline.strict` as
  * true, so its git hooks refuse every act they refused before; in any
- * other clone they bind and stamp and refuse only a commit's record claims.
+ * other clone they bind and stamp and refuse nothing, a record's claims
+ * the writer's at `greenline save` and an agent's acts the harness hook's.
  * A value git cannot read as a boolean, and a key set only for the user or
  * the system, leave the clone as any other.
  * @param root the repository root

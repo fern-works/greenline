@@ -131,6 +131,7 @@ import {
   practiceFiles,
   rebuiltTreeId,
   recordedPracticeFiles,
+  withOneReading,
   workingTreeId,
 } from "../code-tree.ts";
 import { findingCode, GL, diagnostic, type Diagnostic } from "./output.ts";
@@ -625,6 +626,18 @@ export function runStatus(
       diagnostic(GL.notGitRepository, "error", "status requires a Git repository root"),
     ]);
   }
+  // One reading for the whole status, each read-only git question asked once (J-308, ruling 2): the command's own
+  // writes ran before it and nothing here writes, so no answer is kept across a write, and none outlives the call.
+  return withOneReading(root, () => statusAt(env, root, asked, taken));
+}
+
+/** The status at a repository's root, read as `runStatus` says. */
+function statusAt(
+  env: RepositoryEnvironment,
+  root: string,
+  asked: ChangesRequest,
+  taken: readonly string[],
+): CommandOutcome {
   const io: FileIo = createNodeFileIo();
   if (envRead(io, storePath(root, "settings")) === undefined) {
     // A branch cut before the install is named with the way back and the new session it owes, never taken for no workspace (J-193 S1, J-206 S1).

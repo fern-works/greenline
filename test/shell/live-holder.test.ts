@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { runEventCli } from "../../src/shell/cli/event.ts";
 import { runCli } from "../../src/shell/cli/runner.ts";
-import { openOnTwins, stoppedOnTwins } from "../../src/shell/hooks.ts";
+import { doneOnTwins, openOnTwins, stoppedOnTwins } from "../../src/shell/hooks.ts";
 import { mirroredWaits } from "../../src/shell/skill-loads.ts";
 import { savedGuardLines } from "../../src/shell/writer.ts";
 import { fixtureInstallation } from "../fixtures/corpus.ts";
@@ -228,6 +228,85 @@ describe(
       expect(situation.stoppedElsewhere.changes).toEqual([ID]);
       expect(situation.stoppedElsewhere.clones).toBeUndefined();
       expect(situation.openOnTwins ?? []).toEqual([]);
+    });
+
+    /**
+     * The F1 shape with the checkout on the twin itself removed and not yet
+     * released (J-306, ruling 6): the first clone's records folder stays on
+     * the branch's twin until J-296's release, its own copy reading stopped.
+     */
+    function goneDirectHolder(state: "open" | "stopped" | "done", saved: boolean) {
+      const first = made(dirs);
+      git(first, "switch", "--quiet", "-c", BRANCH);
+      ready(first);
+      writeRecords(first, FILE, record("open"));
+      saveUnchecked(first);
+      const second = secondClone(first, BRANCH);
+      dirs.push(dirname(second));
+      writeRecords(second, FILE, record(state));
+      if (saved) saveUnchecked(second);
+      writeRecords(first, FILE, record("stopped"));
+      saveUnchecked(first);
+      const third = secondClone(first, "main");
+      dirs.push(dirname(third));
+      rmSync(first, { recursive: true, force: true });
+      return { second, third };
+    }
+
+    it("reads a live clone's stand-in where the checkout on the twin is gone and not yet released, naming the change open in that clone (J-306, ruling 6)", () => {
+      const { second, third } = goneDirectHolder("open", true);
+      // Before any command's follow releases the gone checkout, as a hook's event reads it.
+      expect(stoppedOnTwins(third, new Set(), savedGuardLines)).toEqual([]);
+      expect(openOnTwins(third, new Set(), savedGuardLines)).toEqual([
+        { id: ID, branch: BRANCH, clone: second },
+      ]);
+      expect(mirroredWaits(third, undefined)).toEqual([]);
+      const opened = opening(third);
+      expect(opened).toContain(
+        `open elsewhere: ${ID} on ${BRANCH}, open in the clone at ${second}, which holds ${BRANCH}; it goes on in that clone`,
+      );
+      expect(opened).not.toContain("stopped elsewhere:");
+    });
+
+    it("reads a live clone's unsaved copy and its done record past a gone checkout's folder on the twin (J-306, ruling 6)", () => {
+      const open = goneDirectHolder("open", false);
+      expect(stoppedOnTwins(open.third, new Set(), savedGuardLines)).toEqual([]);
+      expect(openOnTwins(open.third, new Set(), savedGuardLines)).toEqual([
+        { id: ID, branch: BRANCH, clone: open.second },
+      ]);
+      const done = goneDirectHolder("done", false);
+      expect(stoppedOnTwins(done.third, new Set(), savedGuardLines)).toEqual([]);
+      expect(doneOnTwins(done.third, new Set(), savedGuardLines)).toEqual([
+        { id: ID, branch: BRANCH, waits: "records", clone: done.second },
+      ]);
+    });
+
+    it("names a stop a live clone holds past a gone checkout's folder on the twin, resumed in that clone (J-306, ruling 6)", () => {
+      const { second, third } = goneDirectHolder("stopped", true);
+      expect(stoppedOnTwins(third, new Set(), savedGuardLines)).toEqual([
+        expect.objectContaining({ id: ID, branch: BRANCH, clone: second }),
+      ]);
+    });
+
+    it("keeps a live checkout on the twin deciding over a stand-in, by its own copy, unsaved (J-306, ruling 6)", () => {
+      const first = made(dirs);
+      git(first, "switch", "--quiet", "-c", BRANCH);
+      ready(first);
+      writeRecords(first, FILE, record("stopped"));
+      saveUnchecked(first);
+      const second = secondClone(first, BRANCH);
+      dirs.push(dirname(second));
+      writeRecords(second, FILE, record("open"));
+      saveUnchecked(second);
+      const third = secondClone(first, "main");
+      dirs.push(dirname(third));
+      expect(stoppedOnTwins(third, new Set(), savedGuardLines)).toEqual([
+        expect.objectContaining({ id: ID, branch: BRANCH, clone: undefined }),
+      ]);
+      expect(openOnTwins(third, new Set(), savedGuardLines)).toEqual([]);
+      // Its own copy set open and not saved yet decides there too.
+      writeRecords(first, FILE, record("open"));
+      expect(stoppedOnTwins(third, new Set(), savedGuardLines)).toEqual([]);
     });
 
     it("holds a clone whose code moved off the branch no more, so the branch's twin decides (the falsifier's refutation 4)", () => {

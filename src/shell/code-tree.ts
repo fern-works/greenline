@@ -762,12 +762,14 @@ export class FixedAnswers<T> {
 const commitTrees = new FixedAnswers<TreeReading>();
 
 /**
- * A pinned reading: the commit HEAD named when it began, and each read-only
- * git question it asked with git's answer, for that reading alone.
+ * A reading: each read-only git question it asked with git's answer, for
+ * that reading alone, and, where it pins HEAD, the commit HEAD named when it
+ * began.
  */
 interface PinnedReading {
   readonly root: string;
-  readonly head: string;
+  /** The commit HEAD is pinned to; undefined in a reading that asks HEAD as HEAD. */
+  readonly head: string | undefined;
   /** The whole state the reading reads, where its caller names one, so a reading made once for that state is shared. */
   readonly state: string | undefined;
   readonly reads: Map<string, Result<string, GitUnanswered>>;
@@ -782,7 +784,8 @@ let pinned: PinnedReading | undefined;
  * one a commit's id fixes and is kept, and each read-only git question is
  * asked of git once, since nothing writes the repository while it reads (the
  * inspector pins HEAD for each document it builds). Outside a pinned reading
- * HEAD is asked as HEAD and every question is asked each time.
+ * HEAD is asked as HEAD, and outside any reading every question is asked
+ * each time.
  * @param root the repository root
  * @param read the reading, synchronous
  * @returns what it returns
@@ -802,7 +805,40 @@ export function withPinnedHead<T>(root: string, read: () => T, state?: string): 
 }
 
 /**
- * The commit HEAD is pinned to for a root, or undefined outside a pinned reading.
+ * Read with each read-only git question asked of git once (J-308, ruling 2):
+ * within `read`, `readGit` and `gitExitCode` keep a question's answer by its
+ * arguments, as a pinned reading does, and HEAD is not pinned, so a question
+ * about HEAD is asked as HEAD, once. The status command reads under it, since
+ * it writes nothing while it reads; the answers are that one reading's and
+ * go with it when `read` returns, so none outlives the command or is kept
+ * across a write (ruling 3). Where a reading already stands for the root,
+ * the inspector's, that one answers and none is begun: its answers last
+ * until its build returns, HEAD the commit it pinned. A pinned reading
+ * stands only where HEAD names a commit, so in a repository with none a
+ * status the inspector runs reads under one of its own.
+ * @param root the repository root
+ * @param read the reading, synchronous, which writes nothing git reads
+ * @returns what it returns
+ */
+export function withOneReading<T>(root: string, read: () => T): T {
+  if (pinnedReading(root) !== undefined) return read();
+  const before = pinned;
+  pinned = {
+    root: resolve(root),
+    head: undefined,
+    state: undefined,
+    reads: new Map(),
+    exits: new Map(),
+  };
+  try {
+    return read();
+  } finally {
+    pinned = before;
+  }
+}
+
+/**
+ * The commit HEAD is pinned to for a root, or undefined where no reading pins it.
  * @param root the repository root
  * @returns the commit's id, or undefined
  */

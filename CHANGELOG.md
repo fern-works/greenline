@@ -6,6 +6,15 @@ commit; a release moves the lines into the version's section.
 
 ## Unreleased
 
+## 0.3.1 (2026-12-08)
+
+greenline 0.3.1 makes `greenline status` faster and mends where a removed clone hid a live clone's change.
+
+### The clones and the status
+
+- A clone removed but not yet released no longer hides where a live clone left a change: the branch's base reads the live clone's stand-in.
+- `greenline status` asks git each question once: about half as many git processes with one change open, and fewer still where several stand open.
+
 ## 0.3.0 (2026-12-06)
 
 greenline 0.3.0 moves a project's records out of its repository; a 0.2 workspace is not carried, and these notes give the git commands that remove its tracked folder.

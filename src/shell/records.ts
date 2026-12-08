@@ -456,13 +456,42 @@ export function liveHolders(
   return names.flatMap((checkout): readonly LiveHolder[] => {
     const twin = holdingFor(store, checkout);
     const holding = holdingTwin(checkout);
-    const folder = map[checkout];
+    const folder = twin === undefined ? undefined : liveOn(map, checkout, twin);
     if (twin === undefined || folder === undefined || folders.get(holding) !== checkout) return [];
-    // A detached HEAD, as in a rebase, keeps the branch held; a switch to another branch does not.
-    const code = codeTwinOf(folder, checkout);
-    if (!holdsName(folder, checkout) || (code !== twin && code !== holding)) return [];
     return [{ checkout, holding, twin, folder }];
   });
+}
+
+/**
+ * The folder of a checkout that holds a branch's twin live, by the test
+ * `liveHolders` applies: the store's map names it at a folder that still
+ * names itself so, and its code's HEAD is on the branch the twin is of, or
+ * detached from it, as in a rebase; undefined for a checkout gone, waiting
+ * for its release (J-296), or switched to another branch.
+ */
+function liveOn(
+  map: Readonly<Record<string, string>>,
+  checkout: string,
+  twin: string,
+): string | undefined {
+  const folder = map[checkout];
+  if (folder === undefined || !holdsName(folder, checkout)) return undefined;
+  // A detached HEAD, as in a rebase, keeps the branch held; a switch to another branch does not.
+  const code = codeTwinOf(folder, checkout);
+  return code === twin || code === holdingTwin(checkout) ? folder : undefined;
+}
+
+/**
+ * Whether the checkout whose records folder is on a branch's twin holds it
+ * live (J-306, ruling 6), by the test `liveHolders` applies, read with no
+ * git process: a gone checkout, waiting for its release, holds it no more.
+ * @param store the store's folder
+ * @param checkout the checkout's name
+ * @param twin the branch's twin its records folder is on
+ * @returns true where it holds the twin live
+ */
+export function holdsTwinLive(store: string, checkout: string, twin: string): boolean {
+  return liveOn(readCheckouts(store), checkout, twin) !== undefined;
 }
 
 /** Note, under the lock, the branch's twin a checkout's holding twin stands in for, or clear it. */

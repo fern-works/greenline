@@ -442,7 +442,7 @@ export function lineFacts(definition: ModesDefinition): LineFacts {
 }
 
 /** The example record's id, the change of the guide's pipeline page. */
-export const EXAMPLE_RECORD_ID = "2026-10-08-retry-deadline";
+export const EXAMPLE_RECORD_ID = "2026-10-08-retry-deadline-k3x9";
 
 /** The mode the example record runs at. */
 const EXAMPLE_MODE = "regular";

@@ -76,17 +76,18 @@ import { EXIT_FAILURE, EXIT_OK, type CliWriter } from "./output.ts";
  * reads git's facts and the change record's and exits 1 with one line
  * naming the fact to refuse, or 0 to let git go on. greenline's own error,
  * a repository with no workspace and hooks the manifest turned off all let
- * git go on, since a refusal rests only on a fact greenline could read. A
- * trailer git cannot write stops the commit with git's own words, since
- * every commit of a change carries it. In a workspace, pre-commit also
+ * git go on, since a refusal rests only on a fact greenline could read. In a
+ * strict clone, a trailer git cannot write stops the commit with git's own
+ * words, since every commit of a change carries it, and pre-commit also
  * refuses a commit while no change is open on the branch HEAD names, and
  * reads a `standing` choice against the manifest's `proceed` (J-102 S1).
  *
  * Only a strict clone's hooks refuse an act (J-247 S2; `strictClone`): a
  * commit with no change open, before the owner's yes or under an
  * unconfirmed careful frame, a message's change lines, a rewrite, a rebase,
- * a push and a merge into a base. In every other clone the hooks stamp the
- * change's line and refuse only a commit's record claims, and the harness
+ * a push and a merge into a base. In every other clone the hooks bind the
+ * commit and stamp the change's line and refuse nothing: a record's claims
+ * are the writer's at `greenline save` (`../claims.ts`), and the harness
  * hook holds an agent's acts before the tool runs (`../guard.ts`).
  */
 
